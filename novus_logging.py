@@ -109,13 +109,12 @@ def start_logged_task(coro, *, name):
 
 # Shared Novus UI policy. Use the pinned Novus animated status emoji.
 _UI_CLIENT = None
-_NOVUS_GUILD = 1532817291048124466
+from novus_config import GUILD_ID as _NOVUS_GUILD, NOVUS_CHECK
 
 def bind_novus_ui(client):
     global _UI_CLIENT
     _UI_CLIENT = client
 
-NOVUS_CHECK = "<a:neoncheck:1575270636455076010>"
 _LEGACY_CHECKS = ("✅", "<:Check:1154902522008445078>", ":Check:")
 
 def replace_status_marks(value):

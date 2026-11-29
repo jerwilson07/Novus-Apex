@@ -11,6 +11,8 @@ from dotenv import load_dotenv
 from novus_logging import check, notice, bind_novus_ui, start_check_migration
 from novus_logging import (LoggedCommandTree, LoggedModal, LoggedView, configure_logging,
                            report_interaction_error, start_logged_task)
+from novus_config import (GUILD_ID as NOVUS_GUILD_ID, GENERAL_CHAT_ID as DEFAULT_GENERAL_CHAT_ID,
+                          COUNCIL_IDS, NOVUS_ADDED_BOSS_EMOJIS, NOVUS_PB_TROPHY_IDS)
 from proof_archive import (
  ProofUnavailable, archive_discord_proof, archive_path,
  attachment_candidates, discord_attachment_key, is_private_proof,
@@ -24,9 +26,8 @@ PODIUM_ATTACHMENTS={PODIUM_FILENAME,PODIUM_GIF,PODIUM_ANIMATED}
 load_dotenv()
 TOKEN=os.getenv("DISCORD_TOKEN","")
 GUILD_ID=int(os.getenv("GUILD_ID","0"))
-NOVUS_GUILD_ID=1532817291048124466
 REVIEW_ID=int(os.getenv("REVIEW_CHANNEL_ID","0"))
-GENERAL_CHAT_ID=int(os.getenv("PB_GENERAL_CHAT_CHANNEL_ID","1532817292205883514"))
+GENERAL_CHAT_ID=int(os.getenv("PB_GENERAL_CHAT_CHANNEL_ID",str(DEFAULT_GENERAL_CHAT_ID)))
 DBPATH=os.getenv("DATABASE_PATH","novus_pb.sqlite3")
 STAFF_ROLES={int(s) for s in os.getenv("STAFF_ROLE_IDS","").split(",") if s.strip().isdigit()}
 GOLD=0xEAC17B
@@ -293,18 +294,7 @@ ACTIVITY_EMOJIS={
 }
 
 ACTIVITY_EMOJI_CACHE={}
-NOVUS_ADDED_BOSS_EMOJIS={
- "The Hueycoatl":"<:Huey:1533163524858183860>",
- "Nex":"<:Nex:1533163395136884848>",
- "Amoxliatl":"<:amoxliatl:1572891310992527431>",
- "Hespori":"<:hespori:1572891309214142504>",
-}
 PB_PODIUM_FALLBACK={1:"#1",2:"#2",3:"#3"}
-NOVUS_PB_TROPHY_IDS={
- 1:1572259759548272752,
- 2:1572259827885940928,
- 3:1572260053191491634,
-}
 PB_PODIUM_NAMES={rank:f"pb{rank}" for rank in PB_PODIUM_FALLBACK}
 PB_FEATURED_HEADING="## "
 PB_TOP10_TITLE="## ✦ NOVUS OVERALL TOP 10"
@@ -1021,14 +1011,6 @@ async def on_ready():
  for guild in bot.guilds:
   cached=await fetch_activity_emojis(guild)
   if guild.id==NOVUS_GUILD_ID:
-   # Rename only Apex's own legacy integration role; never modify permissions.
-   legacy_roles=[role for role in guild.roles if role.name=="Novus PBs" and role.tags and role.tags.bot_id==bot.user.id]
-   for role in legacy_roles:
-    try:
-     await role.edit(name="Novus Apex",reason="Novus Apex branding refresh")
-     logging.info("Novus Apex integration role renamed: %s",role.id)
-    except discord.HTTPException as exc:
-     logging.warning("Novus Apex integration role rename unavailable (status=%s); administrator rename may be required",exc.status)
    matched=[n for n in NOVUS_PB_TROPHY_IDS if cached.get(PB_PODIUM_NAMES[n])==podium_icon(n,guild.id)]
    logging.info("Pinned Novus Apex trophy IDs: %s; matched server emoji ranks=%s",NOVUS_PB_TROPHY_IDS,matched)
    if len(matched)!=len(NOVUS_PB_TROPHY_IDS):
@@ -1325,8 +1307,7 @@ def is_staff(i):
 
 def is_council_or_founder(i):
  if not i.guild or not isinstance(i.user,discord.Member):return False
- allowed={1532830356875513906,1532829195657285843}
- return any(role.id in allowed for role in i.user.roles)
+ return any(role.id in COUNCIL_IDS for role in i.user.roles)
 
 class RulesModal(LoggedModal,title="✦ NOVUS | PB Rules"):
  def __init__(self):
