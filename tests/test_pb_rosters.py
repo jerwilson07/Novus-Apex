@@ -125,7 +125,7 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                 one = SimpleNamespace(id=111, display_name="One")
                 two = SimpleNamespace(id=222, display_name="Two")
                 three = SimpleNamespace(id=333, display_name="Three")
-                db = SimpleNamespace(add=AsyncMock(return_value=7), attach_review=AsyncMock(),
+                db = SimpleNamespace(add_once=AsyncMock(return_value=(7,True)), attach_review=AsyncMock(),
                                      one=AsyncMock(return_value=record()))
                 channel = SimpleNamespace(id=1, send=AsyncMock(return_value=SimpleNamespace(id=2)))
                 with (patch.object(bot, "store", db), patch.object(bot.bot, "get_channel", return_value=channel),
@@ -138,8 +138,8 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                                          proof="https://example.com/proof.png")
                     self.assertIn("no more than two",
                                   i.response.send_message.await_args.args[0])
-                    self.assertEqual(db.add.await_count, 2)
-                    self.assertEqual([call.args[2:7] for call in db.add.await_args_list], [
+                    self.assertEqual(db.add_once.await_count, 2)
+                    self.assertEqual([call.args[3:8] for call in db.add_once.await_args_list], [
                         ("Bosses", activity, "Standard", "One", "111"),
                         ("Bosses", activity, "Standard", "One, Two", "111,222"),
                     ])

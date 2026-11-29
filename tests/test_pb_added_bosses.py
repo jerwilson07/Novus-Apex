@@ -197,7 +197,7 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
                 i = SimpleNamespace(guild_id=123, user=SimpleNamespace(id=999),
                                     response=SimpleNamespace(send_message=AsyncMock(), defer=AsyncMock()),
                                     followup=SimpleNamespace(send=AsyncMock()))
-                db = SimpleNamespace(add=AsyncMock(return_value=7), attach_review=AsyncMock(),
+                db = SimpleNamespace(add_once=AsyncMock(return_value=(7,True)), attach_review=AsyncMock(),
                                      one=AsyncMock(return_value=record()))
                 channel = SimpleNamespace(id=1, send=AsyncMock(return_value=SimpleNamespace(id=2)))
                 players = [SimpleNamespace(id=100+k, display_name=f"Player {k}") for k in range(size+1)]
@@ -208,12 +208,12 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
                     await bot.submit(i, "Bosses", name, variant, "46.80", "11/11/2026",
                                      players, proof="https://example.com/proof.png")
                     self.assertIn(f"Expected {size}", i.response.send_message.await_args.args[0])
-                    db.add.assert_not_awaited()
+                    db.add_once.assert_not_awaited()
                     await bot.submit(i, "Bosses", name, variant, "46.80", "11/11/2026",
                                      players[:size], proof="https://example.com/proof.png")
-                    db.add.assert_awaited_once()
-                    self.assertEqual(db.add.await_args.args[2:5], ("Bosses", name, variant))
-                    self.assertEqual(db.add.await_args.args[6],
+                    db.add_once.assert_awaited_once()
+                    self.assertEqual(db.add_once.await_args.args[3:6], ("Bosses", name, variant))
+                    self.assertEqual(db.add_once.await_args.args[7],
                                      ",".join(str(p.id) for p in players[:size]))
 
     async def test_only_missing_new_boards_are_published(self):
