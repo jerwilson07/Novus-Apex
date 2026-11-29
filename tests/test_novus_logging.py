@@ -4,7 +4,7 @@ import logging
 import os
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from discord import app_commands
 from novus_logging import RailwayFormatter, report_interaction_error, start_logged_task
@@ -52,6 +52,23 @@ class LoggingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("example-task", captured.output[0])
         self.assertIn("RuntimeError: task stopped", captured.output[0])
 
+
+class NoticeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_proof_confirmation_omits_none_view(self):
+        from novus_logging import notice
+        send=AsyncMock(return_value=None)
+        i=SimpleNamespace(followup=SimpleNamespace(send=send))
+        await notice(i, True, "PB submitted for staff review.", ephemeral=True, view=None)
+        send.assert_awaited_once_with("PB submitted for staff review.", ephemeral=True, wait=True)
+
+    async def test_followup_preserves_real_view(self):
+        from novus_logging import notice
+        from discord.ui import View
+        send=AsyncMock(return_value=None)
+        i=SimpleNamespace(followup=SimpleNamespace(send=send))
+        view=View()
+        await notice(i, True, "Attach proof.", ephemeral=True, view=view)
+        send.assert_awaited_once_with("Attach proof.", ephemeral=True, view=view)
 
 class BrandingTests(unittest.TestCase):
     def test_title_migration_is_idempotent_and_preserves_body_text(self):

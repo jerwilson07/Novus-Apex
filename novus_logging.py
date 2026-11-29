@@ -135,6 +135,10 @@ async def _dismiss_private(message):
 
 async def notice(interaction, followup, *args, **kwargs):
     """Auto-dismiss only short plain private messages, never views or evidence."""
+    # Webhook.send treats an explicit None view as invalid. Omitting the
+    # argument is the correct way to send a plain confirmation.
+    if kwargs.get("view") is None:
+        kwargs.pop("view", None)
     content = args[0] if args else kwargs.get("content")
     transient = (
         kwargs.get("ephemeral") is True
