@@ -76,3 +76,13 @@ class DiaryTest(unittest.TestCase):
         evidence.membership={"joined":"2026-11-10","tenure_eligible":"2999-01-01"}
         self.assertIsNone(review_plan(evidence,0))
         self.assertIsNone(review_plan(DiaryEvidence(candidates),0))
+
+
+def test_diary_member_identity_uses_confirmed_ids():
+    from types import SimpleNamespace
+    from diary import member_role, MEMBER_ROLE_ID, CLAN_FRIEND_ROLE_ID
+    def member(*roles):
+        return SimpleNamespace(bot=False, roles=[SimpleNamespace(id=i, name=n) for i,n in roles])
+    assert member_role(member((MEMBER_ROLE_ID,"Renamed Member")))
+    assert not member_role(member((1,"Member")))
+    assert not member_role(member((MEMBER_ROLE_ID,"Member"),(CLAN_FRIEND_ROLE_ID,"Renamed Clan Friend")))

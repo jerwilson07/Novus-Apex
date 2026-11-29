@@ -28,6 +28,9 @@ CATEGORY = 1560643971623944203
 PANEL = "https://discord.com/channels/1532817291048124466/1533481323883401216/1565518684263293022"
 STAFF = {1532829195657285843, 1532830356875513906, 1532830960062693396, 1533587986204069908}
 RANKS = ("Challenger", "Vanguard", "Paragon")
+RANK_ROLE_IDS = (1537939415429546045, 1537939281409081354, 1537939200295444540)
+MEMBER_ROLE_ID = 1534651761246212238
+CLAN_FRIEND_ROLE_ID = 1534581044274270388
 COLORS = (0xC7CED8, 0x60C7F3, 0xFF626A)
 # Exactly the ten published diary challenges; no HMT, ordinary CoX, or other raid sizes.
 CHALLENGES = (
@@ -166,8 +169,8 @@ def progress(best,tier):
     return counts,sum(min(counts[g],cap) for g,cap in zip(GROUPS,caps)),sum(caps)
 
 def member_role(member):
-    names={role.name.strip().casefold() for role in getattr(member,"roles",())}
-    return not member.bot and "member" in names and "clan friend" not in names
+    ids={role.id for role in getattr(member,"roles",())}
+    return not member.bot and MEMBER_ROLE_ID in ids and CLAN_FRIEND_ROLE_ID not in ids
 
 def staff(member):
     return isinstance(member,discord.Member) and (bool(STAFF.intersection(r.id for r in member.roles)) or member.guild_permissions.administrator)
@@ -401,12 +404,11 @@ class DiaryCog(commands.Cog):
             member=await i.guild.fetch_member(member_id)
             if not member_role(member) or await self.ticket_applicant(i.channel)!=member_id:
                 return await notice(i, True, "Applicant is no longer a verified ticket owner.",ephemeral=True)
-            roles=[r for r in i.guild.roles if r.name.casefold()==RANKS[tier].casefold() and not r.managed]
-            if len(roles)!=1 or not roles[0].is_assignable():
+            role=i.guild.get_role(RANK_ROLE_IDS[tier])
+            if role is None or role.managed or not role.is_assignable():
                 return await notice(i, True, "Apex cannot assign that rank. Council must check role permissions and hierarchy.",ephemeral=True)
-            role=roles[0]
-            existing_names={r.name.casefold() for r in member.roles}
-            if any(rank.casefold() in existing_names for rank in RANKS[tier+1:]):
+            existing_ids={r.id for r in member.roles}
+            if any(role_id in existing_ids for role_id in RANK_ROLE_IDS[tier+1:]):
                 return await notice(i, True, "Member already holds a higher PvM Diary rank.",ephemeral=True)
             previous=await self.store.one("SELECT status FROM diary_rank_awards WHERE member=? AND tier=?",(member_id,tier))
             if previous and previous["status"]=="approved":

@@ -1325,8 +1325,8 @@ def is_staff(i):
 
 def is_council_or_founder(i):
  if not i.guild or not isinstance(i.user,discord.Member):return False
- allowed={"council","founder"}
- return any(role.name.casefold() in allowed for role in i.user.roles)
+ allowed={1532830356875513906,1532829195657285843}
+ return any(role.id in allowed for role in i.user.roles)
 
 class RulesModal(LoggedModal,title="✦ NOVUS | PB Rules"):
  def __init__(self):
