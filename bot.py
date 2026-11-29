@@ -1,4 +1,4 @@
-import os, re, asyncio, logging
+import os, re, asyncio, logging, hashlib, json
 from io import BytesIO
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
@@ -10,7 +10,7 @@ from discord.ext import commands
 from dotenv import load_dotenv
 from novus_logging import check, notice, bind_novus_ui, start_check_migration
 from novus_logging import (LoggedCommandTree, LoggedModal, LoggedView, configure_logging,
-                           report_interaction_error, start_logged_task)
+                           report_interaction_error, handle_interaction_error, start_logged_task)
 from novus_config import (GUILD_ID as NOVUS_GUILD_ID, GENERAL_CHAT_ID as DEFAULT_GENERAL_CHAT_ID,
                           COUNCIL_IDS, NOVUS_ADDED_BOSS_EMOJIS, NOVUS_PB_TROPHY_IDS)
 from proof_archive import (
@@ -446,6 +446,7 @@ class Store:
   members TEXT NOT NULL,member_ids TEXT,ms INTEGER NOT NULL,pb_date TEXT,proof TEXT,status TEXT NOT NULL DEFAULT 'pending',
   reviewer INTEGER,review_channel INTEGER,review_message INTEGER,created TEXT,updated TEXT);
   CREATE INDEX IF NOT EXISTS pb_rank ON submissions(guild,category,activity,variant,status,ms);
+  CREATE TABLE IF NOT EXISTS pb_submission_dedup(key TEXT PRIMARY KEY, submission_id INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS panels(guild INTEGER PRIMARY KEY,channel INTEGER,message INTEGER);
   CREATE TABLE IF NOT EXISTS pb_podium_holders(
     guild INTEGER NOT NULL,rank INTEGER NOT NULL,member_id INTEGER NOT NULL,
@@ -513,6 +514,26 @@ class Store:
    c=await self.conn.execute("""INSERT INTO submissions(guild,submitter,category,activity,variant,members,member_ids,ms,pb_date,proof,created,updated)
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",(g,u,cat,act,v,m,member_ids,ms,pb_date,p,now(),now()))
    await self.conn.commit();return c.lastrowid
+ async def add_once(self,key,g,u,cat,act,v,m,member_ids,ms,pb_date,p):
+  """Atomically deduplicate identical proof submissions, without blocking distinct PBs."""
+  v=canonical_raid_variant(cat,act,v)
+  async with self.lock:
+   try:
+    await self.conn.execute("BEGIN IMMEDIATE")
+    existing=await self.one("""SELECT s.* FROM pb_submission_dedup d JOIN submissions s
+      ON s.id=d.submission_id WHERE d.key=? AND s.status IN ('pending','awaiting_proof','approved')""",(key,))
+    if existing:
+     await self.conn.commit()
+     return existing["id"],False
+    c=await self.conn.execute("""INSERT INTO submissions(guild,submitter,category,activity,variant,members,member_ids,ms,pb_date,proof,created,updated)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",(g,u,cat,act,v,m,member_ids,ms,pb_date,p,now(),now()))
+    sid=c.lastrowid
+    await self.conn.execute("INSERT OR REPLACE INTO pb_submission_dedup VALUES(?,?)",(key,sid))
+    await self.conn.commit()
+    return sid,True
+   except BaseException:
+    await self.conn.rollback()
+    raise
  async def change(self,sid,prev,target,reviewer=None,proof=None,pb_date=None):
   async with self.lock:
    try:
@@ -765,7 +786,7 @@ bind_novus_ui(bot)
 
 class PBLayoutView(ui.LayoutView):
  async def on_error(self,interaction,error,item):
-  report_interaction_error(interaction,error,f"{type(self).__name__}.{type(item).__name__}")
+  await handle_interaction_error(interaction,error,f"{type(self).__name__}.{type(item).__name__}")
 
 def pb_points_order(entry):
  return (-entry["points"],-entry["firsts"],-entry["seconds"],-entry["thirds"])
@@ -989,10 +1010,39 @@ def pb_scroll_to_top_text(url):
  return f"## [↑ BACK TO TOP • SUBMIT A PB]({url})"
 
 
+def comparable_components(value):
+ # Discord assigns numeric component IDs and enriches media metadata.
+ # Keep custom IDs, media URLs (including signed query strings), labels,
+ # disabled state and all other behavior. Unknown differences trigger edits.
+ if isinstance(value,list):
+  return [comparable_components(x) for x in value]
+ if isinstance(value,dict):
+  return {k:comparable_components(v) for k,v in value.items()
+          if k not in ("id","proxy_url","width","height","content_type","placeholder","placeholder_version")
+          and v is not None}
+ return value
+
+async def edit_if_changed(message, **kwargs):
+ # Never skip file uploads, attachment changes, or unknown edit parameters.
+ try:
+  if set(kwargs)<= {"view","content","allowed_mentions","attachments"}:
+   same_content="content" not in kwargs or message.content==kwargs["content"]
+   same_files="attachments" not in kwargs or (kwargs["attachments"]==[] and not message.attachments)
+   view=kwargs.get("view")
+   same_view="view" not in kwargs or (view is not None and
+     comparable_components([c.to_dict() for c in message.components])==comparable_components(view.to_components()))
+   if same_content and same_files and same_view:
+    return message
+ except (AttributeError,TypeError,ValueError):
+  pass
+ return await message.edit(**kwargs)
+
 async def paced_startup_edit(message, **kwargs):
- # Channel-wide edit bursts receive 429s. Leave headroom for other bots.
- await message.edit(**kwargs)
- await asyncio.sleep(1.4)
+ # Leave headroom for other bots and skip identical persisted content.
+ result=await edit_if_changed(message,**kwargs)
+ if result is not message:
+  await asyncio.sleep(2.0)
+ return result
 
 async def resolve_royal_titans_35_partner(guild):
  """Verify the historical teammate's Discord mention when possible."""
@@ -2116,7 +2166,7 @@ async def publish_board_pages(channel,g,activity,message,plan,mentions):
  for i in reversed(range(len(plan))):
   _,view=plan[i]
   if i or message is not None or len(plan)>1:
-   saved[i]=await saved[i].edit(view=view,allowed_mentions=mentions,attachments=[])
+   saved[i]=await edit_if_changed(saved[i],view=view,allowed_mentions=mentions,attachments=[])
  for i,page in tracked.items():
   if i<len(plan):
    continue
@@ -2389,7 +2439,7 @@ async def write_linked_board(channel,g,activity,message=None,*,archived_only=Fal
   else:
    view=linked_board_view(factory,activity,blocks)
    saved=(await channel.send(view=view,allowed_mentions=mentions,**({"silent":True} if silent else {})) if message is None
-          else await message.edit(view=view,allowed_mentions=mentions,attachments=[]))
+          else await edit_if_changed(message,view=view,allowed_mentions=mentions,attachments=[]))
    messages=[saved]
   if published is not None:
    published.extend(messages)
@@ -4208,6 +4258,14 @@ class ProofUploadView(LoggedView):
   self.add_item(attach)
 
 
+def submission_key(g,u,cat,act,variant,member_ids,ms,pb_date,proof_identity):
+ return hashlib.sha256(json.dumps([g,u,cat,act,canonical_raid_variant(cat,act,variant),
+   sorted(set(member_ids.split(","))),ms,pb_date,proof_identity],separators=(",",":")).encode()).hexdigest()
+
+def proof_digest(path):
+ with path.open("rb") as file:
+  return hashlib.file_digest(file,"sha256").hexdigest()
+
 async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
  try:ms=parse_ms(t)
  except ValueError as e:return await notice(i, False, str(e),ephemeral=True)
@@ -4254,8 +4312,17 @@ async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
    return await notice(i, True, "Couldn’t archive that upload. Reattach the original proof.",ephemeral=True)
  names=", ".join(m.display_name for m in members)
  member_ids=",".join(str(m.id) for m in members)
- sid=await store.add(i.guild_id,i.user.id,cat,act,variant,names,member_ids,ms,normalized_date,proof)
+ path=archive_path(DBPATH,proof)
+ identity=await asyncio.to_thread(proof_digest,path) if path else (proof or f"interaction:{i.id}")
+ key=submission_key(i.guild_id,i.user.id,cat,act,variant,member_ids,ms,normalized_date,identity)
+ sid,created=await store.add_once(key,i.guild_id,i.user.id,cat,act,variant,names,member_ids,ms,normalized_date,proof)
  r=await store.one("SELECT * FROM submissions WHERE id=?",(sid,))
+ if not created:
+  if path and proof!=r["proof"]:
+   try:path.unlink(missing_ok=True)
+   except OSError:logging.warning("Could not remove redundant proof upload")
+  return await notice(i,True,f"PB #{sid} already exists ({r['status']}). No duplicate created."
+   + ("" if r["review_message"] else " Staff delivery not yet confirmed."),ephemeral=True)
  try:
   message=await ch.send(view=await Review.make(r),allowed_mentions=discord.AllowedMentions.none())
   await store.attach_review(sid,ch.id,message.id)
