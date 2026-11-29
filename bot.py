@@ -148,6 +148,16 @@ def public_members(r):
  # Show the full saved names rather than guessing which IDs go with them.
  return " · ".join(clean(name) for name in names)
 
+def competition_ranked(results):
+ """Equal recorded times share a competition rank (1, 2, 2, 4)."""
+ previous=None
+ rank=0
+ for position,record in enumerate(results,1):
+  if record["ms"]!=previous:
+   rank=position
+   previous=record["ms"]
+  yield rank,record
+
 def unique_solo_results(results,limit=5):
  unique=[]
  seen=set()
@@ -157,10 +167,10 @@ def unique_solo_results(results,limit=5):
   member_key=ids[0] if ids else clean(r["members"]).casefold()
   if member_key in seen:
    continue
+  if limit<=0 or (len(unique)>=limit and r["ms"]!=unique[-1]["ms"]):
+   break
   seen.add(member_key)
   unique.append(r)
-  if len(unique)>=limit:
-   break
  return unique
 
 def unique_team_results(results,limit=5):
@@ -185,10 +195,10 @@ def unique_team_results(results,limit=5):
    )
   if team_key in seen:
    continue
+  if limit<=0 or (len(unique)>=limit and r["ms"]!=unique[-1]["ms"]):
+   break
   seen.add(team_key)
   unique.append(r)
-  if len(unique)>=limit:
-   break
  return unique
 
 PUBLIC_PROOF_URLS={}
@@ -440,6 +450,9 @@ class Store:
   CREATE TABLE IF NOT EXISTS pb_podium_holders(
     guild INTEGER NOT NULL,rank INTEGER NOT NULL,member_id INTEGER NOT NULL,
     PRIMARY KEY(guild,rank));
+  CREATE TABLE IF NOT EXISTS pb_raid_podium_holders(
+    guild INTEGER NOT NULL,rank INTEGER NOT NULL,member_id INTEGER NOT NULL,
+    PRIMARY KEY(guild,rank));
   CREATE TABLE IF NOT EXISTS panel_banners(guild INTEGER PRIMARY KEY,channel INTEGER,message INTEGER);
   CREATE TABLE IF NOT EXISTS panel_raids(guild INTEGER PRIMARY KEY,channel INTEGER,message INTEGER);
   CREATE TABLE IF NOT EXISTS panel_directory_primary(guild INTEGER PRIMARY KEY,channel INTEGER,message INTEGER);
@@ -510,6 +523,8 @@ class Store:
     if (prev=="approved" or target=="approved") and not await self.podium_holders(g):
      # Bootstrap before the new result can change who held the spot.
      await self.rank_and_save_pb_points(g)
+    if (prev=="approved" or target=="approved") and not await self.podium_holders(g,raids_only=True):
+     await self.rank_and_save_pb_points(g,raids_only=True)
     if proof is None:
      if pb_date is None:
       c=await self.conn.execute("UPDATE submissions SET status=?,reviewer=?,updated=? WHERE id=? AND status=?",
@@ -522,6 +537,7 @@ class Store:
        (target,proof,now(),sid,prev))
     if c.rowcount==1 and (prev=="approved" or target=="approved"):
      await self.rank_and_save_pb_points(g)
+     await self.rank_and_save_pb_points(g,raids_only=True)
     await self.conn.commit()
     return c.rowcount==1
    except BaseException:
@@ -675,19 +691,23 @@ class Store:
   return await self.all("""SELECT * FROM submissions
   WHERE guild=? AND status='approved'
   ORDER BY category,activity,variant,ms,id""",(g,))
- async def podium_holders(self,g):
-  rows=await self.all("SELECT rank,member_id FROM pb_podium_holders WHERE guild=?",(g,))
+ async def podium_holders(self,g,*,raids_only=False):
+  table="pb_raid_podium_holders" if raids_only else "pb_podium_holders"
+  rows=await self.all(f"SELECT rank,member_id FROM {table} WHERE guild=?",(g,))
   return {row["rank"]:row["member_id"] for row in rows}
- async def rank_and_save_pb_points(self,g):
+ async def rank_and_save_pb_points(self,g,*,raids_only=False):
   """Rank and save within the caller's locked SQLite transaction."""
-  previous=await self.podium_holders(g)
+  table="pb_raid_podium_holders" if raids_only else "pb_podium_holders"
+  previous=await self.podium_holders(g,raids_only=raids_only)
   rows=await self.approved_for_points(g)
+  if raids_only:
+   rows=[r for r in rows if r["category"]=="Raids" and r["activity"] in RAIDS]
   holders=previous or seed_pb_podium(rows)
   ranked=rank_pb_points(pb_point_totals(rows),holders=holders)
   current=podium_holders_from_ranks(ranked)
   if current!=previous:
-   await self.conn.execute("DELETE FROM pb_podium_holders WHERE guild=?",(g,))
-   await self.conn.executemany("INSERT INTO pb_podium_holders VALUES(?,?,?)",
+   await self.conn.execute(f"DELETE FROM {table} WHERE guild=?",(g,))
+   await self.conn.executemany(f"INSERT INTO {table} VALUES(?,?,?)",
                                [(g,rank,member) for rank,member in current.items()])
   return ranked
  async def raid_top3(self,g,activity):
@@ -699,6 +719,7 @@ class Store:
   async with self.lock:
    await self.conn.execute("DELETE FROM submissions WHERE guild=?",(g,))
    await self.conn.execute("DELETE FROM pb_podium_holders WHERE guild=?",(g,))
+   await self.conn.execute("DELETE FROM pb_raid_podium_holders WHERE guild=?",(g,))
    remaining=await self.one("SELECT COUNT(*) AS n FROM submissions")
    if remaining and remaining["n"]==0:
     await self.conn.execute("DELETE FROM sqlite_sequence WHERE name='submissions'")
@@ -817,7 +838,10 @@ def pb_point_totals(rows):
   else:
    results=unique_team_results(results,5)
 
-  for rank,r in enumerate(results[:3]):
+  for placement,r in competition_ranked(results):
+   if placement>3:
+    break
+   rank=placement-1
    raw_ids=r["member_ids"] or ""
    member_ids={
     int(value.strip())
@@ -854,7 +878,14 @@ def raid_pb_points(rows):
 
 
 async def calculate_raid_pb_points(g):
- return raid_pb_points(await store.approved_for_points(g))
+ async with store.lock:
+  try:
+   ranked=await store.rank_and_save_pb_points(g,raids_only=True)
+   await store.conn.commit()
+   return ranked
+  except BaseException:
+   await store.conn.rollback()
+   raise
 
 
 async def calculate_pb_points(g):
@@ -889,7 +920,7 @@ def build_member_profile(rows,member_id):
    ranked=unique_solo_results(results,5)
   else:
    ranked=unique_team_results(results,5)
-  for pos,r in enumerate(ranked,1):
+  for pos,r in competition_ranked(ranked):
    if member_id in member_ids_for_record(r):
     placements.append((pos,r))
  placements.sort(key=lambda p:(p[0],p[1]["category"],p[1]["activity"],p[1]["variant"]))
@@ -1828,27 +1859,34 @@ def add_featured_ranking(panel, results, *, compact=False, omit=(), heading=""):
 
  champion=results[0]
  champion_icon=podium_icon(1,champion["guild"])
- champion_text=(
-  f"{heading}{PB_FEATURED_HEADING}{champion_icon} {fmt(champion['ms'])}\n"
-  f"{players_with_proof(champion,omit=omit)}"
-  + (f" · PB #{champion['id']}" if champion["id"] in omit else "")
-  + f"\n-# {check()} {pb_date_label(champion['pb_date'])}"
- )
- panel.add_item(first_place_section(champion,champion_text))
+ ranked=list(competition_ranked(results))
+ champions=[]
+ for rank,r in ranked:
+  if rank!=1:
+   break
+  champions.append(
+   f"{PB_FEATURED_HEADING}{champion_icon} {fmt(r['ms'])}\n"
+   f"{players_with_proof(r,omit=omit)}"
+   + (f" · PB #{r['id']}" if r["id"] in omit else "")
+   + f"\n-# {check()} {pb_date_label(r['pb_date'])}"
+  )
+ panel.add_item(first_place_section(champion,heading+"\n".join(champions)))
 
  remaining=[]
- for rank in range(1,5):
-  icon=card_rank_icon(rank+1,champion["guild"])
-  if rank>=len(results):
-   remaining.append(f"{icon} Empty")
+ for rank,r in ranked:
+  if rank==1:
    continue
-  r=results[rank]
+  icon=card_rank_icon(rank,champion["guild"])
   evidence=proof_text(r,omit=omit)
   proof=f" · {evidence}" if evidence else (f" · PB #{r['id']}" if r["id"] in omit else "")
   remaining.append(
    f"{icon} **{fmt(r['ms'])}** · {public_members(r)}{proof}"
   )
-
+ # Empty slots start after the occupied positions, not after distinct ranks.
+ for rank in range(len(results)+1,6):
+  remaining.append(f"{card_rank_icon(rank,champion['guild'])} Empty")
+ if not remaining:
+  remaining.append("-# All top five positions share first place.")
  if not compact:
   panel.add_item(ui.Separator())
  panel.add_item(ui.TextDisplay("\n".join(remaining)))
@@ -1857,7 +1895,7 @@ def add_featured_ranking(panel, results, *, compact=False, omit=(), heading=""):
 def board_proof_rows(blocks,*,force_menu=False):
  options={}
  for variant,results in blocks:
-  for rank,r in enumerate(results,1):
+  for rank,r in competition_ranked(results):
    if is_private_proof(r["proof"]) and not proof_text(r):
     title=r["activity"] if variant=="Recent" else variant
     options.setdefault(r["id"],(title,rank,fmt(r["ms"])))
@@ -1965,14 +2003,14 @@ def linked_board_view(factory,activity,blocks,*,show_title=True,text_limit=PB_PU
  if activity in TEAM_BOSS_SIZES:
   return fit_public_proof_links(
    lambda omit:factory(activity,blocks,omit=omit),
-   ([rows[rank] for _,rows in blocks if rank<len(rows)] for rank in range(5)),
+   ([r for _,rows in blocks for pos,r in competition_ranked(rows) if pos==rank] for rank in range(1,6)),
    activity,text_limit=text_limit,
   )
  if factory is not RaidLeaderboard:
   return factory(activity,blocks)
  return fit_public_proof_links(
   lambda omit:factory(activity,blocks,omit=omit,show_title=show_title),
-  ([rows[rank] for _,rows in blocks if rank<len(rows)] for rank in range(5)),
+  ([r for _,rows in blocks for pos,r in competition_ranked(rows) if pos==rank] for rank in range(1,6)),
   activity,text_limit=text_limit,
  )
 
@@ -2938,7 +2976,7 @@ class Review(PBLayoutView):
    unique_fn=(unique_solo_results if r["category"]=="Bosses"
               and solo_boss_variant(r["activity"],r["variant"]) else unique_team_results)
    projected=unique_fn(candidates,5)
-   placement=next((i for i,item in enumerate(projected,1) if item["id"]==r["id"]),None)
+   placement=next((i for i,item in competition_ranked(projected) if item["id"]==r["id"]),None)
    if placement is None:
     all_unique=unique_fn(candidates,len(candidates))
     placement="unchanged" if not any(item["id"]==r["id"] for item in all_unique) else "outside"
