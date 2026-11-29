@@ -714,6 +714,16 @@ class Store:
     await self.conn.execute("DELETE FROM sqlite_sequence WHERE name='submissions'")
    await self.conn.commit()
 store=Store()
+
+async def ensure_migration_table():
+ """Keep older database migrations restart-safe with one shared schema check."""
+ async with store.lock:
+  await store.conn.execute(
+   "CREATE TABLE IF NOT EXISTS one_time_pb_migrations "
+   "(name TEXT PRIMARY KEY, applied TEXT NOT NULL)"
+  )
+  await store.conn.commit()
+
 intents=discord.Intents.default()
 class PB(commands.Bot):
  async def setup_hook(self):
@@ -2766,12 +2776,7 @@ async def refresh_royal_titans_35_review_once():
  await asyncio.sleep(5)
  key="royal_titans_35_refresh_shared_roster_v4"
  try:
-  async with store.lock:
-   await store.conn.execute(
-    "CREATE TABLE IF NOT EXISTS one_time_pb_migrations "
-    "(name TEXT PRIMARY KEY,applied TEXT NOT NULL)"
-   )
-   await store.conn.commit()
+  await ensure_migration_table()
   done=await store.one(
    "SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)
   )
@@ -3674,10 +3679,7 @@ async def refresh_public_post_trophy_icons(guild_id):
   channel=bot.get_channel(GENERAL_CHAT_ID) or await bot.fetch_channel(GENERAL_CHAT_ID)
   if getattr(getattr(channel,"guild",None),"id",None)!=guild_id:
    return
-  async with store.lock:
-   await store.conn.execute("CREATE TABLE IF NOT EXISTS one_time_pb_migrations "
-                            "(name TEXT PRIMARY KEY, applied TEXT NOT NULL)")
-   await store.conn.commit()
+  await ensure_migration_table()
   if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
    return
   changed=0
@@ -3780,12 +3782,7 @@ async def retrofit_existing_first_announcements():
   return
  op="review_style_first_announcements_20261111_two"
  try:
-  async with store.lock:
-   await store.conn.execute(
-    "CREATE TABLE IF NOT EXISTS one_time_pb_migrations "
-    "(name TEXT PRIMARY KEY, applied TEXT NOT NULL)"
-   )
-   await store.conn.commit()
+  await ensure_migration_table()
   if await store.one(
    "SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)
   ):
@@ -3880,12 +3877,7 @@ async def remove_existing_first_announcement_galleries():
    "SELECT * FROM submissions WHERE guild=? AND status='approved'",(guild.id,)
   )
   by_id={r["id"]:r for r in approved}
-  async with store.lock:
-   await store.conn.execute(
-    "CREATE TABLE IF NOT EXISTS one_time_pb_migrations "
-    "(name TEXT PRIMARY KEY, applied TEXT NOT NULL)"
-   )
-   await store.conn.commit()
+  await ensure_migration_table()
   for message_id,record_id in EXISTING_FIRST_ANNOUNCEMENTS:
    op=f"no_inline_proof_preview_first_announcement_v2_{message_id}"
    if await store.one(

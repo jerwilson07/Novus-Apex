@@ -12,7 +12,7 @@ from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 import discord
-from novus_logging import check, notice, bind_novus_ui
+from novus_logging import check, notice
 from discord import app_commands, ui
 from discord.ext import commands, tasks
 
