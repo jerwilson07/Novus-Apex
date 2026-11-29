@@ -351,9 +351,9 @@ class PBLayoutTests(unittest.TestCase):
 
     def test_public_proof_links_prefer_first_place_and_keep_shorter_links_that_fit(self):
         activity = "The Fractured Archive"
-        champion = record(id=11, proof="https://example.com/" + "a" * 2350)
-        small = record(id=12, proof="https://example.com/short")
-        overflow = record(id=13, proof="https://example.com/" + "b" * 1800)
+        champion = record(id=11, ms=872600, proof="https://example.com/" + "a" * 2350)
+        small = record(id=12, ms=873600, proof="https://example.com/short")
+        overflow = record(id=13, ms=874600, proof="https://example.com/" + "b" * 1800)
         snapshot = bot.fit_snapshot_panel({activity: [champion, small, overflow]}, [])
         raid = bot.linked_board_view(bot.RaidLeaderboard, activity,
                                     [("Trio", [champion, small, overflow])])
