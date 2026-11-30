@@ -1195,9 +1195,102 @@ def render_bingo_preview(art, version, completed, pending):
  return output
 
 
+def render_bingo_concept_fallback():
+ """Standalone draft board for Council when original art is not accessible."""
+ from PIL import Image,ImageDraw,ImageFont
+ from textwrap import wrap
+ W,H=1800,1190
+ im=Image.new("RGB",(W,H),(8,16,29))
+ d=ImageDraw.Draw(im)
+ for y in range(H):
+  t=1-abs(y-H/2)/(H/2)
+  d.line((0,y,W,y),fill=(8+int(t*5),16+int(t*8),29+int(t*15)))
+ def font(sz,bold=False):
+  for name in (("DejaVuSans-Bold.ttf","LiberationSans-Bold.ttf") if bold else ("DejaVuSans.ttf","LiberationSans-Regular.ttf")):
+   try:return ImageFont.truetype(name,sz)
+   except OSError:pass
+  return ImageFont.load_default(size=sz)
+ gold=(239,194,116); white=(237,243,251); muted=(154,173,198)
+ d.rounded_rectangle((23,23,W-23,H-23),radius=28,outline=(106,80,46),width=2)
+ d.text((W//2,48),"N O V U S  •  B I N G O  2 0 2 7",font=font(38,True),fill=gold,anchor="mt")
+ d.text((W//2,103),"TEAM A  /  DEMONSTRATION BOARD",font=font(22,True),fill=white,anchor="mt")
+ d.text((W//2,140),"6 / 36 tiles    •    262 / 2,000 points    •    10-day event",font=font(24),fill=muted,anchor="mt")
+ tiles=[
+ ("Crystal Clear","Crystal tool seed from Zalcano",20,"b"),
+ ("Novus Raid Marathon","300 individual raid KC; 25 per raid",45,"p"),
+ ("Spoils of the Colosseum","Two Colosseum uniques: Echo, Sunfire armor or Tonalztics",35,"a"),
+ ("The Glory of Sol","3 sub-27:00 OR 6 sub-30:00",50,"p"),
+ ("The Voidwaker Hunt","Collect blade + hilt + gem",35,"a"),
+ ("Three Kings, Three Rings","Qualifying ring from each of Rex, Prime and Supreme",30,"g"),
+ ("Both Sides of the Archive","Full TFA, left route AND right route",30,"g"),
+ ("The King's Ransom","5 Perfect Maggot Kings OR one major unique",30,"g"),
+ ("God Wars Collection II","Zilyana OR K'ril: all uniques minus hilt OR hilt",30,"g"),
+ ("Oathbound","One Oathplate piece; Yama drop or event-earned lockbox",30,"g"),
+ ("Hook, Line & Sinker","Broken dragon hook from Sailing",20,"b"),
+ ("Echoes of the Empire","Awakener's orb from all 4 DT2 bosses",35,"a"),
+ ("Race Against Zuk","3 members: Inferno sub-90:00",50,"p"),
+ ("God Wars Collection I","Graardor OR Kree: full armor set or hilt",30,"g"),
+ ("The Pharaoh's Challenge","6 members: 450+ ToA",50,"p"),
+ ("Muspah's Revenge","Three Venator shard drops from Phantom Muspah",45,"p"),
+ ("Roclave's Hell","40 BA High Gambles, any teammates",35,"a"),
+ ("Fractured Perfection","3 deathless TFA clears; 4+ teammates",40,"a"),
+ ("Nightmare Fuel","3 players × 20 Phosani KC",30,"g"),
+ ("Tormented Greenlog","Tormented synapse AND Burning claw",35,"a"),
+ ("The Pact Makers","3 distinct solo Yama sigil contracts",50,"p"),
+ ("Rapid Succession","5 players: DKs within 9 seconds",30,"g"),
+ ("Olm's Treasure","4 distinct CoX purples; max 2 prayer scrolls",30,"g"),
+ ("Almost a Full Moon","Two Moons armor drops AND one weapon drop",45,"p"),
+ ("Why Fletch?","5 players × 10 Wintertodt KC",20,"b"),
+ ("Awakened Reckoning","2 DIFFERENT awakened DT2 bosses",40,"a"),
+ ("Purple Rain","1 qualifying unique from EACH raid",40,"a"),
+ ("Doom's Treasure","Doom: cloth, Eye of Ayak OR Avernic treads",25,"b"),
+ ("Ancient Treasury","2 Nex equipment unique drops",35,"a"),
+ ("Fire and Ice","One fire crown (Branda) AND one ice crown (Eldric)",30,"g"),
+ ("Jad's Speed Academy","3 sub-26:30 OR 6 sub-30:00",45,"p"),
+ ("Climbing the Boss Ladder","5 players each 5 KC × 7 bosses",45,"p"),
+ ("Serpentine Collection","Two different Zulrah gear uniques (no pet)",30,"g"),
+ ("Into the Abyss","6 delve 8+, incl. 2 delve 12+",50,"p"),
+ ("Ancient Treasures","Two DT2 vestige or Soulreaper axe-piece drops",35,"a"),
+ ("Sweet Dreams","One Nightmare / Phosani equipment or orb unique",30,"g")]
+ palette={"b":((15,36,60),(63,132,199)),"p":((39,24,57),(152,81,190)),"a":((43,33,24),(170,121,56)),"g":((14,43,39),(55,140,113))}
+ def lines_for(text,f,max_width):
+  out=[]; line=""
+  for word in text.split():
+   trial=(line+" "+word).strip()
+   if line and d.textlength(trial,font=f)>max_width:
+    out.append(line);line=word
+   else:line=trial
+  return out+[line]
+ for i,(title,desc,pts,kind) in enumerate(tiles):
+  row,col=divmod(i,6);x=46+col*286;y=190+row*151
+  fill,border=palette[kind]
+  done=i<6; pending=i==7
+  if done:border=(89,229,159)
+  elif pending:border=(255,205,94)
+  d.rounded_rectangle((x,y,x+276,y+141),radius=14,fill=fill,outline=border,width=4 if done or pending else 2)
+  d.text((x+12,y+12),f"{i+1:02}",font=font(18,True),fill=border)
+  title_font=font(19,True); yy=y+10
+  for line in lines_for(title,title_font,222):
+   d.text((x+45,yy),line,font=title_font,fill=white);yy+=22
+  desc_font=font(17)
+  for line in lines_for(desc,desc_font,250):
+   d.text((x+12,yy+5),line,font=desc_font,fill=muted);yy+=20
+  d.rounded_rectangle((x+208,y+111,x+264,y+132),radius=8,fill=gold)
+  d.text((x+236,y+121),str(pts)+" pts",font=font(13,True),fill=(24,22,20),anchor="mm")
+  if done or pending:
+   label="COMPLETE" if done else "PENDING"
+   d.text((x+12,y+115),label,font=font(13,True),fill=border)
+ d.text((W//2,1124),"GREEN = COMPLETED     •     GOLD STATUS = PENDING     •     ORIGINAL DIFFICULTY COLORS = OPEN",font=font(19,True),fill=muted,anchor="mt")
+ d.text((W//2,1155),"COUNCIL CONCEPT ONLY  /  Illustrative progress  /  Final artwork pending",font=font(16),fill=gold,anchor="mt")
+ out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
+
+
 async def update_bingo_council_board_preview():
- """Edit existing Council mockup only; retrieve exact approved art from Council attachments."""
+ """Repost the complete concise concept, verify it, then delete only the original bot post."""
  from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
+ op="novus_bingo_council_repost_v2"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
+  return
  channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
  guild=getattr(channel,"guild",None)
  if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:
@@ -1211,52 +1304,71 @@ async def update_bingo_council_board_preview():
   if overwrite.view_channel is True and not isinstance(target,discord.Role):
    if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):
     return
- if not guild.me or not channel.permissions_for(guild.me).read_message_history or not channel.permissions_for(guild.me).attach_files:
+ if not guild.me:return
+ perms=channel.permissions_for(guild.me)
+ if not (perms.read_message_history and perms.attach_files and perms.send_messages and perms.embed_links):return
+ old_id=1577052971726930064
+ old=None
+ try:old=await channel.fetch_message(old_id)
+ except discord.NotFound:pass
+ if old and (old.author.id!=bot.user.id or not old.embeds or old.embeds[0].title!="✦ NOVUS BINGO 2027 | Council concept"):
   return
- message=await channel.fetch_message(1577052971726930064)
- if message.author.id!=bot.user.id or len(message.embeds)!=4 or message.embeds[0].title!="✦ NOVUS BINGO 2027 | Council concept":
-  return
- if any(a.filename=="novus_bingo_team_preview.png" for a in message.attachments):
-  return
- known={"381af51fa9ed46ed82b3451212a040d2b9b5ab4cabcafb4435250ef9ecad4543":2,
-        "8d5de91231f06811cde80c1d1142772ce87b25f8ec2089b01b10ce3c8db94a27":3}
- found={}
- async for candidate in channel.history(limit=400):
-  if candidate.author.bot or (candidate.author.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in getattr(candidate.author,"roles",[]))):
-   continue
-  for attachment in candidate.attachments:
-   if not attachment.filename.lower().endswith((".jpg",".jpeg",".png")) or not 100000<=attachment.size<=3000000:
-    continue
-   # Only read likely board artwork, never registration documents or secret bounties.
-   name=attachment.filename.lower()
-   if "bingo" not in name or "board" not in name or "bount" in name:
-    continue
-   art=await attachment.read()
-   version=known.get(hashlib.sha256(art).hexdigest())
-   if version:
-    found[version]=art
-  if 3 in found:
-   break
- if not found:
-  logging.warning("Bingo dynamic preview needs original board JPEG in council chat; no matching artwork attachment found")
-  return
- version=max(found)
- image=render_bingo_preview(found[version],version,set(range(1,7)),{8})
- embeds=[e.copy() for e in message.embeds]
- embeds[1].description=("**Team A** • 6/36 main tiles • **262 / 2,000 points**\n"
-                       "🟢 Completed • 🟡 Pending proof • Original colors = open\n\n"
-                       "**Main board:** 215 pts • **First line:** +20\n"
-                       "**Daily bounty:** +12 • **Pet bonus:** +15\n"
-                       "Illustrative image, rendered from original artwork; no live scoring.")
- embeds[1].set_image(url="attachment://novus_bingo_team_preview.png")
- await message.edit(embeds=embeds,attachments=[discord.File(image,filename="novus_bingo_team_preview.png")],allowed_mentions=discord.AllowedMentions.none())
+ title="✦ NOVUS BINGO 2027 · Council preview"
+ replacement=None
+ async for candidate in channel.history(limit=150):
+  if candidate.author.id==bot.user.id and candidate.embeds and candidate.embeds[0].title==title and any(a.filename=="novus_bingo_team_preview.png" for a in candidate.attachments):
+   replacement=candidate;break
+ if not replacement:
+  known={"381af51fa9ed46ed82b3451212a040d2b9b5ab4cabcafb4435250ef9ecad4543":2,
+         "8d5de91231f06811cde80c1d1142772ce87b25f8ec2089b01b10ce3c8db94a27":3}
+  found={}
+  async for candidate in channel.history(limit=400):
+   if candidate.author.bot or (candidate.author.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in getattr(candidate.author,"roles",[]))):continue
+   for attachment in candidate.attachments:
+    if not attachment.filename.lower().endswith((".jpg",".jpeg",".png")) or not 100000<=attachment.size<=3000000:continue
+    if attachment.width!=1536 or attachment.height not in (864,865):continue
+    art=await attachment.read()
+    version=known.get(hashlib.sha256(art).hexdigest())
+    if version:found[version]=art
+   if 3 in found:break
+  if found:
+   version=max(found); image=render_bingo_preview(found[version],version,set(range(1,7)),{8})
+   art_note="Original artwork · Sample progress"
+  else:
+   image=render_bingo_concept_fallback()
+   art_note="Draft artwork · Original board attachment not available to Apex"
+  def card(t,d,col=GOLD):
+   return discord.Embed(title=t,description=d,color=col)
+  overview=card(title,"*Private proposal · Not a live event*\n\n**20 registrations** · Google Form PDF snapshot\n**36 tiles** · 10 days · **2,000 max points**\n\nGoogle Forms stays for sign-ups. Apex handles team balancing, boards, proof and scoring if approved.")
+  board=card("TEAM A  |  Board preview","**262 pts** · 6/36 tiles\n215 board + 20 bingo + 12 bounty + 15 pet\n\n"+art_note,BLUE)
+  board.set_image(url="attachment://novus_bingo_team_preview.png")
+  standings=card("LIVE STANDINGS  |  Example","🥇 **Team A** · 262 pts · 6/36\n🥈 **Team B** · 175 pts · 5/36\n🥉 **Team C** · 120 pts · 3/36\n\n🔒 Daily bounty locked until reveal.",GOLD)
+  workflow=card("STAFF WORKFLOW","**Proof example:** Tile 08 · King's Ransom · 4/5 verified\nSubmit → Review → Award on completion\n\nWOM / Dink assist with evidence; staff verify special objectives.\n\n*Before launch: final rules, dates, bonus exclusions and linked response Sheet.*",BLUE)
+  workflow.set_footer(text="Novus Apex • Concept only · All controls disabled")
+  view=discord.ui.View(timeout=None)
+  for label,style in (("Team board",discord.ButtonStyle.primary),("Submit proof",discord.ButtonStyle.success),("Staff review",discord.ButtonStyle.secondary)):
+   view.add_item(discord.ui.Button(label=label,style=style,disabled=True,custom_id="bingo:concept:v2:"+label.split()[0].lower()))
+  replacement=await channel.send(embeds=[overview,board,standings,workflow],file=discord.File(image,filename="novus_bingo_team_preview.png"),view=view,allowed_mentions=discord.AllowedMentions.none())
+ confirmed=None
  for _ in range(4):
-  confirmed=await channel.fetch_message(message.id)
-  if any(a.filename=="novus_bingo_team_preview.png" for a in confirmed.attachments) and len(confirmed.embeds)==4 and confirmed.embeds[1].image.url:
-   logging.info("Bingo dynamic council board verified message=%s art_version=%s",message.id,version)
-   return
+  current=await channel.fetch_message(replacement.id)
+  if current.author.id==bot.user.id and len(current.embeds)==4 and current.embeds[0].title==title and any(a.filename=="novus_bingo_team_preview.png" for a in current.attachments) and current.embeds[1].image.url:
+   confirmed=current;break
   await asyncio.sleep(2)
- logging.warning("Bingo dynamic council image edit not verified message=%s",message.id)
+ if not confirmed:
+  logging.warning("Bingo concept repost unverified; old post retained")
+  return
+ if old:
+  await old.delete()
+  try:
+   await channel.fetch_message(old_id)
+   logging.warning("Bingo old concept deletion not verified")
+   return
+  except discord.NotFound:pass
+ async with store.lock:
+  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
+  await store.conn.commit()
+ logging.info("Bingo council concept repost verified message=%s old_removed=%s",confirmed.id,old_id)
 
 
 @bot.event
