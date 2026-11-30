@@ -1461,6 +1461,144 @@ async def post_bingo_registration_council_snapshot():
  logging.info("Bingo Council registration snapshot verified channel=%s message=%s",channel.id,message.id)
 
 
+def render_bingo_registration_dashboard(entries, total_responses, stamp):
+ """High-resolution report, generated from the private registration snapshot."""
+ from PIL import Image, ImageDraw, ImageFont
+ from collections import Counter
+ W,H=1120,1570
+ im=Image.new("RGB",(W,H),"#12151c")
+ d=ImageDraw.Draw(im)
+ def f(size,bold=False):
+  return ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",size)
+ fg="#f2f4f8"; muted="#aeb7c7"; green="#69c6a2"; gold="#d9ad73"; track="#303641"
+ def txt(x,y,t,size=26,color=fg,bold=False,anchor=None):
+  d.text((x,y),str(t),font=f(size,bold),fill=color,anchor=anchor)
+ def norm(v):return " ".join(str(v).strip().casefold().split())
+ n=len(entries)
+ def bucket(key,fn=norm):return Counter(fn(e.get(key,"")) for e in entries)
+ accounts=bucket("account_type")
+ hours=bucket("weekly_hours",lambda v:norm(v).replace(" ",""))
+ gear=bucket("gear",lambda v:"mid-endgame" if norm(v).startswith("midgame-endgame") else "midgame" if norm(v).startswith("midgame") else "endgame" if norm(v).startswith("endgame") else "other")
+ def level(v):
+  m=re.match(r"^\s*(10|[1-9])(?:\D|$)",str(v))
+  return int(m.group(1)) if m else 0
+ pvm=bucket("pvm_rating",level)
+ def tz(v):
+  v=norm(v).upper()
+  return {"USA CENTRAL":"CST","CENTRAL":"CST","US CENTRAL":"CST"}.get(v,v or "UNSPECIFIED")
+ zones=bucket("timezone",tz)
+ high=sum(pvm[k] for k in range(6,11))
+ # Keep image visually self-contained for mobile and desktop.
+ d.rounded_rectangle((24,24,W-24,H-24),radius=30,fill="#1c212b",outline="#394252",width=2)
+ txt(62,54,"✦  NOVUS BINGO 2027",38,gold,True)
+ txt(64,107,"REGISTRATION OVERVIEW",21,muted,True)
+ txt(W-64,115,stamp,20,muted,False,"ra")
+ for x,w,label,value,color in [(64,310,"PARTICIPANTS",n,green),(405,310,"PVM RATING 6+",f"{high/n:.0%}" if n else "0%",fg),(746,310,"DUPLICATE RESPONSES",total_responses-n,fg)]:
+  d.rounded_rectangle((x,155,x+w,282),radius=18,fill="#262d38")
+  txt(x+20,175,label,18,muted,True);txt(x+20,208,value,49,color,True)
+ def section(y,title):
+  txt(64,y,title,28,fg,True)
+ def bars(y,items,color):
+  for label,v in items:
+   txt(64,y+1,label,24,fg)
+   x0,x1=408,986
+   d.rounded_rectangle((x0,y+10,x1,y+23),radius=6,fill=track)
+   if v and n:
+    d.rounded_rectangle((x0,y+10,x0+max(12,int((x1-x0)*v/n)),y+23),radius=6,fill=color)
+   txt(1055,y+2,v,25,fg,True,"ra")
+   y+=42
+  return y
+ def extras(counter,known):
+  v=sum(counter.values())-sum(counter[k] for k in known)
+  return [("Other / unspecified",v)] if v else []
+ section(311,"Account type")
+ a=[("Main",accounts["main"]),("Ironman",accounts["ironman"]),("Hardcore Ironman",accounts["hardcore ironman"]),("Ultimate Ironman",accounts["ultimate ironman"])]
+ av=extras(accounts,["main","ironman","hardcore ironman","ultimate ironman"])
+ # Keep zero-value special account types in the same line, unless actually present.
+ if not a[2][1] and not a[3][1] and not av:
+  a=a[:2];bars(357,a,green);txt(64,442,"Hardcore / Ultimate: 0 / 0",20,muted)
+ else:bars(357,a+av,green)
+ section(487,"Weekly playtime")
+ bars(533,[("0–5 hours",hours["0-5hours"]),("5–10 hours",hours["5-10hours"]),("10–20 hours",hours["10-20hours"]),("20+ hours",hours["20+hours"])],green)
+ section(719,"Gear level")
+ bars(765,[("Midgame",gear["midgame"]),("Mid–Endgame",gear["mid-endgame"]),("Endgame",gear["endgame"])]+extras(gear,["midgame","mid-endgame","endgame"]),gold)
+ section(941,"Self-reported PvM ability")
+ base=1152;maxv=max([1]+list(pvm.values()))
+ for k in range(1,11):
+  x=77+(k-1)*101;v=pvm[k];h=round(v/maxv*122)
+  d.rounded_rectangle((x,base-max(h,3),x+65,base),radius=6,fill=green if k>=6 else "#929cab")
+  txt(x+32,base-max(h,3)-9,v,22,fg,True,"ms")
+  txt(x+32,base+12,k,22,muted,False,"mt")
+ section(1215,"Time zones")
+ items=sorted(zones.items(),key=lambda x:(-x[1],x[0]))
+ for i,(label,value) in enumerate(items[:9]):
+  row,col=divmod(i,3);x=64+col*342;y=1260+row*65
+  d.rounded_rectangle((x,y,x+320,y+55),radius=12,fill="#262d38")
+  txt(x+16,y+16,label[:23],21,muted,True);txt(x+300,y+14,value,25,fg,True,"ra")
+ d.line((64,1464,1056,1464),fill="#394252",width=2)
+ txt(64,1485,"NOVUS APEX   /   COUNCIL ONLY",19,gold,True)
+ txt(1056,1485,"Self-reported • Google Forms",18,muted,False,"ra")
+ out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
+
+
+async def edit_bingo_registration_council_dashboard():
+ """One-time restyle of the exact Council snapshot, with no new Discord posts."""
+ from novus_config import COUNCIL_CHAT_ID,STAFF_IDS
+ op="bingo_registration_council_dashboard_20261130_v1"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):return
+ channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
+ guild=getattr(channel,"guild",None)
+ if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:return
+ if channel.permissions_for(guild.default_role).view_channel:return
+ if any(r.id not in STAFF_IDS and not r.is_bot_managed() and channel.permissions_for(r).view_channel for r in guild.roles):return
+ for target,overwrite in channel.overwrites.items():
+  if overwrite.view_channel is True and not isinstance(target,discord.Role):
+   if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):return
+ if not guild.me or not channel.permissions_for(guild.me).attach_files:return
+ msg=await channel.fetch_message(1577086334189834283)
+ if msg.author.id!=bot.user.id or not msg.embeds or msg.embeds[0].title!="✦ NOVUS BINGO 2027 | Registration snapshot":return
+ # Wait for a successful snapshot rather than display stale or missing rows.
+ for _ in range(12):
+  try:
+   meta=await store.one("SELECT * FROM bingo_registration_sync WHERE id=1")
+   if meta and (datetime.now(timezone.utc)-datetime.fromisoformat(meta["last_success"])).total_seconds()<120:
+    rows=await store.all("SELECT normalized_rsn,response_json,submitted_at,first_seen FROM bingo_registrations WHERE active=1")
+    if len(rows)==meta["response_count"]:break
+  except (aiosqlite.Error,ValueError):pass
+  await asyncio.sleep(5)
+ else:
+  logging.warning("Bingo Council dashboard edit skipped: fresh snapshot unavailable");return
+ from zoneinfo import ZoneInfo
+ latest={}
+ for row in rows:
+  try:order=datetime.strptime(row["submitted_at"],"%m/%d/%Y %H:%M:%S")
+  except ValueError:
+   logging.warning("Bingo Council dashboard edit skipped: timestamp format unexpected");return
+  key=row["normalized_rsn"]
+  if key not in latest or order>=latest[key][0]:latest[key]=(order,json.loads(row["response_json"]))
+ entries=[v[1] for v in latest.values()]
+ n=len(entries)
+ if n!=meta["unique_count"]:return
+ stamp=datetime.fromisoformat(meta["last_success"]).astimezone(ZoneInfo("America/New_York")).strftime("%b %d • %I:%M %p ET")
+ image=await asyncio.to_thread(render_bingo_registration_dashboard,entries,len(rows),stamp)
+ preferred=sum(bool(str(e.get("preferred_content","")).strip()) for e in entries)
+ avoided=sum(bool(str(e.get("avoided_content","")).strip()) for e in entries)
+ embed=discord.Embed(title="✦ NOVUS BINGO 2027 | Registration snapshot",description=f"**{n} participants** · {len(rows)-n} duplicate responses\nContent feedback: {preferred} preferences · {avoided} exclusions",color=GOLD)
+ embed.set_image(url="attachment://novus_bingo_registration_dashboard.png")
+ embed.set_footer(text="Novus Apex • Council only • One-time snapshot")
+ await msg.edit(embeds=[embed],attachments=[discord.File(image,filename="novus_bingo_registration_dashboard.png")],allowed_mentions=discord.AllowedMentions.none())
+ for _ in range(4):
+  confirmed=await channel.fetch_message(msg.id)
+  if confirmed.author.id==bot.user.id and confirmed.embeds and confirmed.embeds[0].image.url and any(a.filename=="novus_bingo_registration_dashboard.png" for a in confirmed.attachments):
+   async with store.lock:
+    await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
+    await store.conn.commit()
+   logging.info("Bingo Council registration dashboard verified message=%s participants=%d",msg.id,n)
+   return
+  await asyncio.sleep(2)
+ logging.warning("Bingo Council registration dashboard edit not verified message=%s",msg.id)
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -1471,7 +1609,7 @@ async def on_ready():
  # Private Bingo registration only; no preview posts or event activation.
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
- start_logged_task(post_bingo_registration_council_snapshot(),name="bingo-registration-council-snapshot")
+ start_logged_task(edit_bingo_registration_council_dashboard(),name="bingo-registration-council-dashboard")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
