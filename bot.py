@@ -1505,7 +1505,7 @@ def render_bingo_registration_dashboard(entries, total_responses, stamp):
  if len(items)>12:items=items[:11]+[("OTHER",sum(v for _,v in items[11:]))]
  zone_rows=(len(items)+2)//3
  zone_end=1260+shift+pvm_shift+65*zone_rows
- H=zone_end+80
+ H=zone_end+128
  im=Image.new("RGB",(W,H),"#12151c")
  d=ImageDraw.Draw(im)
  d.rounded_rectangle((24,24,W-24,H-24),radius=30,fill="#1c212b",outline="#394252",width=2)
@@ -1554,8 +1554,11 @@ def render_bingo_registration_dashboard(entries, total_responses, stamp):
   row,col=divmod(i,3);x=64+col*342;y=1260+shift+pvm_shift+row*65
   d.rounded_rectangle((x,y,x+320,y+55),radius=12,fill="#262d38")
   txt(x+16,y+16,label[:23],21,muted,True);txt(x+300,y+14,value,25,fg,True,"ra")
- d.line((64,zone_end+8,1056,zone_end+8),fill="#394252",width=2)
- txt(64,zone_end+27,"Novus Apex - Bingo Snapshot",19,gold,True)
+ preferred=sum(bool(str(e.get("preferred_content","")).strip()) for e in entries)
+ avoided=sum(bool(str(e.get("avoided_content","")).strip()) for e in entries)
+ txt(64,zone_end+8,f"Content feedback: {preferred} preferences  /  {avoided} exclusions",22,muted)
+ d.line((64,zone_end+49,1056,zone_end+49),fill="#394252",width=2)
+ txt(64,zone_end+68,"Novus Apex - Bingo Snapshot",19,gold,True)
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
@@ -1658,16 +1661,20 @@ async def post_bingo_registration_milestones():
      recovered={}
      # Recover a send that succeeded before a database commit (e.g. a restart).
      async for old in channel.history(limit=None,after=datetime(2026,11,30,tzinfo=timezone.utc)):
-      if old.author.id!=bot.user.id or not old.embeds or old.embeds[0].title!=title:continue
-      footer=old.embeds[0].footer.text or ""
-      match=re.fullmatch(r"Novus Apex • Council only • Milestones ([0-9,]+)",footer)
-      if match: thresholds=match.group(1).split(",")
-      elif footer=="Novus Apex - Bingo Snapshot":
-       match=re.fullmatch(r"\*\*([0-9]+(?: / [0-9]+)*) responses reached\*\*",old.embeds[0].description or "")
-       if not match:continue
-       thresholds=match.group(1).split(" / ")
-      else:continue
-      if not any(att.filename==filename for att in old.attachments):continue
+      if old.author.id!=bot.user.id:continue
+      thresholds=[]
+      # Image-only milestones carry their durable recovery key in the attachment name.
+      for att in old.attachments:
+       match=re.fullmatch(r"novus_bingo_milestone_([0-9]+(?:_[0-9]+)*)\.png",att.filename)
+       if match:thresholds.extend(match.group(1).split("_"))
+      if not thresholds and old.embeds and old.embeds[0].title==title and any(att.filename==filename for att in old.attachments):
+       footer=old.embeds[0].footer.text or ""
+       match=re.fullmatch(r"Novus Apex • Council only • Milestones ([0-9,]+)",footer)
+       if match:thresholds=match.group(1).split(",")
+       elif footer=="Novus Apex - Bingo Snapshot":
+        match=re.fullmatch(r"\*\*([0-9]+(?: / [0-9]+)*) responses reached\*\*",old.embeds[0].description or "")
+        if match:thresholds=match.group(1).split(" / ")
+      if not thresholds:continue
       for k in map(int,thresholds):
        if k>=30 and k%10==0:recovered[k]=old.id
       if all(k in recovered for k in due):break
@@ -1687,17 +1694,15 @@ async def post_bingo_registration_milestones():
       stamp=datetime.fromisoformat(meta["last_success"]).astimezone(ZoneInfo("America/New_York")).strftime("%b %d • %I:%M %p ET")
       image=await asyncio.to_thread(render_bingo_registration_dashboard,entries,total,stamp)
       label=" / ".join(map(str,due))
-      embed=discord.Embed(title=title,description=f"**{label} responses reached**",color=GOLD)
-      embed.set_image(url="attachment://"+filename)
-      embed.set_footer(text="Novus Apex - Bingo Snapshot")
-      sent=await channel.send(embed=embed,file=discord.File(image,filename=filename),allowed_mentions=discord.AllowedMentions.none())
+      milestone_filename="novus_bingo_milestone_"+"_".join(map(str,due))+".png"
+      sent=await channel.send(file=discord.File(image,filename=milestone_filename),allowed_mentions=discord.AllowedMentions.none())
       async with store.lock:
        await store.conn.executemany("INSERT OR IGNORE INTO bingo_registration_milestone_posts VALUES(?,?,?)",[(k,sent.id,now()) for k in due])
        await store.conn.commit()
       logging.info("Bingo Council milestone sent thresholds=%s responses=%s unique=%s message=%s",label,total,len(entries),sent.id)
       try:
        confirmed=await channel.fetch_message(sent.id)
-       if confirmed.author.id==bot.user.id and any(a.filename==filename for a in confirmed.attachments):
+       if confirmed.author.id==bot.user.id and not confirmed.embeds and any(a.filename==milestone_filename for a in confirmed.attachments):
         logging.info("Bingo Council milestone delivery verified message=%s",sent.id)
        else:logging.warning("Bingo Council milestone readback incomplete; sent message ID retained")
       except discord.HTTPException:logging.warning("Bingo Council milestone readback unavailable; sent message ID retained")
@@ -1748,6 +1753,27 @@ async def standardize_existing_bingo_footers():
  logging.info("Bingo footer standardization scanned=%s edited=%s verified=%s failed=%s",len(candidates),changed,verified,failed)
 
 
+async def remove_duplicate_bingo_snapshot_embed():
+ """Retain the original dashboard attachment and remove the redundant embed."""
+ from novus_config import COUNCIL_CHAT_ID
+ channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
+ if not isinstance(channel,discord.TextChannel) or channel.guild.id!=NOVUS_GUILD_ID:return
+ msg=await channel.fetch_message(1577086334189834283)
+ if msg.author.id!=bot.user.id:return
+ files=[a for a in msg.attachments if a.filename=="novus_bingo_registration_dashboard.png"]
+ if len(files)!=1:return
+ if msg.embeds:
+  if len(msg.embeds)!=1 or msg.embeds[0].title!="✦ NOVUS BINGO 2027 | Registration snapshot":return
+  await msg.edit(embeds=[],attachments=files,allowed_mentions=discord.AllowedMentions.none())
+ for _ in range(4):
+  current=await channel.fetch_message(msg.id)
+  if not current.embeds and len(current.attachments)==1 and current.attachments[0].id==files[0].id:
+   logging.info("Bingo snapshot image-only verified message=%s",msg.id)
+   return
+  await asyncio.sleep(2)
+ logging.warning("Bingo snapshot image-only readback incomplete message=%s",msg.id)
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -1759,7 +1785,7 @@ async def on_ready():
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
  bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
- start_logged_task(standardize_existing_bingo_footers(),name="bingo-footer-standard")
+ start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
