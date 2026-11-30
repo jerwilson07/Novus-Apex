@@ -514,7 +514,7 @@ class DiaryCog(commands.Cog):
             if not rank_ready(best,tier):
                 checks.append("-# Grant confirms flagged evidence, including ToA 300 and historical team membership.")
         e.add_field(name="Diary Status",value="\n".join(checks),inline=False)
-        e.set_footer(text="Novus Apex")
+        e.set_footer(text="Novus Apex - PvM Diary")
         e.timestamp = datetime.now(timezone.utc)
         return e
 
@@ -567,7 +567,7 @@ class DiaryCog(commands.Cog):
             return False
         return any(
             e.footer.text==f"Novus Apex • Diary preview • {member}"
-            or (e.footer.text in ("Novus Apex","Novus Apex • Diary Preview","Novus Apex • PvM Diary") and (e.description or "").split("\n",1)[0]==f"**Applicant:** <@{member}>")
+            or (e.footer.text in ("Novus Apex","Novus Apex • Diary Preview","Novus Apex • PvM Diary","Novus Apex - PvM Diary") and (e.description or "").split("\n",1)[0]==f"**Applicant:** <@{member}>")
             for e in msg.embeds
         )
 
