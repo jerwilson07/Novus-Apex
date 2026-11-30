@@ -1158,6 +1158,107 @@ async def post_bingo_council_preview():
  logging.info("Bingo council-only concept verified channel=%s message=%s",channel.id,sent.id)
 
 
+def render_bingo_preview(art, version, completed, pending):
+ """Deterministic image renderer; immutable artwork and independent tile states."""
+ from PIL import Image, ImageDraw, ImageFont
+ base=Image.open(BytesIO(art)).convert("RGBA")
+ if base.size not in ((1536,864),(1536,865)):
+  raise ValueError("Unexpected bingo board dimensions")
+ # Pixel-aligned bounds from the two supplied 6×6 boards.
+ if version==3:
+  xs=[(65,296),(303,534),(539,766),(772,1001),(1006,1237),(1242,1475)]
+  ys=[(181,274),(278,367),(374,463),(469,554),(560,645),(650,744)]
+ else:
+  xs=[(68,297),(304,533),(539,768),(774,1001),(1007,1236),(1242,1474)]
+  ys=[(182,279),(286,378),(383,474),(479,569),(576,663),(670,755)]
+ overlay=Image.new("RGBA",base.size)
+ draw=ImageDraw.Draw(overlay)
+ for index in completed|pending:
+  if not 1<=index<=36:
+   raise ValueError("Invalid tile number")
+  row,col=divmod(index-1,6)
+  x0,x1=xs[col];y0,y1=ys[row]
+  green=index in completed
+  rgb=(88,240,168) if green else (255,208,89)
+  draw.rounded_rectangle((x0+2,y0+2,x1-2,y1-2),radius=12,fill=(*rgb,20),outline=(*rgb,255),width=4)
+  # Place the status seal on the lower left frame, outside the objective text.
+  cx,cy=x0+14,y1-3
+  draw.ellipse((cx-11,cy-11,cx+11,cy+11),fill=(8,22,28,255),outline=(*rgb,255),width=2)
+  if green:
+   draw.line([(cx-5,cy),(cx-1,cy+4),(cx+6,cy-5)],fill=(*rgb,255),width=3,joint="curve")
+  else:
+   draw.line([(cx,cy-6),(cx,cy),(cx+4,cy+3)],fill=(*rgb,255),width=2)
+ result=Image.alpha_composite(base,overlay).convert("RGB")
+ output=BytesIO()
+ result.save(output,format="PNG",optimize=True)
+ output.seek(0)
+ return output
+
+
+async def update_bingo_council_board_preview():
+ """Edit existing Council mockup only; retrieve exact approved art from Council attachments."""
+ from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
+ channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
+ guild=getattr(channel,"guild",None)
+ if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:
+  return
+ if channel.permissions_for(guild.default_role).view_channel:
+  return
+ for role in guild.roles:
+  if role.id not in STAFF_IDS and not role.is_bot_managed() and channel.permissions_for(role).view_channel:
+   return
+ for target,overwrite in channel.overwrites.items():
+  if overwrite.view_channel is True and not isinstance(target,discord.Role):
+   if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):
+    return
+ if not guild.me or not channel.permissions_for(guild.me).read_message_history or not channel.permissions_for(guild.me).attach_files:
+  return
+ message=await channel.fetch_message(1577052971726930064)
+ if message.author.id!=bot.user.id or len(message.embeds)!=4 or message.embeds[0].title!="✦ NOVUS BINGO 2027 | Council concept":
+  return
+ if any(a.filename=="novus_bingo_team_preview.png" for a in message.attachments):
+  return
+ known={"381af51fa9ed46ed82b3451212a040d2b9b5ab4cabcafb4435250ef9ecad4543":2,
+        "8d5de91231f06811cde80c1d1142772ce87b25f8ec2089b01b10ce3c8db94a27":3}
+ found={}
+ async for candidate in channel.history(limit=400):
+  if candidate.author.bot or (candidate.author.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in getattr(candidate.author,"roles",[]))):
+   continue
+  for attachment in candidate.attachments:
+   if not attachment.filename.lower().endswith((".jpg",".jpeg",".png")) or not 100000<=attachment.size<=3000000:
+    continue
+   # Only read likely board artwork, never registration documents or secret bounties.
+   name=attachment.filename.lower()
+   if "bingo" not in name or "board" not in name or "bount" in name:
+    continue
+   art=await attachment.read()
+   version=known.get(hashlib.sha256(art).hexdigest())
+   if version:
+    found[version]=art
+  if 3 in found:
+   break
+ if not found:
+  logging.warning("Bingo dynamic preview needs original board JPEG in council chat; no matching artwork attachment found")
+  return
+ version=max(found)
+ image=render_bingo_preview(found[version],version,set(range(1,7)),{8})
+ embeds=[e.copy() for e in message.embeds]
+ embeds[1].description=("**Team A** • 6/36 main tiles • **262 / 2,000 points**\n"
+                       "🟢 Completed • 🟡 Pending proof • Original colors = open\n\n"
+                       "**Main board:** 215 pts • **First line:** +20\n"
+                       "**Daily bounty:** +12 • **Pet bonus:** +15\n"
+                       "Illustrative image, rendered from original artwork; no live scoring.")
+ embeds[1].set_image(url="attachment://novus_bingo_team_preview.png")
+ await message.edit(embeds=embeds,attachments=[discord.File(image,filename="novus_bingo_team_preview.png")],allowed_mentions=discord.AllowedMentions.none())
+ for _ in range(4):
+  confirmed=await channel.fetch_message(message.id)
+  if any(a.filename=="novus_bingo_team_preview.png" for a in confirmed.attachments) and len(confirmed.embeds)==4 and confirmed.embeds[1].image.url:
+   logging.info("Bingo dynamic council board verified message=%s art_version=%s",message.id,version)
+   return
+  await asyncio.sleep(2)
+ logging.warning("Bingo dynamic council image edit not verified message=%s",message.id)
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -1166,6 +1267,7 @@ async def on_ready():
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
  start_check_migration(bot)
  start_logged_task(post_bingo_council_preview(),name="bingo-council-concept")
+ start_logged_task(update_bingo_council_board_preview(),name="bingo-council-dynamic-board")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
