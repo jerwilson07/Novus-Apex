@@ -1371,6 +1371,39 @@ async def update_bingo_council_board_preview():
  logging.info("Bingo council concept repost verified message=%s old_removed=%s",confirmed.id,old_id)
 
 
+async def remove_superseded_bingo_council_concept():
+ """Explicit staff request: remove only the original 3:05 PM Council preview."""
+ from novus_config import COUNCIL_CHAT_ID
+ op="novus_bingo_council_remove_old_explicit_v1"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
+  return
+ channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
+ if not isinstance(channel,discord.TextChannel) or channel.guild.id!=NOVUS_GUILD_ID:
+  logging.warning("Bingo old preview deletion skipped: wrong channel")
+  return
+ old_id=1577052971726930064
+ try:
+  old=await channel.fetch_message(old_id)
+ except discord.NotFound:
+  old=None
+ if old:
+  if old.author.id!=bot.user.id or not old.embeds or old.embeds[0].title!="✦ NOVUS BINGO 2027 | Council concept":
+   logging.warning("Bingo old preview deletion skipped: identity mismatch")
+   return
+  await old.delete()
+  for _ in range(4):
+   try:await channel.fetch_message(old_id)
+   except discord.NotFound:break
+   await asyncio.sleep(2)
+  else:
+   logging.warning("Bingo old preview deletion not verified")
+   return
+ async with store.lock:
+  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
+  await store.conn.commit()
+ logging.info("Bingo original Council concept absent verified channel=%s message=%s",channel.id,old_id)
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -1379,7 +1412,7 @@ async def on_ready():
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
  start_check_migration(bot)
  start_logged_task(post_bingo_council_preview(),name="bingo-council-concept")
- start_logged_task(update_bingo_council_board_preview(),name="bingo-council-dynamic-board")
+ start_logged_task(remove_superseded_bingo_council_concept(),name="bingo-council-old-delete")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
