@@ -1065,6 +1065,99 @@ async def resolve_royal_titans_35_partner(guild):
  ):
   royal_titans_35_partner_id=member.id
 
+async def post_bingo_council_preview():
+ """One-time council-only concept card; no live event state or public changes."""
+ from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
+ op="novus_bingo_2027_council_concept_v1"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
+  return
+ channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
+ guild=getattr(channel,"guild",None)
+ if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:
+  logging.warning("Bingo concept withheld: council channel identity unavailable")
+  return
+ # Fail closed if ordinary members, trial members, guests, or other nonstaff
+ # roles are permitted to view the target. Never modify channel permissions.
+ if channel.permissions_for(guild.default_role).view_channel:
+  logging.warning("Bingo concept withheld: council channel is visible to everyone")
+  return
+ for role in guild.roles:
+  if role.id in STAFF_IDS or role.is_bot_managed():
+   continue
+  if channel.permissions_for(role).view_channel:
+   logging.warning("Bingo concept withheld: nonstaff role can view council channel role=%s",role.id)
+   return
+ for target,overwrite in channel.overwrites.items():
+  if overwrite.view_channel is not True or isinstance(target,discord.Role):
+   continue
+  if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):
+   logging.warning("Bingo concept withheld: unverified member-level visibility")
+   return
+ if not guild.me or not channel.permissions_for(guild.me).send_messages or not channel.permissions_for(guild.me).read_message_history:
+  logging.warning("Bingo concept withheld: bot lacks council channel permissions")
+  return
+ title="✦ NOVUS BINGO 2027 | Council concept"
+ async for previous in channel.history(limit=150):
+  if previous.author.id==bot.user.id and previous.embeds and previous.embeds[0].title==title:
+   async with store.lock:
+    await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
+    await store.conn.commit()
+   return
+ def card(title,description,color=GOLD):
+  e=discord.Embed(title=title,description=description,color=color)
+  e.set_footer(text="Novus Apex | Staff-only mockup • Not a live event")
+  return e
+ overview=card(title,
+  "**Proposal only.** Google Forms stays as registration; Discord handles the event if Council approves. "
+  "No sign-ups, scores, roles, channels or scheduled reveals are active.\n\n"
+  "**Registration snapshot:** 20 responses in supplied PDF • not live\n"
+  "**Board:** 6 × 6 • 36 main tiles • 10 days\n"
+  "**Staff controls:** import → match RSNs → suggest balanced teams → approve rosters. "
+  "Use playtime, time zone, gear and PvM capability; staff can override.\n"
+  "**Scoring:** 1,285 board + 120 bounties + 50 megarare + 495 pets + 30 milestone + 20 bingo = **2,000 max**.")
+ board=card("01 | Team dashboard · Example only",
+  "**Team A** • 6/36 main tiles • **262 / 2,000 points**\n"
+  "🟩 Completed  🟨 Pending proof  ⬛ Open\n\n"
+  "🟩01 🟩02 🟩03 🟩04 🟩05 🟩06\n"
+  "⬛07 🟨08 ⬛09 ⬛10 ⬛11 ⬛12\n"
+  "⬛13 ⬛14 ⬛15 ⬛16 ⬛17 ⬛18\n"
+  "⬛19 ⬛20 ⬛21 ⬛22 ⬛23 ⬛24\n"
+  "⬛25 ⬛26 ⬛27 ⬛28 ⬛29 ⬛30\n"
+  "⬛31 ⬛32 ⬛33 ⬛34 ⬛35 ⬛36\n\n"
+  "**Main board:** 215 pts • **First line:** +20\n"
+  "**Daily bounty:** +12 • **Pet bonus:** +15\n"
+  "Proposed live board: original Novus artwork with tile state overlays, updated in the same Discord message.",BLUE)
+ review=card("02 | Staff proof review · Example only",
+  "**Tile 08 • The King’s Ransom** (30 pts)\n"
+  "**Team A** • Demo submission • 4/5 perfect kills verified\n"
+  "Evidence: screenshot or qualifying drop notification (placeholder)\n"
+  "Staff checks event timestamp, account, source and duplicate evidence. "
+  "Approve progress, reject with reason, or request proof. Award points only once tile requirements are met.\n\n"
+  "**Automation:** WOM for KC deltas; Dink for loot/CA evidence where available; manual proof for timing, team size and special mechanics. "
+  "No automated final credit from unverified notifications.",BLUE)
+ standings=card("03 | Standings & daily bounty · Example only",
+  "🥇 **Team A** — 262 pts • 6/36\n"
+  "🥈 **Team B** — 175 pts • 5/36\n"
+  "🥉 **Team C** — 120 pts • 3/36\n\n"
+  "**Secret bounty:** 🔒 Locked until scheduled reveal\n"
+  "Reveal only the current objective; preserve event-window evidence, first-to-finish rules and staff verification.\n\n"
+  "**Before activation:** final rules, exact dates/time zone, pet exclusions, stacking/tie rules, "
+  "and the linked response Sheet. The board is provisional; sample teams and scores are fictional.")
+ preview=discord.ui.View(timeout=None)
+ for label,style in (("Import registrations",discord.ButtonStyle.secondary),("View team board",discord.ButtonStyle.primary),
+                     ("Submit proof",discord.ButtonStyle.success),("Approve / reject",discord.ButtonStyle.secondary)):
+  preview.add_item(discord.ui.Button(label=label,style=style,disabled=True,custom_id="bingo:concept:"+label.split()[0].lower()))
+ sent=await channel.send(embeds=[overview,board,review,standings],view=preview,allowed_mentions=discord.AllowedMentions.none())
+ confirmed=await channel.fetch_message(sent.id)
+ if confirmed.author.id!=bot.user.id or len(confirmed.embeds)!=4 or confirmed.embeds[0].title!=title:
+  logging.warning("Bingo council concept delivery could not be verified message=%s",sent.id)
+  return
+ async with store.lock:
+  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
+  await store.conn.commit()
+ logging.info("Bingo council-only concept verified channel=%s message=%s",channel.id,sent.id)
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -1072,6 +1165,7 @@ async def on_ready():
  bot._startup_panels_refreshed=True
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
  start_check_migration(bot)
+ start_logged_task(post_bingo_council_preview(),name="bingo-council-concept")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
