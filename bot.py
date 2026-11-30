@@ -1113,7 +1113,7 @@ async def post_bingo_council_preview():
    return
  def card(title,description,color=GOLD):
   e=discord.Embed(title=title,description=description,color=color)
-  e.set_footer(text="Novus Apex | Staff-only mockup • Not a live event")
+  e.set_footer(text="Novus Apex - Bingo Concept")
   return e
  overview=card(title,
   "**Proposal only.** Google Forms stays as registration; Discord handles the event if Council approves. "
@@ -1352,7 +1352,7 @@ async def update_bingo_council_board_preview():
   board.set_image(url="attachment://novus_bingo_team_preview.png")
   standings=card("LIVE STANDINGS  |  Example","🥇 **Team A** · 262 pts · 6/36\n🥈 **Team B** · 175 pts · 5/36\n🥉 **Team C** · 120 pts · 3/36\n\n🔒 Daily bounty locked until reveal.",GOLD)
   workflow=card("STAFF WORKFLOW","**Proof example:** Tile 08 · King's Ransom · 4/5 verified\nSubmit → Review → Award on completion\n\nWOM / Dink assist with evidence; staff verify special objectives.\n\n*Before launch: final rules, dates, bonus exclusions and linked response Sheet.*",BLUE)
-  workflow.set_footer(text="Novus Apex • Concept only · All controls disabled")
+  workflow.set_footer(text="Novus Apex - Bingo Concept")
   view=discord.ui.View(timeout=None)
   for label,style in (("Team board",discord.ButtonStyle.primary),("Submit proof",discord.ButtonStyle.success),("Staff review",discord.ButtonStyle.secondary)):
    view.add_item(discord.ui.Button(label=label,style=style,disabled=True,custom_id="bingo:concept:v2:"+label.split()[0].lower()))
@@ -1438,7 +1438,7 @@ async def post_bingo_registration_council_snapshot():
  perms=channel.permissions_for(guild.me)
  if not (perms.send_messages and perms.embed_links and perms.read_message_history):return
  title="✦ NOVUS BINGO 2027 | Registration snapshot"
- footer="Novus Apex • Nov 30, 2026 • Council only"
+ footer="Novus Apex - Bingo Snapshot"
  existing=None
  async for msg in channel.history(limit=150):
   if msg.author.id==bot.user.id and msg.embeds and msg.embeds[0].title==title and msg.embeds[0].footer.text==footer:
@@ -1555,8 +1555,7 @@ def render_bingo_registration_dashboard(entries, total_responses, stamp):
   d.rounded_rectangle((x,y,x+320,y+55),radius=12,fill="#262d38")
   txt(x+16,y+16,label[:23],21,muted,True);txt(x+300,y+14,value,25,fg,True,"ra")
  d.line((64,zone_end+8,1056,zone_end+8),fill="#394252",width=2)
- txt(64,zone_end+27,"NOVUS APEX   /   COUNCIL ONLY",19,gold,True)
- txt(1056,zone_end+27,"Self-reported • Google Forms",18,muted,False,"ra")
+ txt(64,zone_end+27,"Novus Apex - Bingo Snapshot",19,gold,True)
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
@@ -1604,7 +1603,7 @@ async def edit_bingo_registration_council_dashboard():
  avoided=sum(bool(str(e.get("avoided_content","")).strip()) for e in entries)
  embed=discord.Embed(title="✦ NOVUS BINGO 2027 | Registration snapshot",description=f"**{n} participants** · {len(rows)-n} duplicate responses\nContent feedback: {preferred} preferences · {avoided} exclusions",color=GOLD)
  embed.set_image(url="attachment://novus_bingo_registration_dashboard.png")
- embed.set_footer(text="Novus Apex • Council only • One-time snapshot")
+ embed.set_footer(text="Novus Apex - Bingo Snapshot")
  await msg.edit(embeds=[embed],attachments=[discord.File(image,filename="novus_bingo_registration_dashboard.png")],allowed_mentions=discord.AllowedMentions.none())
  for _ in range(4):
   confirmed=await channel.fetch_message(msg.id)
@@ -1662,8 +1661,14 @@ async def post_bingo_registration_milestones():
       if old.author.id!=bot.user.id or not old.embeds or old.embeds[0].title!=title:continue
       footer=old.embeds[0].footer.text or ""
       match=re.fullmatch(r"Novus Apex • Council only • Milestones ([0-9,]+)",footer)
-      if not match or not any(att.filename==filename for att in old.attachments):continue
-      for k in map(int,match.group(1).split(",")):
+      if match: thresholds=match.group(1).split(",")
+      elif footer=="Novus Apex - Bingo Snapshot":
+       match=re.fullmatch(r"\*\*([0-9]+(?: / [0-9]+)*) responses reached\*\*",old.embeds[0].description or "")
+       if not match:continue
+       thresholds=match.group(1).split(" / ")
+      else:continue
+      if not any(att.filename==filename for att in old.attachments):continue
+      for k in map(int,thresholds):
        if k>=30 and k%10==0:recovered[k]=old.id
       if all(k in recovered for k in due):break
      if recovered:
@@ -1684,7 +1689,7 @@ async def post_bingo_registration_milestones():
       label=" / ".join(map(str,due))
       embed=discord.Embed(title=title,description=f"**{label} responses reached**",color=GOLD)
       embed.set_image(url="attachment://"+filename)
-      embed.set_footer(text="Novus Apex • Council only • Milestones "+",".join(map(str,due)))
+      embed.set_footer(text="Novus Apex - Bingo Snapshot")
       sent=await channel.send(embed=embed,file=discord.File(image,filename=filename),allowed_mentions=discord.AllowedMentions.none())
       async with store.lock:
        await store.conn.executemany("INSERT OR IGNORE INTO bingo_registration_milestone_posts VALUES(?,?,?)",[(k,sent.id,now()) for k in due])
@@ -1702,6 +1707,47 @@ async def post_bingo_registration_milestones():
   await asyncio.sleep(60)
 
 
+async def standardize_existing_bingo_footers():
+ """Edit only Apex's known Council Bingo posts; preserve attachments, content and controls."""
+ from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
+ op="bingo_footer_standard_20261130_v1"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):return
+ channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
+ guild=getattr(channel,"guild",None)
+ if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:return
+ if channel.permissions_for(guild.default_role).view_channel or any(r.id not in STAFF_IDS and not r.is_bot_managed() and channel.permissions_for(r).view_channel for r in guild.roles):return
+ changed=0;verified=0;failed=0
+ titles={"✦ NOVUS BINGO 2027 | Registration snapshot","✦ NOVUS BINGO 2027 | Registration milestone","✦ NOVUS BINGO 2027 · Council preview","✦ NOVUS BINGO 2027 | Council concept"}
+ candidates={}
+ async for msg in channel.history(limit=500):
+  if msg.author.id==bot.user.id and msg.embeds and msg.embeds[0].title in titles:candidates[msg.id]=msg
+ try:
+  msg=await channel.fetch_message(1577086334189834283)
+  if msg.author.id==bot.user.id and msg.embeds and msg.embeds[0].title in titles:candidates[msg.id]=msg
+ except discord.NotFound:pass
+ for msg in candidates.values():
+  target="Novus Apex - Bingo Snapshot" if "Registration" in msg.embeds[0].title else "Novus Apex - Bingo Concept"
+  embeds=[e.copy() for e in msg.embeds]
+  if embeds[-1].footer.text==target and all(not e.footer.text or e.footer.text==target for e in embeds):verified+=1;continue
+  for e in embeds:
+   if e.footer.text:e.remove_footer()
+  embeds[-1].set_footer(text=target)
+  try:
+   edited=await msg.edit(embeds=embeds,allowed_mentions=discord.AllowedMentions.none())
+   changed+=1
+   if edited.embeds and edited.embeds[-1].footer.text==target:verified+=1
+   else:
+    current=await channel.fetch_message(msg.id)
+    if current.embeds and current.embeds[-1].footer.text==target:verified+=1
+    else:failed+=1
+  except discord.HTTPException:failed+=1
+ if candidates and not failed and verified==len(candidates):
+  async with store.lock:
+   await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
+   await store.conn.commit()
+ logging.info("Bingo footer standardization scanned=%s edited=%s verified=%s failed=%s",len(candidates),changed,verified,failed)
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -1713,6 +1759,7 @@ async def on_ready():
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
  bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
+ start_logged_task(standardize_existing_bingo_footers(),name="bingo-footer-standard")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
