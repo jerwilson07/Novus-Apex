@@ -1753,25 +1753,45 @@ async def standardize_existing_bingo_footers():
  logging.info("Bingo footer standardization scanned=%s edited=%s verified=%s failed=%s",len(candidates),changed,verified,failed)
 
 
+def clean_original_bingo_snapshot(data):
+ """Restyle only the original snapshot footer; preserve its historical metrics."""
+ from PIL import Image, ImageDraw, ImageFont
+ with Image.open(BytesIO(data)) as source:
+  if source.size!=(1120,1570):raise ValueError("unexpected original snapshot dimensions")
+  image=source.convert("RGB")
+ d=ImageDraw.Draw(image)
+ # Original fixed-layout dashboard: time zone cards end before y=1380.
+ d.rectangle((62,1400,1058,1522),fill="#1c212b")
+ d.text((64,1412),"Content feedback: 19 preferences / 17 exclusions",font=ImageFont.truetype("DejaVuSans.ttf",22),fill="#aeb7c7")
+ d.line((64,1464,1056,1464),fill="#394252",width=2)
+ d.text((64,1485),"Novus Apex - Bingo Snapshot",font=ImageFont.truetype("DejaVuSans-Bold.ttf",19),fill="#d9ad73")
+ output=BytesIO();image.save(output,format="PNG",optimize=True);output.seek(0)
+ return output
+
+
 async def remove_duplicate_bingo_snapshot_embed():
- """Retain the original dashboard attachment and remove the redundant embed."""
+ """Keep one standalone dashboard, with the concise footer and original counts."""
  from novus_config import COUNCIL_CHAT_ID
  channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
  if not isinstance(channel,discord.TextChannel) or channel.guild.id!=NOVUS_GUILD_ID:return
  msg=await channel.fetch_message(1577086334189834283)
  if msg.author.id!=bot.user.id:return
- files=[a for a in msg.attachments if a.filename=="novus_bingo_registration_dashboard.png"]
- if len(files)!=1:return
- if msg.embeds:
-  if len(msg.embeds)!=1 or msg.embeds[0].title!="✦ NOVUS BINGO 2027 | Registration snapshot":return
-  await msg.edit(embeds=[],attachments=files,allowed_mentions=discord.AllowedMentions.none())
+ old_name="novus_bingo_registration_dashboard.png"
+ new_name="novus_bingo_snapshot.png"
+ if len(msg.attachments)!=1 or msg.attachments[0].filename not in (old_name,new_name):return
+ if msg.embeds and (len(msg.embeds)!=1 or msg.embeds[0].title!="✦ NOVUS BINGO 2027 | Registration snapshot"):return
+ if msg.attachments[0].filename==old_name:
+  output=await asyncio.to_thread(clean_original_bingo_snapshot,await msg.attachments[0].read())
+  await msg.edit(embeds=[],attachments=[discord.File(output,filename=new_name)],allowed_mentions=discord.AllowedMentions.none())
+ elif msg.embeds:
+  await msg.edit(embeds=[],attachments=msg.attachments,allowed_mentions=discord.AllowedMentions.none())
  for _ in range(4):
   current=await channel.fetch_message(msg.id)
-  if not current.embeds and len(current.attachments)==1 and current.attachments[0].id==files[0].id:
-   logging.info("Bingo snapshot image-only verified message=%s",msg.id)
+  if not current.embeds and len(current.attachments)==1 and current.attachments[0].filename==new_name:
+   logging.info("Bingo snapshot image-only clean footer verified message=%s",msg.id)
    return
   await asyncio.sleep(2)
- logging.warning("Bingo snapshot image-only readback incomplete message=%s",msg.id)
+ logging.warning("Bingo snapshot clean footer readback incomplete message=%s",msg.id)
 
 
 @bot.event
