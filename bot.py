@@ -1408,6 +1408,59 @@ async def remove_superseded_bingo_council_concept():
  logging.info("Bingo original Council concept absent verified channel=%s message=%s",channel.id,old_id)
 
 
+async def post_bingo_registration_council_snapshot():
+ """Explicit one-time Council report; aggregate numbers only, no participant details."""
+ from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
+ op="novus_bingo_registration_council_snapshot_20261130_v1"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
+  return
+ channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
+ guild=getattr(channel,"guild",None)
+ if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:
+  return
+ if channel.permissions_for(guild.default_role).view_channel:
+  logging.warning("Bingo registration report withheld: public Council channel")
+  return
+ for role in guild.roles:
+  if role.id not in STAFF_IDS and not role.is_bot_managed() and channel.permissions_for(role).view_channel:
+   logging.warning("Bingo registration report withheld: nonstaff visibility")
+   return
+ for target,overwrite in channel.overwrites.items():
+  if overwrite.view_channel is True and not isinstance(target,discord.Role):
+   if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):
+    logging.warning("Bingo registration report withheld: unexpected member visibility")
+    return
+ if not guild.me:return
+ perms=channel.permissions_for(guild.me)
+ if not (perms.send_messages and perms.embed_links and perms.read_message_history):return
+ title="✦ NOVUS BINGO 2027 | Registration snapshot"
+ footer="Novus Apex • Nov 30, 2026 • Council only"
+ existing=None
+ async for msg in channel.history(limit=150):
+  if msg.author.id==bot.user.id and msg.embeds and msg.embeds[0].title==title and msg.embeds[0].footer.text==footer:
+   existing=msg;break
+ if existing:
+  message=existing
+ else:
+  embed=discord.Embed(title=title,description="**21 registered** · 21 unique RSNs · 0 duplicates\nLatest response: Nov 30, 3:05 PM EST",color=GOLD)
+  embed.add_field(name="Account type",value="Main **15** · Ironman **6**\nHardcore / Ultimate **0 / 0**",inline=True)
+  embed.add_field(name="Weekly playtime",value="0–5h **1** · 5–10h **2**\n10–20h **7** · 20+h **11**",inline=True)
+  embed.add_field(name="Gear level",value="Midgame **7**\nMidgame–Endgame **8**\nEndgame **6**",inline=False)
+  embed.add_field(name="Time zone",value="CST **9** · EST **5** · PST **2**\nGMT **3** · GMT+2 **1** · IST **1**",inline=False)
+  embed.add_field(name="Self-rated PvM ability (1–10)",value="1: **1** · 2: **1** · 3: **0** · 4: **0** · 5: **2**\n6: **8** · 7: **2** · 8: **6** · 9: **1** · 10: **0**\n**17/21** rate themselves 6 or above.",inline=False)
+  embed.add_field(name="Content feedback",value="Preferred content: **18** answered · **3** blank\nAvoided content: **16** answered · **5** blank\nRaid/boss variety is a recurring preference; skilling, pre-stacking and very rare RNG gates recur as concerns. Free-text themes are qualitative.",inline=False)
+  embed.set_footer(text=footer)
+  message=await channel.send(embed=embed,allowed_mentions=discord.AllowedMentions.none())
+ confirmed=await channel.fetch_message(message.id)
+ if confirmed.author.id!=bot.user.id or not confirmed.embeds or confirmed.embeds[0].title!=title or confirmed.embeds[0].footer.text!=footer:
+  logging.warning("Bingo Council registration snapshot readback unverified message=%s",message.id)
+  return
+ async with store.lock:
+  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
+  await store.conn.commit()
+ logging.info("Bingo Council registration snapshot verified channel=%s message=%s",channel.id,message.id)
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -1418,6 +1471,7 @@ async def on_ready():
  # Private Bingo registration only; no preview posts or event activation.
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
+ start_logged_task(post_bingo_registration_council_snapshot(),name="bingo-registration-council-snapshot")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
