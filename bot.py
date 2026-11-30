@@ -775,6 +775,10 @@ class PB(commands.Bot):
   else:await self.tree.sync()
 
  async def close(self):
+  registration_task=getattr(self,"_bingo_registration_task",None)
+  if registration_task:
+   registration_task.cancel()
+   await asyncio.gather(registration_task,return_exceptions=True)
   task=getattr(self,"_proof_links_task",None)
   if task:
    task.cancel()
@@ -1411,8 +1415,9 @@ async def on_ready():
  bot._startup_panels_refreshed=True
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
  start_check_migration(bot)
- start_logged_task(post_bingo_council_preview(),name="bingo-council-concept")
- start_logged_task(remove_superseded_bingo_council_concept(),name="bingo-council-old-delete")
+ # Private Bingo registration only; no preview posts or event activation.
+ from bingo_registration import run as run_bingo_registration
+ bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
