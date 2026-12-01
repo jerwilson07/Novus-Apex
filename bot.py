@@ -2441,6 +2441,34 @@ class OnyxPanel(ui.View):
 onyx_sandbox=OnyxSandbox()
 
 
+async def grant_raid_guide_maintenance():
+ """One-time scoped staff permission grant; preserve all other overwrites."""
+ key="raid_guide_maintenance_20261201"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):return
+ guild=bot.get_guild(NOVUS_GUILD_ID)
+ if guild is None:raise RuntimeError("Novus guild unavailable")
+ roles=[guild.get_role(x) for x in (1532830960062693396,1533587986204069908)]
+ if any(r is None for r in roles):raise RuntimeError("Staff role missing")
+ channels=[]
+ for cid,name in ((1545859377586511964,"tob-guide"),(1548732915196764261,"toa-guide"),(1562300923823263764,"tfa-guide")):
+  ch=await bot.fetch_channel(cid)
+  if not isinstance(ch,discord.ForumChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.name!=name or ch.category_id!=1532828305924030646:raise RuntimeError("Unexpected raid guide destination")
+  channels.append(ch)
+ for ch in channels:
+  for role in roles:
+   before=ch.overwrites_for(role);new=discord.PermissionOverwrite.from_pair(*before.pair())
+   new.manage_threads=True
+   if new!=before:await ch.set_permissions(role,overwrite=new,reason="Requested staff raid-guide maintenance")
+  check=await bot.fetch_channel(ch.id)
+  for role in roles:
+   if check.overwrites_for(role).manage_threads is not True or not check.permissions_for(role).manage_threads:raise RuntimeError("Guide permissions readback failed")
+  logging.info("Raid guide maintenance verified channel=%s roles=%s",ch.name,[r.name for r in roles])
+ async with store.lock:
+  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations(name,applied) VALUES (?,?)",(key,now()))
+  await store.conn.commit()
+ logging.info("Raid guide maintenance complete: 3 forums, 2 roles")
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -2454,6 +2482,7 @@ async def on_ready():
  bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
  start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
  start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
+ start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
  from onyx_strategy_demo import run_demo
  start_logged_task(run_demo(bot,"Apex"),name="onyx-strategy-demo")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
