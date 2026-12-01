@@ -2512,6 +2512,94 @@ async def grant_raid_guide_maintenance():
  logging.info("Raid guide maintenance complete: 3 forums, 2 roles")
 
 
+async def clean_redundant_role_permissions():
+ """One-time least-privilege cleanup: never remove a permission needed by a current holder."""
+ key="cosmetic_role_permission_cleanup_20261201"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):return
+ guild=bot.get_guild(NOVUS_GUILD_ID)
+ if not guild or not guild.me or not guild.me.guild_permissions.manage_roles:raise RuntimeError("Novus role audit unavailable")
+ # Validate the intended event-channel privileges without changing unrelated overwrites.
+ event=guild.get_role(1555579727031435436)
+ if not event or event.name!="Event Coordinator":raise RuntimeError("Unexpected Event Coordinator role")
+ expected=("create_events","manage_events")
+ if any(not getattr(event.permissions,p) for p in expected):raise RuntimeError("Event Coordinator global event permissions missing; no cosmetic changes made")
+ for cid,name in ((1541481139204784208,"events"),(1532825814679289996,"event-planning")):
+  ch=await bot.fetch_channel(cid)
+  if not isinstance(ch,discord.TextChannel) or ch.guild.id!=guild.id or ch.name!=name:raise RuntimeError("Unexpected event channel")
+  required=("view_channel","read_message_history","send_messages","send_messages_in_threads","attach_files","embed_links","create_public_threads","manage_messages","manage_threads","pin_messages","mention_everyone")
+  before=ch.overwrites_for(event)
+  # Preserve all prior explicit settings; only add the agreed event-channel permissions.
+  new=discord.PermissionOverwrite.from_pair(*before.pair())
+  for p in required:setattr(new,p,True)
+  if new!=before:await ch.set_permissions(event,overwrite=new,reason="Requested Event Coordinator channel maintenance")
+  check=await bot.fetch_channel(cid)
+  effective=check.permissions_for(event)
+  if any(not getattr(effective,p) for p in required):raise RuntimeError("Event Coordinator channel readback failed")
+  logging.info("Event Coordinator access verified channel=%s permissions=%s changed=%s",name,",".join(required),new!=before)
+ # A complete live membership snapshot is essential: never infer role assignments
+ # from the server configuration export or an incomplete gateway cache.
+ if not bot.intents.members:raise RuntimeError("Member intent unavailable; cosmetic permissions left unchanged")
+ count_before=guild.member_count
+ members=[m async for m in guild.fetch_members(limit=None)]
+ count_after=guild.member_count
+ if count_before is None or count_after!=count_before or len({m.id for m in members})!=count_after:
+  raise RuntimeError("Incomplete or changing membership snapshot; cosmetic permissions left unchanged")
+ rolemap={r.id:r for r in await guild.fetch_roles()}
+ if guild.id not in rolemap:raise RuntimeError("Missing everyone role")
+ for left,right in ((1534651761246212238,1533946244018344016),(1532830960062693396,1533587986204069908)):
+  if left not in rolemap or right not in rolemap:raise RuntimeError("Missing baseline role")
+  logging.info("Role parity verified %s / %s equal=%s",rolemap[left].name,rolemap[right].name,rolemap[left].permissions.value==rolemap[right].permissions.value)
+ # Only the two known remaining noncosmetic permission sets are candidates.
+ # Dedicated channel overwrites, hierarchy, colours, names and memberships stay untouched.
+ for rid,name in ((1572838827796463707,"Infernal"),(1558352664167972864,"Raid Elder")):
+  role=rolemap.get(rid)
+  if not role or role.name!=name or role.managed or role>=guild.me.top_role:raise RuntimeError("Unexpected cosmetic role identity or hierarchy")
+  old=role.permissions.value
+  if not old:
+   logging.info("Cosmetic role verified role=%s already_zero=true",name);continue
+  if role.permissions.administrator:raise RuntimeError("Unexpected administrator on cosmetic role")
+  holders=[m for m in members if any(r.id==rid for r in m.roles)]
+  keep=0
+  for m in holders:
+   others=rolemap[guild.id].permissions.value
+   for assigned in m.roles:
+    if assigned.id==rid:continue
+    actual=rolemap.get(assigned.id)
+    if actual is None:raise RuntimeError("Role assignments changed during preflight")
+    others|=actual.permissions.value
+   # A bit is retained if any current holder relies on it, even administrators.
+   keep|=old & ~others
+  if keep==old:
+   logging.info("Cosmetic role retained role=%s holders=%s reason=existing_access",name,len(holders));continue
+  # Verify roles and member assignments have not drifted immediately before the edit.
+  live_roles={r.id:r for r in await guild.fetch_roles()}
+  if set(live_roles)!=set(rolemap) or any(live_roles[k].permissions.value!=rolemap[k].permissions.value for k in rolemap):
+   raise RuntimeError("Role permissions changed during audit; remaining edits skipped")
+  live_members=[m async for m in guild.fetch_members(limit=None)]
+  def membership_snapshot(ms):return {m.id:frozenset(r.id for r in m.roles) for m in ms}
+  if guild.member_count!=count_after or membership_snapshot(live_members)!=membership_snapshot(members):
+   raise RuntimeError("Membership changed during audit; remaining edits skipped")
+  await live_roles[rid].edit(permissions=discord.Permissions(keep),reason="Remove only redundant cosmetic role permissions; preserve current effective access")
+  fresh={r.id:r for r in await guild.fetch_roles()}
+  if rid not in fresh or fresh[rid].permissions.value!=keep:raise RuntimeError("Cosmetic role readback failed")
+  # Recheck the exact union of base permissions for every current holder.
+  for m in holders:
+   before_union=rolemap[guild.id].permissions.value
+   after_union=fresh[guild.id].permissions.value
+   for assigned in m.roles:
+    before_union|=rolemap[assigned.id].permissions.value
+    after_union|=fresh[assigned.id].permissions.value
+   if before_union!=after_union:
+    await fresh[rid].edit(permissions=discord.Permissions(old),reason="Restore role after permission equivalence check")
+    raise RuntimeError("Permission equivalence failed; original permission set restored")
+  logging.info("Cosmetic role cleanup verified role=%s holders=%s removed=%s retained=%s effective_access_unchanged=true",name,len(holders),",".join(p for p,v in discord.Permissions(old & ~keep) if v),",".join(p for p,v in discord.Permissions(keep) if v) or "none")
+  rolemap=fresh
+ async with store.lock:
+  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations(name,applied) VALUES (?,?)",(key,now()))
+  await store.conn.commit()
+ logging.info("Novus permission cleanup complete; member access preserved and Event Coordinator channels verified")
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -2526,6 +2614,7 @@ async def on_ready():
  start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
  start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
  start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
+ start_logged_task(clean_redundant_role_permissions(),name="cosmetic-role-permission-cleanup")
  from onyx_strategy_demo import run_demo
  start_logged_task(run_demo(bot,"Apex"),name="onyx-strategy-demo")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
