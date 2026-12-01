@@ -307,8 +307,8 @@ ACTIVITY_EMOJI_CACHE={}
 PB_PODIUM_FALLBACK={1:"#1",2:"#2",3:"#3"}
 PB_PODIUM_NAMES={rank:f"pb{rank}" for rank in PB_PODIUM_FALLBACK}
 PB_FEATURED_HEADING="## "
-PB_TOP10_TITLE="## ✦ NOVUS OVERALL TOP 10"
-PB_RAIDS_TITLE="## ✦ NOVUS RAIDS TOP 10"
+PB_TOP10_TITLE="## ✦ NOVUS | OVERALL TOP 10"
+PB_RAIDS_TITLE="## ✦ NOVUS | RAIDS TOP 10"
 PB_TOP10_PODIUM_HEADING="## "
 PB_PLACEMENT_POINTS=(5,3,1)
 
@@ -2187,7 +2187,7 @@ async def on_ready():
     old_panel=await store.panel(guild.id)
     old_channel=bot.get_channel(old_panel["channel"]) or await bot.fetch_channel(old_panel["channel"])
     await rebuild_public_pb_panel(old_channel,guild.id)
-    logging.info("Created separate NOVUS RAIDS TOP 10 post below the overall leaderboard")
+    logging.info("Created separate NOVUS | RAIDS TOP 10 post below the overall leaderboard")
    except Exception:
     logging.exception("Could not migrate existing PB board to separate raids Top 10 post")
     continue
@@ -4707,7 +4707,7 @@ def podium_gallery_tile(view):
 
 async def clear_podium_badge(message):
  """Return None if unrelated, or whether the in-place edit was verified."""
- if message.author.id!=bot.user.id or PB_TOP10_TITLE not in old_announcement_text(message).splitlines():
+ if message.author.id!=bot.user.id or not {PB_TOP10_TITLE,"## ✦ NOVUS OVERALL TOP 10"}.intersection(old_announcement_text(message).splitlines()):
   return None
  view=ui.LayoutView.from_message(message,timeout=None)
  tile=podium_gallery_tile(view)
