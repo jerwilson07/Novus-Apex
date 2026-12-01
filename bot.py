@@ -1870,7 +1870,7 @@ def onyx_gold_rule(draw,x1,x2,y):
  mid=(x1+x2)//2
  draw.polygon(((mid-7,y),(mid,y-5),(mid+7,y),(mid,y+5)),fill="#e9ba6d")
 
-def onyx_neon_tile(im,box,fill,edge,active=False):
+def onyx_neon_tile(im,box,fill,edge,active=False,waiting=False):
  """Compact beveled panel; glow remains within the data-card boundary."""
  from PIL import Image,ImageDraw,ImageFilter,ImageColor
  x,y,x2,y2=box;w=x2-x+1;h=y2-y+1
@@ -1883,13 +1883,23 @@ def onyx_neon_tile(im,box,fill,edge,active=False):
  mask=Image.new("L",(w,h));ImageDraw.Draw(mask).rounded_rectangle((0,0,w-1,h-1),radius=12,fill=255)
  im.paste(layer,(x,y),mask)
  light=Image.new("RGBA",(w,h));ld=ImageDraw.Draw(light)
- ld.rounded_rectangle((3,3,w-4,h-4),radius=11,outline=(*ImageColor.getrgb(edge),255 if active else 135),width=10 if active else 4)
+ ld.rounded_rectangle((4,4,w-5,h-5),radius=11,outline=(*ImageColor.getrgb(edge),255 if active else 80),width=18 if active else 3)
  soft=light.filter(ImageFilter.GaussianBlur(6 if active else 3))
  im.paste(soft,(x,y),soft)
  d=ImageDraw.Draw(im)
- d.rounded_rectangle(box,radius=12,outline=edge,width=6 if active else 2)
- if active:d.rounded_rectangle((x+3,y+3,x2-3,y2-3),radius=10,outline="#fffbe2",width=2)
- d.line((x+18,y2-3,x2-18,y2-3),fill=edge,width=1)
+ d.rounded_rectangle(box,radius=12,outline=edge,width=9 if active else 2)
+ if active and not waiting:
+  d.rounded_rectangle((x+3,y+3,x2-3,y2-3),radius=10,outline="#d4ffe4",width=2)
+ if waiting:
+  # Dashed inner border distinguishes progress from completion even in grayscale.
+  for xx in range(x+15,x2-14,22):
+   end=min(xx+12,x2-14)
+   d.line((xx,y+10,end,y+10),fill="#fff1a1",width=3)
+   d.line((xx,y2-10,end,y2-10),fill="#fff1a1",width=3)
+  for yy in range(y+18,y2-17,22):
+   end=min(yy+12,y2-17)
+   d.line((x+10,yy,x+10,end),fill="#fff1a1",width=3)
+   d.line((x2-10,yy,x2-10,end),fill="#fff1a1",width=3)
  return d
 
 def render_onyx_fallback(completed,pending,counts=None,demo=False):
@@ -1943,16 +1953,23 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
  txt(W-28,17,f"{len(completed)} / 36 secured",42,"#79e1b2",True,"ra")
  txt(W-28,68,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",29,muted,True,"ra")
  onyx_gold_rule(d,30,W-30,102)
- palette={"b":("#06172c","#6ac7ff"),"p":("#210a30","#e092ff"),"a":("#291708","#ffd075"),"g":("#072217","#79e7b1")}
+ palette={"b":("#091b32","#426a91"),"p":("#21132e","#77578f"),"a":("#2a2016","#8e7040"),"g":("#10271f","#42775f")}
  cellw=284;cellh=163;gap=8;rowgap=6;xstart=28;ystart=108
  for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
   k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+rowgap)
-  fill,border=palette[kind];done=k in completed;waiting=k in pending
-  if done:fill,border="#07381c","#55ff83"
-  elif waiting:fill,border="#382700","#ffdb45"
-  d=onyx_neon_tile(im,(x,y,x+cellw,y+cellh),fill,border,done or waiting)
-  status="✓" if done else f"{counts.get(k,0)}/{ONYX_UNITS.get(k,1)}" if waiting else ""
-  txt(x+10,y+7,f"{k:02}"+(f"  {status}" if status else ""),26,"#80ffab" if done else "#ffd36e" if waiting else gold,True)
+  fill,border=palette[kind];done=k in completed;waiting=k in pending and not done
+  if done:fill,border="#075529","#44ff78"
+  elif waiting:fill,border="#624400","#ffe13d"
+  d=onyx_neon_tile(im,(x,y,x+cellw,y+cellh),fill,border,done or waiting,waiting)
+  txt(x+15,y+9,f"{k:02}",26,"#fff8e9" if done or waiting else gold,True)
+  if done or waiting:
+   status="✓" if done else f"{counts.get(k,0)}/{ONYX_UNITS.get(k,1)}"
+   status_font=f(30 if done else 25,True)
+   sw=int(d.textlength(status,font=status_font))+15
+   # Fit the status chip into the top band, independently of tile difficulty.
+   sx=x+57
+   d.rounded_rectangle((sx,y+7,sx+sw,y+39),radius=8,fill="#66ff98" if done else "#ffe15a")
+   d.text((sx+sw/2,y+23),status,font=status_font,anchor="mm",fill="#082719" if done else "#322200")
   badge=f"{pts} pts";bw=int(d.textlength(badge,font=f(25,True)))+18
   bx=x+cellw-bw-9
   d.rounded_rectangle((bx,y+7,x+cellw-9,y+38),radius=9,fill="#f1c56c",outline="#ffe8ad",width=1)
@@ -1969,8 +1986,9 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   while cue_font.size>24 and d.textlength(cue,font=cue_font)>cellw-16:cue_font=f(cue_font.size-1,True)
   fitted_center(cue,cue_font,x+cellw//2,y+130,cellw-16,muted)
  onyx_gold_rule(d,30,W-30,1122)
- txt(28,1130,"✓ Secured",26,"#6ee7a8",True)
- txt(250,1130,"1/3 In progress",26,"#f6c86a",True)
+ txt(28,1130,"✓ Secured",26,"#75ff9b",True)
+ txt(250,1130,"1/3 In progress",26,"#ffe15a",True)
+ txt(585,1130,"Muted = not started",26,"#bac8da",True)
  txt(W-28,1130,"Novus Apex | Bingo Board",25,muted,False,"ra")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
