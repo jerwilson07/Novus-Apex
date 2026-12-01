@@ -1897,16 +1897,25 @@ ONYX_BOARD="team-onyx-board"
 ONYX_TOPIC="Novus Apex | Team Onyx test"
 ONYX_UNITS={2:3,3:2,4:3,5:3,6:3,7:2,8:5,12:4,13:3,15:6,16:3,17:4,18:3,19:3,20:2,21:3,22:5,23:4,24:3,25:5,26:2,27:4,29:2,30:2,31:3,32:5,33:2,34:6,35:2}
 
-def onyx_rank_image(rows):
+# Display-only sandbox roster; never writes registrations or fabricated claims.
+ONYX_MOCK_ROSTER=("Milk on Ice","Regera","xAffluence","5weeneys","AeroByte","Coxy Nurmus","GambitGoAgan","kimpossible | NoRngkimmy","Nurmus Coxy","tw0 op")
+
+def onyx_rank_image(rows, roster=None):
  from collections import Counter
  from PIL import Image,ImageDraw,ImageFont
  im=Image.new("RGB",(1200,785),"#101827");d=ImageDraw.Draw(im)
  def f(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
  def t(x,y,v,n=24,c="#edf3fb",b=False,anchor=None):d.text((x,y),str(v),font=f(n,b),fill=c,anchor=anchor)
- totals=Counter();names={};bytile={}
+ roster=roster if roster is not None else [(None,name) for name in ONYX_MOCK_ROSTER]
+ totals=Counter();names={};bytile={};order={}
+ for ix,(member_id,name) in enumerate(roster):
+  key=member_id if member_id is not None else -(ix+1)
+  totals[key]=0;names[key]=name;order[key]=ix
  for row in rows:
   if row["status"]=="approved":
-   totals[row["member"]]+=0;names[row["member"]]=row["display"];bytile.setdefault(row["tile"],[]).append(row)
+   totals[row["member"]]+=0
+   if row["member"] not in names:names[row["member"]]=row["display"]
+   bytile.setdefault(row["tile"],[]).append(row)
  secured={k for k,v in bytile.items() if len(v)>=ONYX_UNITS.get(k,1)}
  for k in secured:
   claims=bytile[k][:ONYX_UNITS.get(k,1)];q,r=divmod(ONYX_TILES[k-1][2],len(claims))
@@ -1915,10 +1924,15 @@ def onyx_rank_image(rows):
  t(38,30,"TEAM ONYX  |  CONTRIBUTIONS",40,"#e9bc78",True)
  t(38,95,f"{len(secured)} / 36 secured",28,"#aeb7c7",True)
  t(1160,95,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",28,"#69c6a2",True,"ra")
- rank=sorted(totals,key=lambda k:(-totals[k],k))[:10];maximum=max([1]+list(totals.values()))
+ rank=sorted(totals,key=lambda k:(-totals[k],order.get(k,100),k))[:10];maximum=max([1]+list(totals.values()))
  for ix in range(10):
   y=148+ix*58;m=rank[ix] if ix<len(rank) else None;n=totals[m] if m else 0
-  t(40,y,ix+1,30,"#d9ad73" if ix<3 else "#aeb7c7",True);t(98,y,names[m][:20] if m else f"Open slot {ix+1:02}",29)
+  t(40,y,ix+1,30,"#d9ad73" if ix<3 else "#aeb7c7",True)
+  name=names[m] if m is not None else f"Open slot {ix+1:02}"
+  name_size=29
+  while name_size>18 and d.textlength(name,font=f(name_size))>350:name_size-=1
+  while d.textlength(name,font=f(name_size))>350:name=name[:-2]+"…" if not name.endswith("…") else name[:-2]+"…"
+  t(98,y,name,name_size)
   d.rounded_rectangle((460,y+13,1040,y+29),radius=5,fill="#303c4e")
   if n:d.rounded_rectangle((460,y+13,460+max(10,int(580*n/maximum)),y+29),radius=5,fill="#69c6a2")
   t(1156,y,n,30,"#edf3fb",True,"ra")
@@ -2007,7 +2021,15 @@ class OnyxSandbox:
   complete={k for k,v in counts.items() if v>=ONYX_UNITS.get(k,1)}
   pending=({r["tile"] for r in rows if r["status"]=="pending"}|set(counts))-complete
   art=await asyncio.to_thread(render_onyx_fallback,complete,pending,counts)
-  scores=await asyncio.to_thread(onyx_rank_image,rows)
+  # Resolve exact unique server nicknames only; unresolved mock slots stay
+  # display-only, and actual proof submissions retain their real author IDs.
+  roster=[];used=set()
+  for name in ONYX_MOCK_ROSTER:
+   matches=[m for m in ch.guild.members if m.display_name.casefold()==name.casefold() and not m.bot and m.id not in used]
+   member_id=matches[0].id if len(matches)==1 else None
+   if member_id is not None:used.add(member_id)
+   roster.append((member_id,name))
+  scores=await asyncio.to_thread(onyx_rank_image,rows,roster)
   def owned(m,name):
    return m.author.id==bot.user.id and any(a.filename==name for a in m.attachments)
   board=None
