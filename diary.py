@@ -8,6 +8,7 @@ import asyncio
 import logging
 import json
 import hashlib
+import re
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -26,6 +27,7 @@ BRIDGE_THREAD = "Apex verification • internal"
 BRIDGE_MARKER = "Novus Sync • Apex membership verification v1"
 BRIDGE_FILENAME = "apex-membership.json"
 PANEL = "https://discord.com/channels/1532817291048124466/1533481323883401216/1565518684263293022"
+MEE6_ID = 159985870458322944
 RANKS = ("Challenger", "Vanguard", "Paragon")
 COLORS = (0xC7CED8, 0x60C7F3, 0xFF626A)
 # Exactly the ten published diary challenges; no HMT, ordinary CoX, or other raid sizes.
@@ -45,6 +47,17 @@ RULES = ((1,1,1,1),(2,2,1,2),(4,3,1,2))
 GROUPS = ("tob","cm","toa","solo")
 GROUP_LABELS = ("ToB","CoX CM","ToA","Inferno / Colo")
 logger = logging.getLogger("Novus Apex")
+
+def diary_topic_owner(topic):
+    match=re.fullmatch(r"Ticket #\d+\s+-\s+Type:\s*.+?\s+-\s+Created by:\s*<@!?(\d+)>\s*",topic or "",re.I)
+    return int(match.group(1)) if match else None
+
+def diary_opening(message):
+    if not message.author.bot:
+        return False
+    controls={str(getattr(item,"label","")).strip().casefold():item
+        for row in message.components for item in row.children}
+    return "close" in controls and "delete" in controls and not getattr(controls["close"],"disabled",True)
 
 def threshold(value):
     minutes,seconds=map(int,value.split(":"))
@@ -514,6 +527,8 @@ class DiaryCog(commands.Cog):
             if not rank_ready(best,tier):
                 checks.append("-# Grant confirms flagged evidence, including ToA 300 and historical team membership.")
         e.add_field(name="Diary Status",value="\n".join(checks),inline=False)
+        if ticket:
+            e.add_field(name="Useful Commands",value="`/diary` Personal progress • `/mypbs` Approved PBs\n`/pbproof` Replacement proof • `!pbrules` PB rules",inline=False)
         e.set_footer(text="Novus Apex - PvM Diary")
         e.timestamp = datetime.now(timezone.utc)
         return e
@@ -553,9 +568,35 @@ class DiaryCog(commands.Cog):
                 return None
             if not m.bot:
                 ids.append(m)
-        if len(ids)!=1 or not member_role(ids[0]) or not ch.permissions_for(ids[0]).view_channel:
+        opener=diary_topic_owner(ch.topic)
+        saved=await self.store.one("SELECT member FROM diary_ticket_previews WHERE channel=?",(ch.id,))
+        # Prefer the verified existing applicant, not the number of invited people.
+        if saved:
+            expected=saved["member"]
+            if opener is not None and opener!=expected:
+                return None
+        else:
+            expected=opener
+            if expected is None and len(ids)==1:
+                expected=ids[0].id
+        if expected is None:
             return None
-        return ids[0].id
+        candidates=[m for m in ids if m.id==expected and member_role(m)
+                    and ch.permissions_for(m).view_channel and ch.permissions_for(m).send_messages]
+        if len(candidates)!=1:
+            return None
+        # Require the original open ticket controls. For a new ambiguous
+        # multi-person ticket, trust only the configured MEE6 author.
+        async for message in ch.history(limit=30,oldest_first=True):
+            elapsed=(message.created_at-ch.created_at).total_seconds()
+            if elapsed>600:
+                break
+            if elapsed<0 or not diary_opening(message):
+                continue
+            if not saved and len(ids)>1 and message.author.id!=MEE6_ID:
+                continue
+            return expected
+        return None
 
     async def save_ticket(self,channel,member,message,tier):
         async with self.store.lock:
