@@ -2317,6 +2317,8 @@ async def on_ready():
  bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
  start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
  start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
+ from onyx_strategy_demo import run_demo
+ start_logged_task(run_demo(bot,"Apex"),name="onyx-strategy-demo")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
