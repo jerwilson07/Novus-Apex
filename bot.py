@@ -1209,7 +1209,6 @@ def render_bingo_preview(art, version, completed, pending):
 def render_bingo_concept_fallback():
  """Standalone draft board for Council when original art is not accessible."""
  from PIL import Image,ImageDraw,ImageFont
- from textwrap import wrap
  W,H=1800,1190
  im=Image.new("RGB",(W,H),(8,16,29))
  d=ImageDraw.Draw(im)
