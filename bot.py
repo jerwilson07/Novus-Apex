@@ -2187,27 +2187,46 @@ class OnyxSandbox:
     if self.safe(ch):await ch.send(f"**Tile secured:** {ONYX_TILES[k-1][0]} (+{ONYX_TILES[k-1][2]} test points)",allowed_mentions=discord.AllowedMentions.none())
   await i.followup.send("Test submission approved." if approve else "Test submission rejected.",ephemeral=True)
 
-class OnyxProofModal(ui.Modal,title="Team Onyx | Test Proof"):
+class OnyxProofModal(ui.Modal):
  def __init__(self,app,k):
-  super().__init__(timeout=300);self.app=app;self.k=k
-  self.note=ui.TextInput(placeholder="Describe one test progress unit",max_length=200,required=True)
+  title,objective,pts,_=ONYX_TILES[k-1]
+  super().__init__(title=f"{k:02} | {title}"[:45],timeout=300);self.app=app;self.k=k
+  self.add_item(ui.TextDisplay(content=f"**Tile objective**\n{objective}\n\n**{pts} points** when secured.\n-# Sandbox only: each approved proof advances the simulated progress counter by one. Actual event scoring is not finalized."))
+  self.note=ui.TextInput(placeholder="What drop, kill, or achievement does this screenshot show?",max_length=200,required=True)
   self.upload=ui.FileUpload(required=True,min_values=1,max_values=1)
-  self.add_item(ui.Label(text="Completion details",component=self.note));self.add_item(ui.Label(text="Sample screenshot",component=self.upload))
+  self.add_item(ui.Label(text="What did you complete?",component=self.note))
+  self.add_item(ui.Label(text="Proof screenshot",description="Upload one image under 2 MB.",component=self.upload))
  async def on_submit(self,i):await self.app.submit(i,self.k,self.note.value,self.upload.values[0])
 
 class OnyxTileMenu(ui.View):
- def __init__(self,app,progress=False):
+ def __init__(self,app,progress=False,tile_range=None):
   super().__init__(timeout=180)
-  for lo,hi in ((1,18),(19,36)):
-   select=ui.Select(placeholder=f"Tiles {lo:02}-{hi:02}",options=[discord.SelectOption(label=f"{k:02} | {ONYX_TILES[k-1][0]}"[:100],value=str(k)) for k in range(lo,hi+1)])
-   async def choose(i,select=select):
-    if not app.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
-    k=int(select.values[0])
-    if not progress:return await i.response.send_modal(OnyxProofModal(app,k))
-    rows=await store.all("SELECT status,COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? GROUP BY status",(k,))
-    counts={r["status"]:r["n"] for r in rows};title,desc,pts,_=ONYX_TILES[k-1]
-    await i.response.send_message(f"**{k:02} | {title}** • {pts} pts\n{desc}\n\nTest units approved: **{counts.get('approved',0)}/{ONYX_UNITS.get(k,1)}** • Pending: **{counts.get('pending',0)}**",ephemeral=True)
-   select.callback=choose;self.add_item(select)
+  self.app=app;self.progress=progress
+  if tile_range is None:
+   for lo,hi in ((1,18),(19,36)):
+    button=ui.Button(label=f"Tiles {lo:02}–{hi:02}",style=discord.ButtonStyle.primary)
+    async def choose_range(i,lo=lo,hi=hi):
+     if not app.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
+     await i.response.edit_message(content=f"Select one tile ({lo:02}–{hi:02}).",view=OnyxTileMenu(app,progress,(lo,hi)))
+     self.stop()
+    button.callback=choose_range;self.add_item(button)
+   return
+  lo,hi=tile_range
+  select=ui.Select(placeholder="Select one tile",min_values=1,max_values=1,options=[discord.SelectOption(label=f"{k:02} | {ONYX_TILES[k-1][0]}"[:100],description=ONYX_TILES[k-1][1][:100],value=str(k)) for k in range(lo,hi+1)])
+  async def choose(i):
+   if not app.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
+   k=int(select.values[0])
+   if not progress:return await i.response.send_modal(OnyxProofModal(app,k))
+   rows=await store.all("SELECT status,COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? GROUP BY status",(k,))
+   counts={r["status"]:r["n"] for r in rows};title,desc,pts,_=ONYX_TILES[k-1]
+   await i.response.send_message(f"**{k:02} | {title}** • {pts} pts\n{desc}\n\nApproved test proofs: **{counts.get('approved',0)}/{ONYX_UNITS.get(k,1)}** • Pending review: **{counts.get('pending',0)}**\n-# Simulated progress only.",ephemeral=True)
+  select.callback=choose;self.add_item(select)
+  back=ui.Button(label="Back",style=discord.ButtonStyle.secondary,row=1)
+  async def go_back(i):
+   if not app.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
+   await i.response.edit_message(content="Choose a tile range.",view=OnyxTileMenu(app,progress))
+   self.stop()
+  back.callback=go_back;self.add_item(back)
 
 class OnyxReviewMenu(ui.View):
  def __init__(self,app,rows):
@@ -2231,11 +2250,11 @@ class OnyxPanel(ui.View):
   if self.app.allowed(i):return True
   await i.response.send_message("Staff only.",ephemeral=True);return False
  @ui.button(label="Submit Proof",style=discord.ButtonStyle.success,custom_id="onyx_test:submit:v1")
- async def submit(self,i,button):await i.response.send_message("Choose a tile.",view=OnyxTileMenu(self.app),ephemeral=True)
+ async def submit(self,i,button):await i.response.send_message("Choose a tile range.",view=OnyxTileMenu(self.app),ephemeral=True)
  @ui.button(label="View Rules",style=discord.ButtonStyle.primary,custom_id="onyx_test:rules:v1")
- async def rules(self,i,button):await i.response.send_message("**Team Onyx | Test rules**\nSubmit a sample screenshot and one simulated progress unit. Staff can approve or reject claims, including their own for testing. Approved units secure tiles at the test threshold; points count once per tile. Real event rules and scoring are not finalized. No live Bingo data changes.",ephemeral=True)
+ async def rules(self,i,button):await i.response.send_message("**Team Onyx | Test rules**\nSelect a tile, describe the drop or achievement shown, and attach a screenshot. Staff can approve or reject proofs, including their own for testing. Each approved test proof advances simulated tile progress by one; the sandbox awards points when the tile is secured. Real event rules and scoring are not finalized. No live Bingo data changes.",ephemeral=True)
  @ui.button(label="Tile Progress",style=discord.ButtonStyle.secondary,custom_id="onyx_test:progress:v1")
- async def progress(self,i,button):await i.response.send_message("Choose a tile.",view=OnyxTileMenu(self.app,True),ephemeral=True)
+ async def progress(self,i,button):await i.response.send_message("Choose a tile range.",view=OnyxTileMenu(self.app,True),ephemeral=True)
  @ui.button(label="Review Queue",style=discord.ButtonStyle.secondary,custom_id="onyx_test:review:v1")
  async def review(self,i,button):
   rows=await store.all("SELECT id,tile,display FROM bingo_test_onyx_claims WHERE status='pending' ORDER BY id LIMIT 25")
