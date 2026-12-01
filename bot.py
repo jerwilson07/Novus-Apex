@@ -454,6 +454,9 @@ class Store:
   CREATE INDEX IF NOT EXISTS pb_rank ON submissions(guild,category,activity,variant,status,ms);
   CREATE TABLE IF NOT EXISTS pb_submission_dedup(key TEXT PRIMARY KEY, submission_id INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS pb_proof_dates(proof TEXT PRIMARY KEY,suggested_date TEXT,checked_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS pb_proof_revisions(id INTEGER PRIMARY KEY AUTOINCREMENT,pb INTEGER NOT NULL,guild INTEGER NOT NULL,reviewer INTEGER NOT NULL,old_proof TEXT,new_proof TEXT,changed_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS pb_announcement_outbox(pb INTEGER PRIMARY KEY,guild INTEGER NOT NULL,previous_ms INTEGER,created TEXT NOT NULL,message INTEGER);
+  CREATE TABLE IF NOT EXISTS pb_refresh_pending(guild INTEGER NOT NULL,activity TEXT NOT NULL,generation TEXT NOT NULL,PRIMARY KEY(guild,activity));
   CREATE TABLE IF NOT EXISTS panels(guild INTEGER PRIMARY KEY,channel INTEGER,message INTEGER);
   CREATE TABLE IF NOT EXISTS pb_podium_holders(
     guild INTEGER NOT NULL,rank INTEGER NOT NULL,member_id INTEGER NOT NULL,
@@ -541,13 +544,14 @@ class Store:
    except BaseException:
     await self.conn.rollback()
     raise
- async def change(self,sid,prev,target,reviewer=None,proof=None,pb_date=None):
+ async def change(self,sid,prev,target,reviewer=None,proof=None,pb_date=None,expected_proof=None):
   async with self.lock:
    try:
-    record=await self.one("SELECT guild FROM submissions WHERE id=? AND status=?",(sid,prev))
-    if not record:
+    record=await self.one("SELECT * FROM submissions WHERE id=? AND status=?",(sid,prev))
+    if not record or (expected_proof is not None and record["proof"]!=expected_proof):
      return False
     g=record["guild"]
+    previous_leader=await self.best_approved(g,record["category"],record["activity"],record["variant"]) if target=="approved" else None
     if (prev=="approved" or target=="approved") and not await self.podium_holders(g):
      # Bootstrap before the new result can change who held the spot.
      await self.rank_and_save_pb_points(g)
@@ -564,6 +568,9 @@ class Store:
      c=await self.conn.execute("UPDATE submissions SET status=?,proof=?,updated=? WHERE id=? AND status=?",
        (target,proof,now(),sid,prev))
     if c.rowcount==1 and (prev=="approved" or target=="approved"):
+     await self.conn.execute("INSERT OR REPLACE INTO pb_refresh_pending VALUES(?,?,?)",(g,record["activity"],now()))
+     if target=="approved" and (previous_leader is None or record["ms"]<previous_leader["ms"]):
+      await self.conn.execute("INSERT OR IGNORE INTO pb_announcement_outbox VALUES(?,?,?,?,NULL)",(sid,g,previous_leader["ms"] if previous_leader else None,now()))
      await self.rank_and_save_pb_points(g)
      await self.rank_and_save_pb_points(g,raids_only=True)
     await self.conn.commit()
@@ -575,7 +582,7 @@ class Store:
   async with self.lock:
    await self.conn.execute("UPDATE submissions SET review_channel=?,review_message=? WHERE id=?",(ch,msg,sid))
    await self.conn.commit()
- async def replace_proof(self,sid,guild,old,new,*,status=None,reopen=False):
+ async def replace_proof(self,sid,guild,old,new,*,status=None,reopen=False,actor=None):
   async with self.lock:
    values="proof=?,status='pending',updated=?" if reopen else "proof=?"
    query=f"UPDATE submissions SET {values} WHERE id=? AND guild=? AND proof IS ?"
@@ -584,6 +591,11 @@ class Store:
     query+=" AND status=?"
     args+=(status,)
    c=await self.conn.execute(query,args)
+   if c.rowcount==1 and actor is not None and old!=new:
+    await self.conn.execute("INSERT INTO pb_proof_revisions(pb,guild,reviewer,old_proof,new_proof,changed_at) VALUES(?,?,?,?,?,?)",(sid,guild,actor,old,new,now()))
+    if status=="approved":
+     record=await self.one("SELECT activity FROM submissions WHERE id=?",(sid,))
+     await self.conn.execute("INSERT OR REPLACE INTO pb_refresh_pending VALUES(?,?,?)",(guild,record["activity"],now()))
    await self.conn.commit()
    return c.rowcount==1
  async def panel(self,g):return await self.one("SELECT * FROM panels WHERE guild=?",(g,))
@@ -2653,6 +2665,7 @@ async def on_ready():
  except Exception:
   logging.exception("Proof recovery failed; continuing the leaderboard refresh")
  start_logged_task(backfill_pending_proof_dates(),name="pb-date-suggestion-backfill")
+ start_logged_task(retry_pb_deliveries(),name="pb-delivery-recovery")
  # One-time update of the two previously posted #1 cards, without reposting.
  if not getattr(bot,"_first_card_retrofit_started",False):
   bot._first_card_retrofit_started=True
@@ -4615,7 +4628,21 @@ class Review(PBLayoutView):
   return cls(r,leader,placement,archived_filename=archived_filename)
 
 
+BOARD_REFRESH_LOCKS={}
 async def refresh_panel(g,activity=None):
+ async with BOARD_REFRESH_LOCKS.setdefault(g,asyncio.Lock()):
+  pending=await store.all("SELECT * FROM pb_refresh_pending WHERE guild=?",(g,))
+  selected=[r for r in pending if activity is None or r["activity"]==activity]
+  success=await _refresh_panel(g,activity)
+  if success:
+   async with store.lock:
+    for row in selected:
+     await store.conn.execute("DELETE FROM pb_refresh_pending WHERE guild=? AND activity=? AND generation=?",(g,row["activity"],row["generation"]))
+    await store.conn.commit()
+  return success
+
+async def _refresh_panel(g,activity=None):
+ success=True
  home=await store.panel(g)
  if home:
   try:
@@ -4627,6 +4654,7 @@ async def refresh_panel(g,activity=None):
     allowed_mentions=discord.AllowedMentions.none()
    )
   except discord.HTTPException:
+   success=False
    logging.exception("Unable to refresh PB points panel")
 
  if g==NOVUS_GUILD_ID:
@@ -4638,6 +4666,7 @@ async def refresh_panel(g,activity=None):
     view=await RaidTop10.make(g)
     await msg.edit(**view.edit_options(msg),allowed_mentions=discord.AllowedMentions.none())
    except discord.HTTPException:
+    success=False
     logging.exception("Unable to refresh raids-only PB Top 10 panel")
 
  if activity in BOSSES:
@@ -4659,13 +4688,16 @@ async def refresh_panel(g,activity=None):
    msg=await ch.fetch_message(tracked["message"])
    await write_linked_board(ch,g,name,msg)
   except discord.HTTPException:
+   success=False
    logging.exception(
     "Unable to refresh public PB board for %s",
     name
    )
 
- await refresh_proof_snapshot(g)
+ if not await refresh_proof_snapshot(g):
+  success=False
  await repair_public_board_order(g)
+ return success
 
 
 async def refresh_existing_staff_review_cards_once():
@@ -5054,7 +5086,7 @@ async def save_interaction_proof(i,record,proof):
  try:
   changed=await store.replace_proof(
    record["id"],record["guild"],record["proof"],saved,status=record["status"],
-   reopen=record["status"]!="approved",
+   reopen=record["status"]!="approved",actor=i.user.id,
   )
  except aiosqlite.Error:
   if saved!=proof:
@@ -5725,6 +5757,91 @@ async def restyle_previous_first_announcements():
  except (discord.HTTPException,aiosqlite.Error):
   logging.exception("Unable to refresh previous Novus #1 announcements")
 
+REVIEW_DELIVERY_LOCKS={}
+ANNOUNCEMENT_LOCKS={}
+
+def message_has_component(message,custom_id):
+ def walk(item):
+  if getattr(item,"custom_id",None)==custom_id:
+   return True
+  return any(walk(c) for c in getattr(item,"children",()) or ()) or bool(getattr(item,"accessory",None) and walk(item.accessory))
+ return any(walk(c) for c in message.components)
+
+async def ensure_review_delivery(sid):
+ async with REVIEW_DELIVERY_LOCKS.setdefault(sid,asyncio.Lock()):
+  r=await store.one("SELECT * FROM submissions WHERE id=?",(sid,))
+  if not r or r["status"] not in ("pending","awaiting_proof"):
+   return False
+  if r["review_message"]:
+   return True
+  ch=bot.get_channel(REVIEW_ID) or await bot.fetch_channel(REVIEW_ID)
+  if getattr(getattr(ch,"guild",None),"id",None)!=r["guild"] or ch.permissions_for(ch.guild.default_role).view_channel:
+   return False
+  marker=f"pb:status:{sid}"
+  created=datetime.fromisoformat(r["created"])
+  async for msg in ch.history(limit=None,after=created-timedelta(minutes=1)):
+   if msg.author.id==bot.user.id and message_has_component(msg,marker):
+    await store.attach_review(sid,ch.id,msg.id)
+    return True
+  await cache_proof_date(r["proof"])
+  msg=await ch.send(view=await Review.make(r),allowed_mentions=discord.AllowedMentions.none())
+  await store.attach_review(sid,ch.id,msg.id)
+  return True
+
+async def deliver_first_place(sid):
+ async with ANNOUNCEMENT_LOCKS.setdefault(sid,asyncio.Lock()):
+  pending=await store.one("SELECT * FROM pb_announcement_outbox WHERE pb=? AND message IS NULL",(sid,))
+  if not pending:
+   return False
+  r=await store.one("SELECT * FROM submissions WHERE id=? AND status='approved'",(sid,))
+  if not r:
+   return False
+  ch=bot.get_channel(GENERAL_CHAT_ID) or await bot.fetch_channel(GENERAL_CHAT_ID)
+  if getattr(getattr(ch,"guild",None),"id",None)!=r["guild"]:
+   return False
+  marker=f"pb:newfirst:badge:{sid}"
+  created=datetime.fromisoformat(pending["created"])
+  async for msg in ch.history(limit=None,after=created-timedelta(minutes=1)):
+   if msg.author.id==bot.user.id and message_has_component(msg,marker):
+    async with store.lock:
+     await store.conn.execute("UPDATE pb_announcement_outbox SET message=? WHERE pb=?",(msg.id,sid))
+     await store.conn.commit()
+    return True
+  previous={"ms":pending["previous_ms"]} if pending["previous_ms"] is not None else None
+  standings=await store.ranking(r["guild"],r["category"],r["activity"],r["variant"])
+  if not qualifies_for_first_place(r,previous,standings):
+   # Superseded before delivery: do not announce a stale #1.
+   async with store.lock:
+    await store.conn.execute("UPDATE pb_announcement_outbox SET message=0 WHERE pb=?",(sid,))
+    await store.conn.commit()
+   return False
+  board=await store.boss_board(r["guild"],r["activity"])
+  url=f"https://discord.com/channels/{r['guild']}/{board['channel']}/{board['message']}" if board else None
+  msg=await ch.send(view=FirstPlaceAnnouncementCard(r,previous,url),suppress_embeds=True,
+                    allowed_mentions=discord.AllowedMentions(users=True,roles=False,everyone=False))
+  async with store.lock:
+   await store.conn.execute("UPDATE pb_announcement_outbox SET message=? WHERE pb=?",(msg.id,sid))
+   await store.conn.commit()
+  return True
+
+async def retry_pb_deliveries():
+ while not bot.is_closed():
+  for query,handler,key in (
+   ("SELECT id FROM submissions WHERE status IN ('pending','awaiting_proof') AND review_message IS NULL",ensure_review_delivery,"id"),
+   ("SELECT pb FROM pb_announcement_outbox WHERE message IS NULL",deliver_first_place,"pb"),
+  ):
+   for row in await store.all(query):
+    try:
+     await handler(row[key])
+    except Exception:
+     logging.exception("PB delivery recovery failed id=%s",row[key])
+  for row in await store.all("SELECT DISTINCT guild,activity FROM pb_refresh_pending"):
+   try:
+    await refresh_panel(row["guild"],row["activity"])
+   except Exception:
+    logging.exception("PB board refresh recovery failed")
+  await asyncio.sleep(120)
+
 async def announce_first_place(r, previous_leader):
  # Read the final approved standings, not just the review-card projection.
  standings=await store.ranking(r["guild"],r["category"],r["activity"],r["variant"])
@@ -5787,14 +5904,14 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None):
   return await notice(i, False, "Already awaiting proof.",ephemeral=True)
  previous_leader=(await store.best_approved(i.guild_id,r["category"],r["activity"],r["variant"])) if choice=="approve" else None
  target={"approve":"approved","deny":"denied","request":"awaiting_proof"}[choice]
- if not await store.change(sid,r["status"],target,i.user.id,pb_date=normalized_date):
+ if not await store.change(sid,r["status"],target,i.user.id,pb_date=normalized_date,expected_proof=r["proof"] if choice=="approve" else None):
   return await notice(i, False, "Another reviewer updated this record.",ephemeral=True)
  updated=await store.one("SELECT * FROM submissions WHERE id=?",(sid,))
  await i.response.edit_message(view=await Review.make(updated),allowed_mentions=discord.AllowedMentions.none())
  if choice=="approve":
   await refresh_panel(i.guild_id,updated["activity"])
   try:
-   await announce_first_place(updated,previous_leader)
+   await deliver_first_place(sid)
   except Exception:
    logging.exception("Unexpected failure announcing Novus Apex submission #%s",sid)
  if choice=="request":
@@ -5877,8 +5994,8 @@ class ProofUploadView(LoggedView):
 
 
 def submission_key(g,u,cat,act,variant,member_ids,ms,pb_date,proof_identity):
- return hashlib.sha256(json.dumps([g,u,cat,act,canonical_raid_variant(cat,act,variant),
-   sorted(set(member_ids.split(","))),ms,pb_date,proof_identity],separators=(",",":")).encode()).hexdigest()
+ return hashlib.sha256(json.dumps([g,cat,act,canonical_raid_variant(cat,act,variant),
+   sorted(set(member_ids.split(","))),ms,proof_identity],separators=(",",":")).encode()).hexdigest()
 
 def proof_digest(path):
  with path.open("rb") as file:
@@ -5943,13 +6060,12 @@ async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
    except OSError:logging.warning("Could not remove redundant proof upload")
   return await notice(i,True,f"PB #{sid} already exists ({r['status']}). No duplicate created."
    + ("" if r["review_message"] else " Staff delivery not yet confirmed."),ephemeral=True)
- await cache_proof_date(r["proof"])
  try:
-  message=await ch.send(view=await Review.make(r),allowed_mentions=discord.AllowedMentions.none())
-  await store.attach_review(sid,ch.id,message.id)
- except discord.HTTPException:
+  if not await ensure_review_delivery(sid):
+   return await notice(i,True,f"PB #{sid} saved; staff review delivery pending. No need to resubmit.",ephemeral=True)
+ except (discord.HTTPException,aiosqlite.Error):
   logging.exception("Staff review message failed")
-  return await notice(i, True, f"Submission #{sid} saved, but staff delivery failed. Notify staff.",ephemeral=True)
+  return await notice(i, True, f"PB #{sid} saved; staff review delivery will be retried. No need to resubmit.",ephemeral=True)
  await notice(i, True, 
   f"PB #{sid} submitted for staff review. "
   "The proof must visibly show the run date (November 7, 2026 or later). "

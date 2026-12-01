@@ -379,6 +379,17 @@ class DiaryCog(commands.Cog):
             best.snapshot=snapshot
         award=await self.store.one("SELECT MAX(tier) AS tier FROM diary_rank_awards WHERE member=? AND status='approved'",(member_id,))
         best.award=award["tier"] if award else None
+        best.proof_review_pending=False
+        if best.award is not None:
+            awards=await self.store.all("SELECT proof_ids,approved_at FROM diary_rank_awards WHERE member=? AND status='approved'",(member_id,))
+            for award_record in awards:
+                for proof_id in json.loads(award_record["proof_ids"]):
+                    revision=await self.store.one("SELECT 1 FROM pb_proof_revisions WHERE pb=? AND guild=? AND changed_at>? LIMIT 1",(proof_id,GUILD,award_record["approved_at"]))
+                    if revision:
+                        best.proof_review_pending=True
+                        break
+                if best.proof_review_pending:
+                    break
         if resolve_links and best:
             await self.refresh_proofs(list(best.values()))
         return best
@@ -448,6 +459,9 @@ class DiaryCog(commands.Cog):
             try:
                 if role not in member.roles:
                     await member.add_roles(role,reason=f"Novus PvM Diary approved by {i.user.id}")
+                confirmed=await i.guild.fetch_member(member_id)
+                if role.id not in {r.id for r in confirmed.roles}:
+                    return await notice(i,True,"Staff decision saved; rank assignment not verified. Refresh and retry after checking permissions.",ephemeral=True)
             except discord.HTTPException:
                 return await notice(i, True, "Discord did not allow the rank assignment. Council must check Apex permissions.",ephemeral=True)
             async with self.store.lock:
@@ -526,6 +540,8 @@ class DiaryCog(commands.Cog):
             checks.append("**Ready for final review**")
             if not rank_ready(best,tier):
                 checks.append("-# Grant confirms flagged evidence, including ToA 300 and historical team membership.")
+        if getattr(best,"proof_review_pending",False):
+            checks.append("⚠️ Previously awarded rank evidence was replaced; staff review required. Earned rank retained.")
         e.add_field(name="Diary Status",value="\n".join(checks),inline=False)
         if ticket:
             e.add_field(name="Useful Commands",value="`/diary` Personal progress • `/mypbs` Approved PBs\n`/pbproof` Replacement proof • `!pbrules` PB rules",inline=False)
