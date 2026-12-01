@@ -1838,7 +1838,7 @@ def render_onyx_fallback(completed,pending):
  """Standalone draft board for Council when original art is not accessible."""
  from PIL import Image,ImageDraw,ImageFont
  from textwrap import wrap
- W,H=1800,1190
+ W,H=1800,1450
  im=Image.new("RGB",(W,H),(8,16,29))
  d=ImageDraw.Draw(im)
  for y in range(H):
@@ -1851,9 +1851,9 @@ def render_onyx_fallback(completed,pending):
   return ImageFont.load_default(size=sz)
  gold=(239,194,116); white=(237,243,251); muted=(154,173,198)
  d.rounded_rectangle((23,23,W-23,H-23),radius=28,outline=(106,80,46),width=2)
- d.text((W//2,48),"N O V U S  •  B I N G O  2 0 2 7",font=font(38,True),fill=gold,anchor="mt")
- d.text((W//2,103),"TEAM ONYX  /  TEST BOARD",font=font(22,True),fill=white,anchor="mt")
- d.text((W//2,140),f"{len(completed)} / 36 tiles    •    {sum(ONYX_TILES[k-1][2] for k in completed)} board points",font=font(24),fill=muted,anchor="mt")
+ d.text((W//2,48),"N O V U S  •  B I N G O  2 0 2 7",font=font(44,True),fill=gold,anchor="mt")
+ d.text((W//2,103),"TEAM ONYX  /  TEST BOARD",font=font(29,True),fill=white,anchor="mt")
+ d.text((W//2,140),f"{len(completed)} / 36 tiles    •    {sum(ONYX_TILES[k-1][2] for k in completed)} board points",font=font(28),fill=muted,anchor="mt")
  tiles=ONYX_TILES
  palette={"b":((15,36,60),(63,132,199)),"p":((39,24,57),(152,81,190)),"a":((43,33,24),(170,121,56)),"g":((14,43,39),(55,140,113))}
  def lines_for(text,f,max_width):
@@ -1865,26 +1865,29 @@ def render_onyx_fallback(completed,pending):
    else:line=trial
   return out+[line]
  for i,(title,desc,pts,kind) in enumerate(tiles):
-  row,col=divmod(i,6);x=46+col*286;y=190+row*151
+  row,col=divmod(i,6);x=46+col*286;y=190+row*196
   fill,border=palette[kind]
   done=i+1 in completed; waiting=i+1 in pending
   if done:border=(89,229,159)
   elif waiting:border=(255,205,94)
-  d.rounded_rectangle((x,y,x+276,y+141),radius=14,fill=fill,outline=border,width=4 if done or waiting else 2)
-  d.text((x+12,y+12),f"{i+1:02}",font=font(18,True),fill=border)
-  title_font=font(19,True); yy=y+10
-  for line in lines_for(title,title_font,222):
-   d.text((x+45,yy),line,font=title_font,fill=white);yy+=22
-  desc_font=font(17)
-  for line in lines_for(desc,desc_font,250):
-   d.text((x+12,yy+5),line,font=desc_font,fill=muted);yy+=20
-  d.rounded_rectangle((x+208,y+111,x+264,y+132),radius=8,fill=gold)
-  d.text((x+236,y+121),str(pts)+" pts",font=font(13,True),fill=(24,22,20),anchor="mm")
+  d.rounded_rectangle((x,y,x+276,y+186),radius=14,fill=fill,outline=border,width=4 if done or waiting else 2)
+  d.text((x+12,y+12),f"{i+1:02}",font=font(20,True),fill=border)
+  title_font=font(24,True);title_lines=lines_for(title,title_font,218)
+  for size in (22,21,20,19,18):
+   desc_font=font(size);desc_lines=lines_for(desc,desc_font,250)
+   if len(title_lines)*27+len(desc_lines)*(size+3)+8<=144:break
+  yy=y+10
+  for line in title_lines:
+   d.text((x+45,yy),line,font=title_font,fill=white);yy+=27
+  for line in desc_lines:
+   d.text((x+12,yy+5),line,font=desc_font,fill=muted);yy+=size+3
+  d.rounded_rectangle((x+181,y+155,x+264,y+178),radius=8,fill=gold)
+  d.text((x+222,y+166),str(pts)+" pts",font=font(17,True),fill=(24,22,20),anchor="mm")
   if done or waiting:
    label="COMPLETE" if done else "PENDING"
-   d.text((x+12,y+115),label,font=font(13,True),fill=border)
- d.text((W//2,1124),"GREEN = COMPLETED     •     GOLD STATUS = PENDING     •     ORIGINAL DIFFICULTY COLORS = OPEN",font=font(19,True),fill=muted,anchor="mt")
- d.text((W//2,1155),"Novus Apex - Bingo Board",font=font(16),fill=gold,anchor="mt")
+   d.text((x+12,y+157),label,font=font(17,True),fill=border)
+ d.text((W//2,1370),"GREEN = COMPLETED     •     GOLD STATUS = PENDING     •     ORIGINAL DIFFICULTY COLORS = OPEN",font=font(22,True),fill=muted,anchor="mt")
+ d.text((W//2,1405),"Novus Apex - Bingo Board",font=font(20),fill=gold,anchor="mt")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
@@ -1899,7 +1902,7 @@ ONYX_UNITS={2:3,3:2,4:3,5:3,6:3,7:2,8:5,12:4,13:3,15:6,16:3,17:4,18:3,19:3,20:2,
 def onyx_rank_image(rows):
  from collections import Counter
  from PIL import Image,ImageDraw,ImageFont
- im=Image.new("RGB",(1200,570),"#101827");d=ImageDraw.Draw(im)
+ im=Image.new("RGB",(1200,785),"#101827");d=ImageDraw.Draw(im)
  def f(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
  def t(x,y,v,n=24,c="#edf3fb",b=False,anchor=None):d.text((x,y),str(v),font=f(n,b),fill=c,anchor=anchor)
  totals=Counter();names={};bytile={}
@@ -1910,18 +1913,18 @@ def onyx_rank_image(rows):
  for k in secured:
   claims=bytile[k][:ONYX_UNITS.get(k,1)];q,r=divmod(ONYX_TILES[k-1][2],len(claims))
   for ix,row in enumerate(claims):totals[row["member"]]+=q+int(ix<r)
- d.rounded_rectangle((12,12,1188,558),radius=22,fill="#192333",outline="#987344",width=2)
- t(38,30,"TEAM ONYX  |  CONTRIBUTIONS",33,"#e9bc78",True)
- t(38,82,f"{len(secured)} / 36 secured",22,"#aeb7c7",True)
- t(1160,82,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",22,"#69c6a2",True,"ra")
+ d.rounded_rectangle((12,12,1188,773),radius=22,fill="#192333",outline="#987344",width=2)
+ t(38,30,"TEAM ONYX  |  CONTRIBUTIONS",40,"#e9bc78",True)
+ t(38,95,f"{len(secured)} / 36 secured",28,"#aeb7c7",True)
+ t(1160,95,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",28,"#69c6a2",True,"ra")
  rank=sorted(totals,key=lambda k:(-totals[k],k))[:10];maximum=max([1]+list(totals.values()))
  for ix in range(10):
-  y=125+ix*39;m=rank[ix] if ix<len(rank) else None;n=totals[m] if m else 0
-  t(40,y,ix+1,22,"#d9ad73" if ix<3 else "#aeb7c7",True);t(98,y,names[m][:25] if m else f"Open slot {ix+1:02}",22)
-  d.rounded_rectangle((460,y+9,1040,y+20),radius=5,fill="#303c4e")
-  if n:d.rounded_rectangle((460,y+9,460+max(10,int(580*n/maximum)),y+20),radius=5,fill="#69c6a2")
-  t(1156,y,n,22,"#edf3fb",True,"ra")
- t(38,530,"Novus Apex - Bingo Contributions",17,"#e9bc78")
+  y=148+ix*58;m=rank[ix] if ix<len(rank) else None;n=totals[m] if m else 0
+  t(40,y,ix+1,30,"#d9ad73" if ix<3 else "#aeb7c7",True);t(98,y,names[m][:20] if m else f"Open slot {ix+1:02}",29)
+  d.rounded_rectangle((460,y+13,1040,y+29),radius=5,fill="#303c4e")
+  if n:d.rounded_rectangle((460,y+13,460+max(10,int(580*n/maximum)),y+29),radius=5,fill="#69c6a2")
+  t(1156,y,n,30,"#edf3fb",True,"ra")
+ t(38,740,"Novus Apex - Bingo Contributions",21,"#e9bc78")
  out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
 
 class OnyxSandbox:
@@ -2007,22 +2010,44 @@ class OnyxSandbox:
   pending=({r["tile"] for r in rows if r["status"]=="pending"}|set(counts))-complete
   art=await asyncio.to_thread(render_bingo_preview,self.art,3,complete,pending) if self.art else await asyncio.to_thread(render_onyx_fallback,complete,pending)
   scores=await asyncio.to_thread(onyx_rank_image,rows)
-  files=[discord.File(art,filename="onyx_board.png"),discord.File(scores,filename="onyx_contributions.png")]
-  msg=None
+  def owned(m,name):
+   return m.author.id==bot.user.id and any(a.filename==name for a in m.attachments)
+  board=None
   if self.ids.get("panel"):
-   try:msg=await ch.fetch_message(self.ids["panel"])
+   try:board=await ch.fetch_message(self.ids["panel"])
    except discord.NotFound:pass
-  if msg is None:
-   async for old in ch.history(limit=30):
-    if old.author.id==bot.user.id and any(a.filename=="onyx_board.png" for a in old.attachments):msg=old;break
-  if msg:
-   if msg.author.id!=bot.user.id:raise RuntimeError("Unexpected panel author")
-   await msg.edit(content="**TEAM ONYX | TEST BOARD**",embeds=[],attachments=files,view=OnyxPanel(self),allowed_mentions=discord.AllowedMentions.none())
-  else:msg=await ch.send("**TEAM ONYX | TEST BOARD**",files=files,view=OnyxPanel(self),allowed_mentions=discord.AllowedMentions.none())
-  await self.save("panel",msg.id)
-  confirmed=await ch.fetch_message(msg.id)
-  if confirmed.author.id!=bot.user.id or {a.filename for a in confirmed.attachments}!={"onyx_board.png","onyx_contributions.png"} or not confirmed.components:raise RuntimeError("Panel readback failed")
-  logging.info("Team Onyx panel verified channel=%s message=%s secured=%s",ch.id,msg.id,len(complete))
+   if board and not owned(board,"onyx_board.png"):raise RuntimeError("Unexpected board identity")
+  if board is None:
+   async for old in ch.history(limit=50,oldest_first=True):
+    if owned(old,"onyx_board.png"):board=old;break
+  boardfile=discord.File(art,filename="onyx_board.png")
+  if board:
+   await board.edit(content="",embeds=[],attachments=[boardfile],view=OnyxPanel(self),allowed_mentions=discord.AllowedMentions.none())
+  else:
+   board=await ch.send(file=boardfile,view=OnyxPanel(self),allowed_mentions=discord.AllowedMentions.none())
+  await self.save("panel",board.id)
+  # A separate single-attachment message prevents Discord's media grid cropping.
+  leaderboard=None;obsolete=None
+  if self.ids.get("contributions"):
+   try:leaderboard=await ch.fetch_message(self.ids["contributions"])
+   except discord.NotFound:pass
+   if leaderboard and (leaderboard.id==board.id or not owned(leaderboard,"onyx_contributions.png") or leaderboard.components):raise RuntimeError("Unexpected contributions identity")
+   if leaderboard and leaderboard.id<board.id:obsolete=leaderboard;leaderboard=None
+  if leaderboard is None:
+   async for old in ch.history(limit=50,after=board,oldest_first=True):
+    if owned(old,"onyx_contributions.png") and not old.components:leaderboard=old;break
+  rankfile=discord.File(scores,filename="onyx_contributions.png")
+  if leaderboard:
+   await leaderboard.edit(content="",embeds=[],attachments=[rankfile],allowed_mentions=discord.AllowedMentions.none())
+  else:
+   leaderboard=await ch.send(file=rankfile,allowed_mentions=discord.AllowedMentions.none())
+  await self.save("contributions",leaderboard.id)
+  confirmed=await ch.fetch_message(board.id)
+  rank_confirmed=await ch.fetch_message(leaderboard.id)
+  if not (owned(confirmed,"onyx_board.png") and len(confirmed.attachments)==1 and not confirmed.embeds and confirmed.components and owned(rank_confirmed,"onyx_contributions.png") and len(rank_confirmed.attachments)==1 and not rank_confirmed.embeds and not rank_confirmed.components and confirmed.id<rank_confirmed.id):raise RuntimeError("Separate panel readback failed")
+  if obsolete:
+   await obsolete.delete()
+  logging.info("Team Onyx separate panels verified channel=%s board=%s contributions=%s secured=%s",ch.id,board.id,leaderboard.id,len(complete))
  async def submit(self,i,k,note,att):
   if not self.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
   await i.response.defer(ephemeral=True,thinking=True)
