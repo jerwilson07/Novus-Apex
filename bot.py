@@ -2052,6 +2052,40 @@ def onyx_rank_image(rows, roster=None, demo=False):
  t(38,740,"Novus Apex | Bingo Contributions",21,"#e9bc78")
  out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
 
+def onyx_bonus_image(items,board_points,demo=True):
+ """Data-driven bonus graphic sized to match the other Onyx panels."""
+ from PIL import ImageDraw,ImageFont
+ W,H=1200,785
+ im=onyx_cosmic_canvas(W,H);d=ImageDraw.Draw(im)
+ gold="#f5ce84";cream="#f6f0e5";muted="#aebdd0";teal="#75e6c0"
+ def text(x,y,value,size=28,color=cream,bold=False,anchor=None,serif=False):
+  font=ImageFont.truetype(("DejaVuSerif" if serif else "DejaVuSans")+("-Bold" if bold else "")+".ttf",size)
+  d.text((x,y),str(value),font=font,fill=color,anchor=anchor)
+ total=sum(int(item[2]) for item in items)
+ text(600,44,"TEAM ONYX | BONUS OBJECTIVES",39,gold,True,"mt",True)
+ text(600,97,"DEMO  •  Illustrative event totals" if demo else "EVENT PROGRESS",24,muted,True,"mt")
+ onyx_gold_rule(d,36,1164,134)
+ cards=list(items)+[("BONUS TOTAL","Example bonus points" if demo else "Bonus points",total)]
+ for i,(name,status,points) in enumerate(cards):
+  row,col=divmod(i,3);x=34+col*383;y=154+row*160
+  active=i==5
+  edge="#60d6b0" if active else "#bd914d" if points else "#695b43"
+  d.rounded_rectangle((x,y,x+366,y+145),radius=14,fill="#102b30" if active else "#0c1a2c",outline=edge,width=3 if active else 2)
+  d.rounded_rectangle((x+5,y+5,x+361,y+140),radius=11,outline="#28574f" if active else "#433823",width=1)
+  font_size=28
+  while d.textlength(name,font=ImageFont.truetype("DejaVuSerif-Bold.ttf",font_size))>340 and font_size>19:font_size-=1
+  text(x+183,y+16,name,font_size,gold,True,"mt",True)
+  text(x+183,y+56,status,21,muted,False,"mt")
+  text(x+183,y+87,f"{points} pts",38,teal if points else cream,True,"mt")
+ onyx_gold_rule(d,36,1164,473)
+ d.rounded_rectangle((34,495,1166,699),radius=18,fill="#0b202d",outline="#cc9a4e",width=3)
+ text(600,515,"OVERALL TOTAL",29,gold,True,"mt",True)
+ text(600,561,f"{board_points} board  +  {total} bonus",34,cream,True,"mt")
+ text(600,607,f"{board_points+total} POINTS",60,teal,True,"mt")
+ text(36,721,"Demo only • Final scoring rules pending" if demo else "Novus Apex | Event scoring",22,muted)
+ text(1164,750,"Novus Apex | Bingo Bonus Objectives",21,gold,False,"ra")
+ out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
+
 class OnyxSandbox:
  def __init__(self):
   self.lock=asyncio.Lock();self.ids={};self.art=None
@@ -2168,19 +2202,46 @@ class OnyxSandbox:
     ("Example reward","+50 bonus points",True),("Contributor","Milk on Ice",True),("Verification","A qualifying raid drop and event proof would be required.",False)])),
    ("bingo",example("BINGO!","**Hypothetical future milestone**\nTeam Onyx has completed a full row of six tiles in this separate scenario.",0x36D879,[
     ("Example reward","+20 bonus points",True),("Note","Not yet earned on the current five-tile demo board.",False)])),
-   ("standings",example("Team Standings","**Illustrative leaderboard | Not actual team assignments**\nScores below are fictional examples of event standings.",GOLD,[
-    ("Rank / Team / Total","**1. Team Onyx** · 207 pts\n**2. Example Team B** · 186 pts\n**3. Example Team C** · 154 pts\n**4. Example Team D** · 132 pts",False),("Onyx breakdown","145 board + 12 bounty + 50 jackpot = 207 example points",False)])),
+
   ]
   for key,e in examples:await post_once(chat,key,e)
-  bonus=example("Team Onyx | Bonus Objectives","Illustrative bonus tracker. Final rules and values are not confirmed.",GOLD,[
-   ("Daily Bounties","1 completed · 12 example pts",True),
-   ("Megarare Jackpot","1 claimed · 50 example pts",True),
-   ("Novus Menagerie","0 recorded · 0 pts",True),
-   ("Novus Milestone","Not yet earned · 0 pts",True),
-   ("Bingo","Not yet earned · 0 pts",True),
-   ("Bonus total","**62 pts**",True),
-   ("Overall example total","145 board + 62 bonus = **207 points**\nPartial-credit announcement and hypothetical bingo above are separate examples, not additional points in this total.",False)])
-  await post_once(board,"bonus_panel",bonus)
+  # Remove only the previously published, bot-owned standings example.
+  standings_id=self.ids.get("example_v1_standings")
+  if standings_id:
+   try:old=await chat.fetch_message(standings_id)
+   except discord.NotFound:old=None
+   if old:
+    if old.author.id!=bot.user.id or not any(e.footer.text=="Novus Apex | Team Onyx · DEMO | standings" for e in old.embeds):
+     raise RuntimeError("Unexpected standings message identity")
+    await old.delete()
+    logging.info("Onyx example standings removed message=%s",standings_id)
+  # Replace the existing bonus embed in-place with a full-width graphic.
+  items=[("Daily Bounties","1 completed",12),("Megarare Jackpot","1 claimed",50),("Novus Menagerie","0 recorded",0),("Novus Milestone","Not yet earned",0),("Bingo","Not yet earned",0)]
+  filename="onyx_bonus_objectives.png"
+  bonus_id=self.ids.get("example_v1_bonus_panel")
+  existing=None
+  if bonus_id:
+   try:existing=await board.fetch_message(bonus_id)
+   except discord.NotFound:pass
+  if existing is None:
+   async for msg in board.history(limit=100):
+    if msg.author.id==bot.user.id and (any(e.footer.text=="Novus Apex | Team Onyx · DEMO | bonus_panel" for e in msg.embeds) or any(a.filename==filename for a in msg.attachments)):
+     existing=msg;break
+  if existing and (existing.author.id!=bot.user.id or not (any(e.footer.text=="Novus Apex | Team Onyx · DEMO | bonus_panel" for e in existing.embeds) or any(a.filename==filename for a in existing.attachments))):
+   raise RuntimeError("Unexpected bonus panel identity")
+  if existing and not existing.embeds and len(existing.attachments)==1 and existing.attachments[0].filename==filename:
+   await self.save("example_v1_bonus_panel",existing.id)
+   return
+  image=await asyncio.to_thread(onyx_bonus_image,items,145,True)
+  file=discord.File(image,filename=filename)
+  if existing:await existing.edit(content="",embeds=[],attachments=[file],allowed_mentions=discord.AllowedMentions.none())
+  else:existing=await board.send(file=file,allowed_mentions=discord.AllowedMentions.none())
+  check=await board.fetch_message(existing.id)
+  if check.author.id!=bot.user.id or check.embeds or len(check.attachments)!=1 or check.attachments[0].filename!=filename:
+   raise RuntimeError("Onyx bonus graphic readback failed")
+  await self.save("example_v1_bonus_panel",check.id)
+  logging.info("Onyx bonus graphic verified message=%s size=%sx%s",check.id,check.attachments[0].width,check.attachments[0].height)
+
 
  async def refresh(self):
   from collections import Counter
