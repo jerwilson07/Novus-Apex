@@ -2187,6 +2187,21 @@ class OnyxSandbox:
     if self.safe(ch):await ch.send(f"**Tile secured:** {ONYX_TILES[k-1][0]} (+{ONYX_TILES[k-1][2]} test points)",allowed_mentions=discord.AllowedMentions.none())
   await i.followup.send("Test submission approved." if approve else "Test submission rejected.",ephemeral=True)
 
+def onyx_tile_requirements(start=1,end=36):
+ """Canonical objectives shared by the board guide and proof submission."""
+ return "\n\n".join(f"**{k:02} | {ONYX_TILES[k-1][0]}** · {ONYX_TILES[k-1][2]} pts\n{ONYX_TILES[k-1][1]}" for k in range(start,end+1))
+
+class OnyxRequirementsModal(ui.Modal):
+ def __init__(self):
+  super().__init__(title="NOVUS | Bingo Tile Requirements",timeout=600)
+  self.add_item(ui.TextDisplay(content="**Team Onyx | Board Reverse**\nReview the full objective for each tile before submitting proof. Show the relevant drop, kill count, time or achievement in your screenshot.\n-# Current draft objectives; final event rules and scoring are not yet confirmed."))
+  for lo,hi in ((1,12),(13,24),(25,36)):
+   content=onyx_tile_requirements(lo,hi)
+   if len(content)>4000:raise ValueError("Bingo requirements exceed modal text limit")
+   self.add_item(ui.TextDisplay(content=content))
+ async def on_submit(self,i):
+  await i.response.defer()
+
 class OnyxProofModal(ui.Modal):
  def __init__(self,app,k):
   title,objective,pts,_=ONYX_TILES[k-1]
@@ -2253,6 +2268,19 @@ class OnyxPanel(ui.View):
  async def submit(self,i,button):await i.response.send_message("Choose a tile range.",view=OnyxTileMenu(self.app),ephemeral=True)
  @ui.button(label="View Rules",style=discord.ButtonStyle.primary,custom_id="onyx_test:rules:v1")
  async def rules(self,i,button):await i.response.send_message("**Team Onyx | Test rules**\nSelect a tile, describe the drop or achievement shown, and attach a screenshot. Staff can approve or reject proofs, including their own for testing. Each approved test proof advances simulated tile progress by one; the sandbox awards points when the tile is secured. Real event rules and scoring are not finalized. No live Bingo data changes.",ephemeral=True)
+ @ui.button(label="Flip Board",style=discord.ButtonStyle.secondary,custom_id="onyx_test:requirements:v1")
+ async def requirements(self,i,button):
+  try:
+   await i.response.send_modal(OnyxRequirementsModal())
+  except (discord.HTTPException,AttributeError,TypeError,ValueError):
+   logging.exception("Team Onyx requirements modal unavailable")
+   embeds=[]
+   for lo,hi in ((1,12),(13,24),(25,36)):
+    embeds.append(discord.Embed(title=f"NOVUS | Tile Requirements {lo:02}–{hi:02}",description=onyx_tile_requirements(lo,hi),color=GOLD))
+   if not i.response.is_done():
+    await i.response.send_message("Current draft objectives. Final event rules and scoring are not yet confirmed.",embeds=embeds,ephemeral=True)
+   else:
+    await i.followup.send("Current draft objectives. Final event rules and scoring are not yet confirmed.",embeds=embeds,ephemeral=True)
  @ui.button(label="Tile Progress",style=discord.ButtonStyle.secondary,custom_id="onyx_test:progress:v1")
  async def progress(self,i,button):await i.response.send_message("Choose a tile range.",view=OnyxTileMenu(self.app,True),ephemeral=True)
  @ui.button(label="Review Queue",style=discord.ButtonStyle.secondary,custom_id="onyx_test:review:v1")
