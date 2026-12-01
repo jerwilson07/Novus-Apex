@@ -2124,7 +2124,64 @@ class OnyxSandbox:
      if self.art:break
    except discord.HTTPException:pass
    await self.refresh()
+   try:await self.post_event_examples()
+   except Exception:logging.exception("Onyx demo announcements failed; sandbox remains available")
    logging.info("Team Onyx sandbox ready category=%s chat=%s board=%s original_art=%s",cat.id,self.ids["chat"],self.ids["board"],bool(self.art))
+ async def post_event_examples(self):
+  """One-time, staff-only examples; never insert claims or update event totals."""
+  chat=await bot.fetch_channel(self.ids["chat"])
+  board=await bot.fetch_channel(self.ids["board"])
+  if not all(isinstance(ch,discord.TextChannel) and ch.category_id==self.ids["category"] and ch.topic==ONYX_TOPIC and self.safe(ch) for ch in (chat,board)):
+   raise RuntimeError("Unsafe Onyx demo destination")
+  def example(title,description,color,fields=()):
+   e=discord.Embed(title="NOVUS | "+title,description=description,color=color)
+   for name,value,inline in fields:e.add_field(name=name,value=value,inline=inline)
+   return e
+  async def post_once(ch,key,e):
+   tag="Novus Apex | Team Onyx · DEMO | "+key
+   e.set_footer(text=tag)
+   dbkey="example_v1_"+key
+   if self.ids.get(dbkey):return
+   existing=None
+   async for msg in ch.history(limit=100):
+    if msg.author.id==bot.user.id and any(item.footer.text==tag for item in msg.embeds):
+     existing=msg;break
+   if existing is None:existing=await ch.send(embed=e,allowed_mentions=discord.AllowedMentions.none())
+   check=await ch.fetch_message(existing.id)
+   if check.author.id!=bot.user.id or not any(item.footer.text==tag for item in check.embeds):raise RuntimeError("Demo announcement readback failed")
+   await self.save(dbkey,check.id)
+   logging.info("Onyx event example verified key=%s channel=%s message=%s",key,ch.id,check.id)
+  examples=[
+   ("secured",example("Tile Secured","**28 | Doom's Treasure**\nTeam Onyx obtained an Eye of Ayak from Doom!",0x36D879,[
+    ("Points earned","+25 pts",True),("Contributor","xAffluence",True),("Board progress","5 / 36 secured · 145 board points",False)])),
+   ("partial",example("Tile Progress","**05 | The Voidwaker Hunt**\nA new component has been secured.",0xF5C842,[
+    ("Components","✓ Blade\n✓ Hilt\n○ Gem",True),("Progress","2 / 3",True),("Illustrative partial credit","+5 this drop · 10 / 15 component points\n20 completion bonus still available",False),("Contributors","Milk on Ice · Regera",False)])),
+   ("bounty",example("Daily Bounty Reveal","**EXAMPLE ONLY | The Midnight Hunt**\nObtain three qualifying boss drops from three different bosses after this fictional reveal.",GOLD,[
+    ("Reward","12 bonus points (example)",True),("Status","Open · closes after 24h in this example",True),("Proof","Show the drop, account and event timestamp. This is not an actual secret bounty.",False)])),
+   ("review_pending",example("Proof Pending Review","**Sample claim #001 | 16 · Muspah's Revenge**\nAeroByte submitted a Venator shard claim.",0xF5C842,[
+    ("Proof","Illustrative screenshot submission; no real file attached.",False),("Staff workflow","Open Review Queue on the board to inspect real sandbox proofs and approve or reject them.",False)])),
+   ("review_approved",example("Proof Approved","**Sample claim #001 | Muspah's Revenge**\nThe submitted Venator shard was accepted.",0x36D879,[
+    ("Progress","1 / 3 shards",True),("Contributor","AeroByte",True),("Result","Illustration only. No claim or score was recorded.",False)])),
+   ("review_rejected",example("Proof Needs Correction","**Sample claim #002 | Crystal Clear**\nThe screenshot does not clearly identify the drop source.",0xDA373C,[
+    ("Next step","Resubmit a screenshot showing the drop, account and required event proof.",False),("Result","No points awarded.",True)])),
+   ("jackpot",example("Megarare Jackpot","**A hypothetical megarare drop!**\nTeam Onyx has hit the jackpot in this example.",GOLD,[
+    ("Example reward","+50 bonus points",True),("Contributor","Milk on Ice",True),("Verification","A qualifying raid drop and event proof would be required.",False)])),
+   ("bingo",example("BINGO!","**Hypothetical future milestone**\nTeam Onyx has completed a full row of six tiles in this separate scenario.",0x36D879,[
+    ("Example reward","+20 bonus points",True),("Note","Not yet earned on the current five-tile demo board.",False)])),
+   ("standings",example("Team Standings","**Illustrative leaderboard | Not actual team assignments**\nScores below are fictional examples of event standings.",GOLD,[
+    ("Rank / Team / Total","**1. Team Onyx** · 207 pts\n**2. Example Team B** · 186 pts\n**3. Example Team C** · 154 pts\n**4. Example Team D** · 132 pts",False),("Onyx breakdown","145 board + 12 bounty + 50 jackpot = 207 example points",False)])),
+  ]
+  for key,e in examples:await post_once(chat,key,e)
+  bonus=example("Team Onyx | Bonus Objectives","Illustrative bonus tracker. Final rules and values are not confirmed.",GOLD,[
+   ("Daily Bounties","1 completed · 12 example pts",True),
+   ("Megarare Jackpot","1 claimed · 50 example pts",True),
+   ("Novus Menagerie","0 recorded · 0 pts",True),
+   ("Novus Milestone","Not yet earned · 0 pts",True),
+   ("Bingo","Not yet earned · 0 pts",True),
+   ("Bonus total","**62 pts**",True),
+   ("Overall example total","145 board + 62 bonus = **207 points**\nPartial-credit announcement and hypothetical bingo above are separate examples, not additional points in this total.",False)])
+  await post_once(board,"bonus_panel",bonus)
+
  async def refresh(self):
   from collections import Counter
   ch=await bot.fetch_channel(self.ids["board"])
