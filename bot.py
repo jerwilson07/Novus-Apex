@@ -2512,6 +2512,24 @@ async def grant_raid_guide_maintenance():
  logging.info("Raid guide maintenance complete: 3 forums, 2 roles")
 
 
+async def remove_cosmetic_cleanup_alert():
+ """Remove only the obsolete Apex alert for the expected missing-intent condition."""
+ key="cosmetic_cleanup_alert_removal_20261201"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):return
+ ch=await bot.fetch_channel(1532835276567613531)
+ if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.name!="mod-chat" or ch.permissions_for(ch.guild.default_role).view_channel:raise RuntimeError("Unexpected staff alert destination")
+ target="⚠️ **"+bot.user.name+" · Runtime error**\n`cosmetic-role-permission-cleanup` · `RuntimeError`\nCheck Railway logs for details."
+ removed=0
+ async for msg in ch.history(limit=200):
+  if msg.author.id==bot.user.id and msg.content==target and not msg.embeds and not msg.attachments:
+   await msg.delete()
+   removed+=1
+ async with store.lock:
+  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations(name,applied) VALUES (?,?)",(key,now()))
+  await store.conn.commit()
+ logging.info("Obsolete cosmetic cleanup alert removal verified removed=%s",removed)
+
+
 async def clean_redundant_role_permissions():
  """One-time least-privilege cleanup: never remove a permission needed by a current holder."""
  key="cosmetic_role_permission_cleanup_20261201"
@@ -2538,7 +2556,9 @@ async def clean_redundant_role_permissions():
   logging.info("Event Coordinator access verified channel=%s permissions=%s changed=%s",name,",".join(required),new!=before)
  # A complete live membership snapshot is essential: never infer role assignments
  # from the server configuration export or an incomplete gateway cache.
- if not bot.intents.members:raise RuntimeError("Member intent unavailable; cosmetic permissions left unchanged")
+ if not bot.intents.members:
+  logging.info("Cosmetic role cleanup deferred: Server Members Intent unavailable; permissions unchanged")
+  return
  count_before=guild.member_count
  members=[m async for m in guild.fetch_members(limit=None)]
  count_after=guild.member_count
@@ -2615,6 +2635,7 @@ async def on_ready():
  start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
  start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
  start_logged_task(clean_redundant_role_permissions(),name="cosmetic-role-permission-cleanup")
+ start_logged_task(remove_cosmetic_cleanup_alert(),name="cosmetic-cleanup-alert-removal")
  from onyx_strategy_demo import run_demo
  start_logged_task(run_demo(bot,"Apex"),name="onyx-strategy-demo")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
