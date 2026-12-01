@@ -1883,23 +1883,23 @@ def onyx_neon_tile(im,box,fill,edge,active=False,waiting=False):
  mask=Image.new("L",(w,h));ImageDraw.Draw(mask).rounded_rectangle((0,0,w-1,h-1),radius=12,fill=255)
  im.paste(layer,(x,y),mask)
  light=Image.new("RGBA",(w,h));ld=ImageDraw.Draw(light)
- ld.rounded_rectangle((4,4,w-5,h-5),radius=11,outline=(*ImageColor.getrgb(edge),255 if active else 80),width=18 if active else 3)
- soft=light.filter(ImageFilter.GaussianBlur(6 if active else 3))
+ ld.rounded_rectangle((4,4,w-5,h-5),radius=11,outline=(*ImageColor.getrgb(edge),190 if active else 80),width=12 if active else 3)
+ soft=light.filter(ImageFilter.GaussianBlur(4 if active else 3))
  im.paste(soft,(x,y),soft)
  d=ImageDraw.Draw(im)
- d.rounded_rectangle(box,radius=12,outline=edge,width=9 if active else 2)
+ d.rounded_rectangle(box,radius=12,outline=edge,width=6 if active else 2)
  if active and not waiting:
-  d.rounded_rectangle((x+3,y+3,x2-3,y2-3),radius=10,outline="#d4ffe4",width=2)
+  d.rounded_rectangle((x+3,y+3,x2-3,y2-3),radius=10,outline="#d4ffe4",width=1)
  if waiting:
   # Dashed inner border distinguishes progress from completion even in grayscale.
   for xx in range(x+15,x2-14,22):
    end=min(xx+12,x2-14)
-   d.line((xx,y+10,end,y+10),fill="#fff1a1",width=3)
-   d.line((xx,y2-10,end,y2-10),fill="#fff1a1",width=3)
+   d.line((xx,y+7,end,y+7),fill="#fff1a1",width=2)
+   d.line((xx,y2-7,end,y2-7),fill="#fff1a1",width=2)
   for yy in range(y+18,y2-17,22):
    end=min(yy+12,y2-17)
-   d.line((x+10,yy,x+10,end),fill="#fff1a1",width=3)
-   d.line((x2-10,yy,x2-10,end),fill="#fff1a1",width=3)
+   d.line((x+7,yy,x+7,end),fill="#fff1a1",width=2)
+   d.line((x2-7,yy,x2-7,end),fill="#fff1a1",width=2)
  return d
 
 def render_onyx_fallback(completed,pending,counts=None,demo=False):
@@ -1923,14 +1923,15 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   words=text.split()
   candidates=[[text]]+[" ".join(words[:j])+"\n"+" ".join(words[j:]) for j in range(1,len(words))]
   candidates=[c if isinstance(c,list) else c.split("\n") for c in candidates]
-  for size in (44,43,42,41,40,39,38,37,36,35,34,32,30):
+  for size in (42,41,40,39,38,37,36,35,34,33,32,30):
    font=f(size,True)
    options=[]
    for lines in candidates:
     widths=[d.textlength(line,font=font) for line in lines]
     widest=max(widths)
     squeeze=min(1,width/widest)
-    if squeeze>=.84:
+    height=sum(font.getbbox(line)[3]-font.getbbox(line)[1]+4 for line in lines)+2*(len(lines)-1)
+    if squeeze>=.90 and height<=75:
      options.append((squeeze,-len(lines),-abs(widths[0]-widths[-1]),lines))
    if options:
     _,_,_,lines=max(options,key=lambda item:item[:3])
@@ -1958,8 +1959,8 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
  for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
   k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+rowgap)
   fill,border=palette[kind];done=k in completed;waiting=k in pending and not done
-  if done:fill,border="#075529","#44ff78"
-  elif waiting:fill,border="#624400","#ffe13d"
+  if done:fill,border="#084523","#44ff78"
+  elif waiting:fill,border="#4b3507","#ffe13d"
   d=onyx_neon_tile(im,(x,y,x+cellw,y+cellh),fill,border,done or waiting,waiting)
   txt(x+15,y+9,f"{k:02}",26,"#fff8e9" if done or waiting else gold,True)
   if done or waiting:
@@ -1975,16 +1976,16 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   d.rounded_rectangle((bx,y+7,x+cellw-9,y+38),radius=9,fill="#f1c56c",outline="#ffe8ad",width=1)
   txt(x+cellw-18,y+8,badge,25,"#291a09",True,"ra")
   title,cue=labels[i]
-  font,lines=best_title(title,cellw-16)
+  font,lines=best_title(title,cellw-30)
   heights=[font.getbbox(line)[3]-font.getbbox(line)[1]+4 for line in lines]
   block=sum(heights)+2*(len(lines)-1)
   yy=y+82-block/2
   for line in lines:
-   yy+=fitted_center(line,font,x+cellw//2,yy,cellw-16,"#fff8e9")+2
+   yy+=fitted_center(line,font,x+cellw//2,yy,cellw-30,"#fff8e9")+2
   # Bold requirement cues and consistent lower baseline keep goals visible.
-  cue_font=f(29,True)
-  while cue_font.size>24 and d.textlength(cue,font=cue_font)>cellw-16:cue_font=f(cue_font.size-1,True)
-  fitted_center(cue,cue_font,x+cellw//2,y+130,cellw-16,muted)
+  cue_font=f(27,True)
+  while cue_font.size>23 and (d.textlength(cue,font=cue_font)>cellw-30 or cue_font.getbbox(cue)[3]-cue_font.getbbox(cue)[1]>25):cue_font=f(cue_font.size-1,True)
+  fitted_center(cue,cue_font,x+cellw//2,y+124,cellw-30,muted)
  onyx_gold_rule(d,30,W-30,1122)
  txt(28,1130,"✓ Secured",26,"#75ff9b",True)
  txt(250,1130,"1/3 In progress",26,"#ffe15a",True)
