@@ -1835,9 +1835,9 @@ ONYX_TILES=[
  ("Sweet Dreams","One Nightmare / Phosani equipment or orb unique",30,"g")]
 
 def render_onyx_fallback(completed,pending,counts=None):
- """Near-square 6x6 board with spacious tiles and larger inline type."""
+ """Full-width landscape board, matched to the contributions preview ratio."""
  from PIL import Image,ImageDraw,ImageFont
- W,H=1800,1700
+ W,H=1800,1178
  im=Image.new("RGB",(W,H),"#0c1422");d=ImageDraw.Draw(im)
  def f(size,bold=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",size)
  def txt(x,y,t,size=30,color="#f2f5fa",bold=False,anchor=None):
@@ -1859,34 +1859,34 @@ def render_onyx_fallback(completed,pending,counts=None):
   return lines+[line]
  gold="#e9bc78";muted="#bac7d9"
  d.rounded_rectangle((12,12,W-12,H-12),radius=25,fill="#192333",outline="#987344",width=2)
- txt(40,25,"NOVUS BINGO 2027",53,gold,True)
- txt(40,89,"TEAM ONYX",34,"#edf3fb",True)
- txt(W-40,25,f"{len(completed)} / 36 secured",46,"#69c6a2",True,"ra")
- txt(W-40,89,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",34,muted,True,"ra")
+ txt(28,17,"NOVUS BINGO 2027",48,gold,True)
+ txt(28,68,"TEAM ONYX",29,"#edf3fb",True)
+ txt(W-28,17,f"{len(completed)} / 36 secured",42,"#69c6a2",True,"ra")
+ txt(W-28,68,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",29,muted,True,"ra")
  palette={"b":("#132b45","#477ca8"),"p":("#2e2345","#8864b5"),"a":("#382c20","#bc9457"),"g":("#18352f","#529b83")}
- cellw=278;cellh=238;gap=10;xstart=40;ystart=146
+ cellw=284;cellh=163;gap=8;rowgap=6;xstart=28;ystart=108
  for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
-  k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+gap)
+  k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+rowgap)
   fill,border=palette[kind];done=k in completed;waiting=k in pending
   if done:fill,border="#174435","#6ee7a8"
   elif waiting:fill,border="#493b24","#f6c86a"
   d.rounded_rectangle((x,y,x+cellw,y+cellh),radius=15,fill=fill,outline=border,width=5 if done or waiting else 3)
   status="✓" if done else f"{counts.get(k,0)}/{ONYX_UNITS.get(k,1)}" if waiting else ""
-  txt(x+12,y+12,f"{k:02}"+(f"  {status}" if status else ""),28,"#6ee7a8" if done else "#f6c86a" if waiting else muted,True)
-  txt(x+cellw-12,y+12,f"{pts} pts",32,gold,True,"ra")
+  txt(x+10,y+7,f"{k:02}"+(f"  {status}" if status else ""),26,"#6ee7a8" if done else "#f6c86a" if waiting else muted,True)
+  txt(x+cellw-10,y+7,f"{pts} pts",29,gold,True,"ra")
   title,cue=labels[i]
-  for size in (44,42,40,38,36,34,32,30,28,26,24):
+  for size in (41,40,38,36,34,32,30,28,26,24):
    font=f(size,True);lines=wrap_words(title,font,cellw-24)
-   if len(lines)<=3 and max(d.textlength(line,font=font) for line in lines)<=cellw-24:break
-  lh=size+3;yy=y+117-(len(lines)*lh)/2
+   if len(lines)*(size+2)<=88 and max(d.textlength(line,font=font) for line in lines)<=cellw-18:break
+  lh=size+2;yy=y+83-(len(lines)*lh)/2
   for line in lines:
    txt(x+cellw//2,yy,line,size,"#f2f5fa",True,"mt");yy+=lh
-  for cue_size in (30,28,26,24,22,20):
+  for cue_size in (28,26,24,22,20):
    if d.textlength(cue,font=f(cue_size))<=cellw-16:break
-  txt(x+cellw//2,y+198,cue,cue_size,muted,False,"mt")
- txt(40,1640,"● Secured",28,"#6ee7a8",True)
- txt(275,1640,"● In progress",28,"#f6c86a",True)
- txt(W-40,1640,"Novus Apex | Bingo Board",28,muted,False,"ra")
+  txt(x+cellw//2,y+132,cue,cue_size,muted,False,"mt")
+ txt(28,1130,"● Secured",26,"#6ee7a8",True)
+ txt(250,1130,"● In progress",26,"#f6c86a",True)
+ txt(W-28,1130,"Novus Apex | Bingo Board",25,muted,False,"ra")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
@@ -1913,22 +1913,21 @@ def onyx_rank_image(rows, roster=None):
   totals[key]=0;names[key]=name;order[key]=ix
  for row in rows:
   if row["status"]=="approved":
-   totals[row["member"]]+=0
-   if row["member"] not in names:names[row["member"]]=row["display"]
    bytile.setdefault(row["tile"],[]).append(row)
  secured={k for k,v in bytile.items() if len(v)>=ONYX_UNITS.get(k,1)}
  for k in secured:
   claims=bytile[k][:ONYX_UNITS.get(k,1)];q,r=divmod(ONYX_TILES[k-1][2],len(claims))
-  for ix,row in enumerate(claims):totals[row["member"]]+=q+int(ix<r)
+  for ix,row in enumerate(claims):
+   if row["member"] in names:totals[row["member"]]+=q+int(ix<r)
  d.rounded_rectangle((12,12,1188,773),radius=22,fill="#192333",outline="#987344",width=2)
  t(38,30,"TEAM ONYX  |  CONTRIBUTIONS",40,"#e9bc78",True)
  t(38,95,f"{len(secured)} / 36 secured",28,"#aeb7c7",True)
  t(1160,95,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",28,"#69c6a2",True,"ra")
- rank=sorted(totals,key=lambda k:(-totals[k],order.get(k,100),k))[:10];maximum=max([1]+list(totals.values()))
- for ix in range(10):
-  y=148+ix*58;m=rank[ix] if ix<len(rank) else None;n=totals[m] if m else 0
+ rank=sorted(totals,key=lambda k:(-totals[k],order[k]));maximum=max([1]+list(totals.values()))
+ for ix,m in enumerate(rank):
+  y=148+ix*58;n=totals[m]
   t(40,y,ix+1,30,"#d9ad73" if ix<3 else "#aeb7c7",True)
-  name=names[m] if m is not None else f"Open slot {ix+1:02}"
+  name=names[m]
   name_size=29
   while name_size>18 and d.textlength(name,font=f(name_size))>350:name_size-=1
   while d.textlength(name,font=f(name_size))>350:name=name[:-2]+"…" if not name.endswith("…") else name[:-2]+"…"
@@ -2067,7 +2066,7 @@ class OnyxSandbox:
   if not (owned(confirmed,"onyx_board.png") and len(confirmed.attachments)==1 and not confirmed.embeds and confirmed.components and owned(rank_confirmed,"onyx_contributions.png") and len(rank_confirmed.attachments)==1 and not rank_confirmed.embeds and not rank_confirmed.components and confirmed.id<rank_confirmed.id):raise RuntimeError("Separate panel readback failed")
   if obsolete:
    await obsolete.delete()
-  logging.info("Team Onyx separate panels verified channel=%s board=%s contributions=%s secured=%s",ch.id,board.id,leaderboard.id,len(complete))
+  logging.info("Team Onyx separate panels verified channel=%s board=%s contributions=%s secured=%s board_size=%sx%s contributions_size=%sx%s roster=%s",ch.id,board.id,leaderboard.id,len(complete),confirmed.attachments[0].width,confirmed.attachments[0].height,rank_confirmed.attachments[0].width,rank_confirmed.attachments[0].height,len(roster))
  async def submit(self,i,k,note,att):
   if not self.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
   await i.response.defer(ephemeral=True,thinking=True)
