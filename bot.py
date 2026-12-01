@@ -17,6 +17,7 @@ from proof_archive import (
  ProofUnavailable, archive_discord_proof, archive_path,
  attachment_candidates, discord_attachment_key, is_private_proof,
 )
+from proof_date import suggest_image_date
 from podium_image import (ANIMATED_FILENAME as PODIUM_ANIMATED, FILENAME as PODIUM_FILENAME,
                           LEGACY_ANIMATED_FILENAME as PODIUM_GIF, render_podium,
                           render_podium_animation)
@@ -398,6 +399,11 @@ def parse_ms(s):
  if not 0<total<=86400000:
   raise ValueError("Time must be positive and within 24h.")
  return total
+PB_TICK_MS=600
+PB_TICK_HELP="Use an exact 0.60s game-tick time. Search 'precise' in game settings and enable precise timing. Do not round."
+def valid_tick_time(ms):
+ return type(ms) is int and ms>0 and ms%PB_TICK_MS==0
+
 def fmt(ms):
  s,m=divmod(ms,1000); minute,sec=divmod(s,60); hour,minute=divmod(minute,60)
  cs=m//10
@@ -447,6 +453,7 @@ class Store:
   reviewer INTEGER,review_channel INTEGER,review_message INTEGER,created TEXT,updated TEXT);
   CREATE INDEX IF NOT EXISTS pb_rank ON submissions(guild,category,activity,variant,status,ms);
   CREATE TABLE IF NOT EXISTS pb_submission_dedup(key TEXT PRIMARY KEY, submission_id INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS pb_proof_dates(proof TEXT PRIMARY KEY,suggested_date TEXT,checked_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS panels(guild INTEGER PRIMARY KEY,channel INTEGER,message INTEGER);
   CREATE TABLE IF NOT EXISTS pb_podium_holders(
     guild INTEGER NOT NULL,rank INTEGER NOT NULL,member_id INTEGER NOT NULL,
@@ -2645,6 +2652,7 @@ async def on_ready():
   await recover_existing_proofs()
  except Exception:
   logging.exception("Proof recovery failed; continuing the leaderboard refresh")
+ start_logged_task(backfill_pending_proof_dates(),name="pb-date-suggestion-backfill")
  # One-time update of the two previously posted #1 cards, without reposting.
  if not getattr(bot,"_first_card_retrofit_started",False):
   bot._first_card_retrofit_started=True
@@ -2966,7 +2974,8 @@ class RulesModal(LoggedModal,title="✦ NOVUS | PB Rules"):
    "on the date of the run. List every participant accurately.\n\n"
    "**3. Record details.** Submit the completion time, activity, "
    "mode/team size, and all involved players. No date entry is needed. "
-   "Search \'precise\' in your in-game settings and turn on **Enable precise timing** to display accurate PB times.\n\n"
+   "Times must be exact multiples of **0.60 seconds** (e.g. 30.60, 31.20, 31.80). "
+   "Search 'precise' in your in-game settings and turn on **Enable precise timing**. Do not round.\n\n"
    "**4. Proof.** Your screenshot or clip must visibly show the date the PB "
    "was achieved. Only runs from November 7, 2026 onward qualify. "
    "Proof is required in the PB submission form. "
@@ -4559,9 +4568,14 @@ class Review(PBLayoutView):
    async def approve_clicked(i):
     if not is_staff(i):
      return await notice(i, False, "Staff only.",ephemeral=True)
-    if not r["pb_date"]:
-     return await i.response.send_modal(ApprovePBDateModal(self.sid))
-    await decide(i,self.sid,"approve")
+    latest=await store.one("SELECT * FROM submissions WHERE id=? AND guild=?",(self.sid,i.guild_id))
+    if not latest or latest["status"] not in ("pending","awaiting_proof"):
+     return await notice(i,False,"This PB has already been resolved.",ephemeral=True)
+    if not valid_tick_time(latest["ms"]):
+     return await notice(i,False,PB_TICK_HELP+" Request a corrected submission.",ephemeral=True)
+    hint=await store.one("SELECT suggested_date FROM pb_proof_dates WHERE proof=?",(latest["proof"],))
+    suggested=hint["suggested_date"] if hint else None
+    return await i.response.send_modal(ApprovePBDateModal(self.sid,suggested,latest["proof"]))
    async def deny_clicked(i):await decide(i,self.sid,"deny")
    approve.callback=approve_clicked
    deny.callback=deny_clicked
@@ -4997,6 +5011,34 @@ async def pbviewproof(i:discord.Interaction,submission_id:int):
  await show_record_proof(i,submission_id)
 
 
+PROOF_DATE_LOCK=asyncio.Lock()
+
+async def cache_proof_date(proof):
+ path=archive_path(DBPATH,proof)
+ if not path or not path.is_file() or path.suffix.lower() not in (".png",".jpg",".jpeg",".webp",".gif"):
+  return None
+ async with PROOF_DATE_LOCK:
+  row=await store.one("SELECT suggested_date FROM pb_proof_dates WHERE proof=?",(proof,))
+  if row:
+   return row["suggested_date"]
+  try:
+   date_hint=await asyncio.to_thread(suggest_image_date,path,PB_EARLIEST_DATE,datetime.now(timezone.utc).date())
+  except Exception:
+   logging.exception("PB date extraction failed")
+   date_hint=None
+  async with store.lock:
+   await store.conn.execute("INSERT OR IGNORE INTO pb_proof_dates VALUES(?,?,?)",(proof,date_hint,now()))
+   await store.conn.commit()
+  return date_hint
+
+async def backfill_pending_proof_dates():
+ rows=await store.all("SELECT DISTINCT proof FROM submissions WHERE status IN ('pending','awaiting_proof') AND proof IS NOT NULL")
+ for row in rows:
+  try:
+   await cache_proof_date(row["proof"])
+  except Exception:
+   logging.exception("PB pending date extraction failed")
+
 async def save_interaction_proof(i,record,proof):
  await i.response.defer(ephemeral=True,thinking=True)
  saved=proof
@@ -5030,6 +5072,7 @@ async def save_interaction_proof(i,record,proof):
      else " Staff can review it now."),ephemeral=True,
  )
  if updated:
+  await cache_proof_date(updated["proof"])
   await update_review(updated)
   if updated["status"]=="approved":
    await refresh_panel(i.guild_id,updated["activity"])
@@ -5709,14 +5752,18 @@ async def announce_first_place(r, previous_leader):
   return False
 
 
-async def decide(i,sid,choice,verified_date=None):
+async def decide(i,sid,choice,verified_date=None,expected_proof=None):
  if not is_staff(i):return await notice(i, False, "Staff only.",ephemeral=True)
  r=await store.one("SELECT * FROM submissions WHERE id=?",(sid,))
  if not r or r["guild"]!=i.guild_id:return await notice(i, False, "Record not found.",ephemeral=True)
  if r["status"] not in ("pending","awaiting_proof"):return await notice(i, False, "Already resolved.",ephemeral=True)
  normalized_date=None
  if choice=="approve":
-  if not r["pb_date"] and not verified_date:
+  if expected_proof is not None and r["proof"]!=expected_proof:
+   return await notice(i,False,"Proof changed. Open the current review again.",ephemeral=True)
+  if not valid_tick_time(r["ms"]):
+   return await notice(i,False,PB_TICK_HELP+" Deny this rounded submission and request a corrected PB.",ephemeral=True)
+  if not verified_date:
    return await notice(i, False, 
     "Verify the PB date shown in the screenshot or clip before approving.",ephemeral=True
    )
@@ -5757,22 +5804,25 @@ async def decide(i,sid,choice,verified_date=None):
   except discord.HTTPException:logging.warning("Unable to DM submission owner")
 
 class ApprovePBDateModal(LoggedModal,title="✦ NOVUS | Verify PB Date"):
- def __init__(self,sid):
+ def __init__(self,sid,suggested=None,expected_proof=None):
   super().__init__(timeout=300)
   self.sid=sid
+  self.expected_proof=expected_proof
+  parsed=parse_pb_date(suggested) if suggested else None
   self.verified_date=ui.TextInput(
-   placeholder="11/21/2026",
+   default=parsed.strftime("%m/%d/%Y") if parsed else None,
+   placeholder="MM/DD/YYYY",
    max_length=10,
    custom_id="pb:approve:verified_date"
   )
   self.add_item(ui.Label(
    text="Date shown in proof",
-   description="Enter the run date visible in the screenshot or clip. Do not use the submission date.",
+   description="Confirm the suggested date against proof, or enter it manually if blank.",
    component=self.verified_date
   ))
 
  async def on_submit(self,i):
-  await decide(i,self.sid,"approve",verified_date=self.verified_date.value)
+  await decide(i,self.sid,"approve",verified_date=self.verified_date.value,expected_proof=self.expected_proof)
 
 
 class ProofUploadModal(LoggedModal,title="✦ NOVUS | PB Proof"):
@@ -5837,6 +5887,8 @@ def proof_digest(path):
 async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
  try:ms=parse_ms(t)
  except ValueError as e:return await notice(i, False, str(e),ephemeral=True)
+ if not valid_tick_time(ms):
+  return await notice(i,False,PB_TICK_HELP+" Recheck the original proof before submitting.",ephemeral=True)
 
  # The member enters the time only; staff verifies the run date from the proof.
  # Retain optional legacy dates for previously opened submission forms.
@@ -5891,6 +5943,7 @@ async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
    except OSError:logging.warning("Could not remove redundant proof upload")
   return await notice(i,True,f"PB #{sid} already exists ({r['status']}). No duplicate created."
    + ("" if r["review_message"] else " Staff delivery not yet confirmed."),ephemeral=True)
+ await cache_proof_date(r["proof"])
  try:
   message=await ch.send(view=await Review.make(r),allowed_mentions=discord.AllowedMentions.none())
   await store.attach_review(sid,ch.id,message.id)
@@ -5986,7 +6039,7 @@ class RaidSubmitModal(LoggedModal,title="✦ NOVUS | Raid PB Submission"):
   ))
   self.add_item(ui.Label(
    text="PB time",
-   description="Use MM:SS.ss or SS.ss. The run date must appear in your proof.",
+   description="Exact 0.60s ticks only. Enable precise timing in-game. Date must be visible in proof.",
    component=self.details_input
   ))
   self.add_item(ui.Label(
@@ -6041,7 +6094,7 @@ class AllRaidSubmitModal(LoggedModal,title="✦ NOVUS | Submit Raid PB"):
   ))
   self.add_item(ui.Label(
    text="PB time",
-   description="Use MM:SS.ss or SS.ss. The date must appear in the proof.",
+   description="Exact 0.60s ticks only. Enable precise timing in-game. Date must be visible in proof.",
    component=self.details_input
   ))
   self.add_item(ui.Label(
@@ -6121,7 +6174,7 @@ class BossSubmitModal(LoggedModal,title="✦ NOVUS | Submit Boss PB"):
   ))
   self.add_item(ui.Label(
    text="PB time",
-   description="Use MM:SS.ss or SS.ss. The date must appear in the proof.",
+   description="Exact 0.60s ticks only. Enable precise timing in-game. Date must be visible in proof.",
    component=self.details_input
   ))
   self.add_item(ui.Label(
