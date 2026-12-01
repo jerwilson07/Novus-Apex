@@ -1887,7 +1887,7 @@ def onyx_neon_tile(im,box,fill,edge,active=False):
  soft=light.filter(ImageFilter.GaussianBlur(3))
  im.paste(soft,(x,y),soft)
  d=ImageDraw.Draw(im)
- d.rounded_rectangle(box,radius=12,outline=edge,width=3 if active else 2)
+ d.rounded_rectangle(box,radius=12,outline=edge,width=4 if active else 3)
  d.line((x+18,y2-3,x2-18,y2-3),fill=edge,width=1)
  return d
 
@@ -1907,21 +1907,42 @@ def render_onyx_fallback(completed,pending,counts=None):
  ("Nightmare Fuel","Phosani KC"),("Tormented Greenlog","Synapse + claw"),("Pact Makers","Yama contracts"),("Rapid Succession","DK speed"),("Olm's Treasure","4 CoX purples"),("Almost a Full Moon","Moons drops"),
  ("Why Fletch?","Wintertodt KC"),("Awakened Reckoning","2 DT2 bosses"),("Purple Rain","All raids"),("Doom's Treasure","Doom unique"),("Ancient Treasury","2 Nex uniques"),("Fire and Ice","2 crowns"),
  ("Jad's Speed Academy","Speed clears"),("Boss Ladder","7 bosses"),("Serpentine Collection","2 Zulrah uniques"),("Into the Abyss","Delve clears"),("Ancient Treasures","2 DT2 drops"),("Sweet Dreams","Nightmare unique")]
- def wrap_words(text,font,width):
-  lines=[];line=""
-  for word in text.split():
-   trial=(line+" "+word).strip()
-   if line and d.textlength(trial,font=font)>width:lines.append(line);line=word
-   else:line=trial
-  return lines+[line]
- gold="#f5ce84";muted="#d4deed"
+ def best_title(text,width):
+  # Choose a balanced one/two-line layout rather than shrinking to three lines.
+  words=text.split()
+  candidates=[[text]]+[" ".join(words[:j])+"\n"+" ".join(words[j:]) for j in range(1,len(words))]
+  candidates=[c if isinstance(c,list) else c.split("\n") for c in candidates]
+  for size in (44,43,42,41,40,39,38,37,36,35,34,32,30):
+   font=f(size,True)
+   options=[]
+   for lines in candidates:
+    widths=[d.textlength(line,font=font) for line in lines]
+    widest=max(widths)
+    squeeze=min(1,width/widest)
+    if squeeze>=.84:
+     options.append((squeeze,-len(lines),-abs(widths[0]-widths[-1]),lines))
+   if options:
+    _,_,_,lines=max(options,key=lambda item:item[:3])
+    return font,lines
+  return f(30,True),min(candidates,key=lambda lines:max(d.textlength(line,font=f(30,True)) for line in lines))
+
+ def fitted_center(text,font,cx,top,width,color):
+  # Use real ink bounds and gently condense long text when necessary.
+  bbox=font.getbbox(text);tw=max(1,bbox[2]-bbox[0]);th=max(1,bbox[3]-bbox[1])
+  layer=Image.new("RGBA",(tw+4,th+4))
+  ImageDraw.Draw(layer).text((2-bbox[0],2-bbox[1]),text,font=font,fill=color)
+  if layer.width>width:
+   layer=layer.resize((width,layer.height),Image.Resampling.LANCZOS)
+  im.paste(layer,(int(cx-layer.width/2),int(top)),layer)
+  return layer.height
+ gold="#f5ce84";muted="#edf3fc"
  header=ImageFont.truetype("DejaVuSerif-Bold.ttf",48)
  d.text((28,16),"NOVUS BINGO 2027",font=header,fill=gold,stroke_width=1,stroke_fill="#573510")
  txt(30,70,"TEAM ONYX",29,"#f4e4be",True)
  txt(W-28,17,f"{len(completed)} / 36 secured",42,"#79e1b2",True,"ra")
  txt(W-28,68,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",29,muted,True,"ra")
  onyx_gold_rule(d,30,W-30,102)
- palette={"b":("#071b35","#50b8ff"),"p":("#250d36","#d87bfc"),"a":("#2b1a08","#ffbe53"),"g":("#08251b","#62d8a1")}
+ palette={"b":("#06172c","#6ac7ff"),"p":("#210a30","#e092ff"),"a":("#291708","#ffd075"),"g":("#072217","#79e7b1")}
  cellw=284;cellh=163;gap=8;rowgap=6;xstart=28;ystart=108
  for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
   k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+rowgap)
@@ -1936,15 +1957,16 @@ def render_onyx_fallback(completed,pending,counts=None):
   d.rounded_rectangle((bx,y+7,x+cellw-9,y+38),radius=9,fill="#f1c56c",outline="#ffe8ad",width=1)
   txt(x+cellw-18,y+8,badge,25,"#291a09",True,"ra")
   title,cue=labels[i]
-  for size in (41,40,38,36,34,32,30,28,26,24):
-   font=f(size,True);lines=wrap_words(title,font,cellw-24)
-   if len(lines)*(size+2)<=88 and max(d.textlength(line,font=font) for line in lines)<=cellw-18:break
-  lh=size+2;yy=y+83-(len(lines)*lh)/2
+  font,lines=best_title(title,cellw-16)
+  heights=[font.getbbox(line)[3]-font.getbbox(line)[1]+4 for line in lines]
+  block=sum(heights)+2*(len(lines)-1)
+  yy=y+82-block/2
   for line in lines:
-   txt(x+cellw//2,yy,line,size,"#fff4dc",True,"mt");yy+=lh
-  for cue_size in (28,26,24,22,20):
-   if d.textlength(cue,font=f(cue_size))<=cellw-16:break
-  txt(x+cellw//2,y+132,cue,cue_size,muted,False,"mt")
+   yy+=fitted_center(line,font,x+cellw//2,yy,cellw-16,"#fff8e9")+2
+  # Bold requirement cues and consistent lower baseline keep goals visible.
+  cue_font=f(29,True)
+  while cue_font.size>24 and d.textlength(cue,font=cue_font)>cellw-16:cue_font=f(cue_font.size-1,True)
+  fitted_center(cue,cue_font,x+cellw//2,y+130,cellw-16,muted)
  onyx_gold_rule(d,30,W-30,1122)
  txt(28,1130,"● Secured",26,"#6ee7a8",True)
  txt(250,1130,"● In progress",26,"#f6c86a",True)
