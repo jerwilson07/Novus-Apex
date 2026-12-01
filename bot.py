@@ -1883,15 +1883,16 @@ def onyx_neon_tile(im,box,fill,edge,active=False):
  mask=Image.new("L",(w,h));ImageDraw.Draw(mask).rounded_rectangle((0,0,w-1,h-1),radius=12,fill=255)
  im.paste(layer,(x,y),mask)
  light=Image.new("RGBA",(w,h));ld=ImageDraw.Draw(light)
- ld.rounded_rectangle((2,2,w-3,h-3),radius=11,outline=(*ImageColor.getrgb(edge),200),width=4)
- soft=light.filter(ImageFilter.GaussianBlur(3))
+ ld.rounded_rectangle((3,3,w-4,h-4),radius=11,outline=(*ImageColor.getrgb(edge),255 if active else 135),width=10 if active else 4)
+ soft=light.filter(ImageFilter.GaussianBlur(6 if active else 3))
  im.paste(soft,(x,y),soft)
  d=ImageDraw.Draw(im)
- d.rounded_rectangle(box,radius=12,outline=edge,width=4 if active else 3)
+ d.rounded_rectangle(box,radius=12,outline=edge,width=6 if active else 2)
+ if active:d.rounded_rectangle((x+3,y+3,x2-3,y2-3),radius=10,outline="#fffbe2",width=2)
  d.line((x+18,y2-3,x2-18,y2-3),fill=edge,width=1)
  return d
 
-def render_onyx_fallback(completed,pending,counts=None):
+def render_onyx_fallback(completed,pending,counts=None,demo=False):
  """Full-width landscape board, matched to the contributions preview ratio."""
  from PIL import Image,ImageDraw,ImageFont
  W,H=1800,1178
@@ -1938,7 +1939,7 @@ def render_onyx_fallback(completed,pending,counts=None):
  gold="#f5ce84";muted="#edf3fc"
  header=ImageFont.truetype("DejaVuSerif-Bold.ttf",48)
  d.text((28,16),"NOVUS BINGO 2027",font=header,fill=gold,stroke_width=1,stroke_fill="#573510")
- txt(30,70,"TEAM ONYX",29,"#f4e4be",True)
+ txt(30,70,"TEAM ONYX"+("  |  DEMO" if demo else ""),29,"#f4e4be",True)
  txt(W-28,17,f"{len(completed)} / 36 secured",42,"#79e1b2",True,"ra")
  txt(W-28,68,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",29,muted,True,"ra")
  onyx_gold_rule(d,30,W-30,102)
@@ -1947,8 +1948,8 @@ def render_onyx_fallback(completed,pending,counts=None):
  for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
   k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+rowgap)
   fill,border=palette[kind];done=k in completed;waiting=k in pending
-  if done:fill,border="#10432b","#80ffab"
-  elif waiting:fill,border="#49300c","#ffd36e"
+  if done:fill,border="#07381c","#55ff83"
+  elif waiting:fill,border="#382700","#ffdb45"
   d=onyx_neon_tile(im,(x,y,x+cellw,y+cellh),fill,border,done or waiting)
   status="✓" if done else f"{counts.get(k,0)}/{ONYX_UNITS.get(k,1)}" if waiting else ""
   txt(x+10,y+7,f"{k:02}"+(f"  {status}" if status else ""),26,"#80ffab" if done else "#ffd36e" if waiting else gold,True)
@@ -1968,8 +1969,8 @@ def render_onyx_fallback(completed,pending,counts=None):
   while cue_font.size>24 and d.textlength(cue,font=cue_font)>cellw-16:cue_font=f(cue_font.size-1,True)
   fitted_center(cue,cue_font,x+cellw//2,y+130,cellw-16,muted)
  onyx_gold_rule(d,30,W-30,1122)
- txt(28,1130,"● Secured",26,"#6ee7a8",True)
- txt(250,1130,"● In progress",26,"#f6c86a",True)
+ txt(28,1130,"✓ Secured",26,"#6ee7a8",True)
+ txt(250,1130,"1/3 In progress",26,"#f6c86a",True)
  txt(W-28,1130,"Novus Apex | Bingo Board",25,muted,False,"ra")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
@@ -1984,7 +1985,7 @@ ONYX_UNITS={2:3,3:2,4:3,5:3,6:3,7:2,8:5,12:4,13:3,15:6,16:3,17:4,18:3,19:3,20:2,
 # Display-only sandbox roster; never writes registrations or fabricated claims.
 ONYX_MOCK_ROSTER=("Milk on Ice","Regera","xAffluence","5weeneys","AeroByte","Coxy Nurmus","GambitGoAgan","kimpossible | NoRngkimmy","Nurmus Coxy","tw0 op")
 
-def onyx_rank_image(rows, roster=None):
+def onyx_rank_image(rows, roster=None, demo=False):
  from collections import Counter
  from PIL import Image,ImageDraw,ImageFont
  im=onyx_cosmic_canvas(1200,785);d=ImageDraw.Draw(im)
@@ -2003,10 +2004,14 @@ def onyx_rank_image(rows, roster=None):
   claims=bytile[k][:ONYX_UNITS.get(k,1)];q,r=divmod(ONYX_TILES[k-1][2],len(claims))
   for ix,row in enumerate(claims):
    if row["member"] in names:totals[row["member"]]+=q+int(ix<r)
- d.rounded_rectangle((24,127,1176,731),radius=14,fill="#0b1424",outline="#795b34",width=2)
+ if demo:
+  # Visual example only: no claims, approvals, or account points are written.
+  secured={1,8,18,22,28}
+  for key,points in zip(order,(35,28,25,20,12,10,8,7,0,0)):totals[key]=points
+ d.rounded_rectangle((24,127,1176,731),radius=14,fill="#0b1424",outline="#b78b40",width=2)
  d.text((38,27),"TEAM ONYX  |  CONTRIBUTIONS",font=ImageFont.truetype("DejaVuSerif-Bold.ttf",37),fill="#f5ce84",stroke_width=1,stroke_fill="#573510")
  onyx_gold_rule(d,36,1164,122)
- t(38,95,f"{len(secured)} / 36 secured",28,"#aeb7c7",True)
+ t(38,95,f"{len(secured)} / 36 secured"+("  |  DEMO" if demo else ""),28,"#e1e8f2",True)
  t(1160,95,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",28,"#69c6a2",True,"ra")
  rank=sorted(totals,key=lambda k:(-totals[k],order[k]));maximum=max([1]+list(totals.values()))
  for ix,m in enumerate(rank):
@@ -2020,7 +2025,10 @@ def onyx_rank_image(rows, roster=None):
   d.rounded_rectangle((460,y+13,1040,y+29),radius=7,fill="#1d2b41",outline="#34475c",width=1)
   if n:
    xx=460+max(10,int(580*n/maximum))
-   d.rounded_rectangle((460,y+13,xx,y+29),radius=7,fill="#50bc90",outline="#a2f5ca",width=1)
+   # Gold fill with a bright beveled highlight, independent of status colors.
+   d.rounded_rectangle((460,y+10,xx,y+32),radius=8,fill="#bd8124",outline="#ffe6a3",width=2)
+   if xx>472:
+    d.rounded_rectangle((463,y+12,xx-3,y+21),radius=4,fill="#f5c95e")
   t(1156,y,n,30,"#edf3fb",True,"ra")
  t(38,740,"Novus Apex | Bingo Contributions",21,"#e9bc78")
  out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
@@ -2106,7 +2114,11 @@ class OnyxSandbox:
   counts=Counter(r["tile"] for r in rows if r["status"]=="approved")
   complete={k for k,v in counts.items() if v>=ONYX_UNITS.get(k,1)}
   pending=({r["tile"] for r in rows if r["status"]=="pending"}|set(counts))-complete
-  art=await asyncio.to_thread(render_onyx_fallback,complete,pending,counts)
+  demo=not rows
+  if demo:
+   complete={1,8,18,22,28};pending={3,5,16,21,24}
+   counts=Counter({3:1,5:2,16:1,21:1,24:2})
+  art=await asyncio.to_thread(render_onyx_fallback,complete,pending,counts,demo)
   # Resolve exact unique server nicknames only; unresolved mock slots stay
   # display-only, and actual proof submissions retain their real author IDs.
   roster=[];used=set()
@@ -2115,7 +2127,7 @@ class OnyxSandbox:
    member_id=matches[0].id if len(matches)==1 else None
    if member_id is not None:used.add(member_id)
    roster.append((member_id,name))
-  scores=await asyncio.to_thread(onyx_rank_image,rows,roster)
+  scores=await asyncio.to_thread(onyx_rank_image,rows,roster,demo)
   def owned(m,name):
    return m.author.id==bot.user.id and any(a.filename==name for a in m.attachments)
   board=None
