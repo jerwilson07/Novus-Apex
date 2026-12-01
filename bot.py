@@ -1864,7 +1864,7 @@ def render_onyx_fallback(completed,pending,counts=None):
  txt(W-40,25,f"{len(completed)} / 36 secured",40,"#69c6a2",True,"ra")
  txt(W-40,77,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",30,muted,True,"ra")
  palette={"b":("#132b45","#477ca8"),"p":("#2e2345","#8864b5"),"a":("#382c20","#bc9457"),"g":("#18352f","#529b83")}
- cellw=280;cellh=164;gap=8;xstart=40;ystart=119
+ cellw=280;cellh=160;gap=8;xstart=40;ystart=119
  for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
   k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+gap)
   fill,border=palette[kind];done=k in completed;waiting=k in pending
@@ -1881,12 +1881,12 @@ def render_onyx_fallback(completed,pending,counts=None):
   lh=size+2;yy=y+84-len(lines)*lh/2
   for line in lines:
    txt(x+cellw//2,yy,line,size,"#f2f5fa",True,"mt");yy+=lh
-  for cue_size in (28,26,24,22,20):
+  for cue_size in (26,24,22,20):
    if d.textlength(cue,font=f(cue_size))<=cellw-16:break
-  txt(x+cellw//2,y+133,cue,cue_size,muted,False,"mt")
- txt(40,1147,"● Secured",24,"#6ee7a8",True)
- txt(245,1147,"● In progress",24,"#f6c86a",True)
- txt(W-40,1147,"Novus Apex - Bingo Board",24,muted,False,"ra")
+  txt(x+cellw//2,y+130,cue,cue_size,muted,False,"mt")
+ txt(40,1134,"● Secured",24,"#6ee7a8",True)
+ txt(245,1134,"● In progress",24,"#f6c86a",True)
+ txt(W-40,1134,"Novus Apex - Bingo Board",24,muted,False,"ra")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
