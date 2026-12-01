@@ -760,6 +760,8 @@ intents=discord.Intents.default()
 class PB(commands.Bot):
  async def setup_hook(self):
   await store.open()
+  await onyx_sandbox.init()
+  self.add_view(OnyxPanel(onyx_sandbox))
   # Install diary before syncing application commands.
   from diary import install as install_diary
   await install_diary(self,store,fmt,show_record_proof,diary_proof_link,refresh_diary_proofs)
@@ -1794,6 +1796,324 @@ async def remove_duplicate_bingo_snapshot_embed():
  logging.warning("Bingo snapshot clean footer readback incomplete message=%s",msg.id)
 
 
+ONYX_TILES=[
+ ("Crystal Clear","Crystal tool seed from Zalcano",20,"b"),
+ ("Novus Raid Marathon","300 individual raid KC; 25 per raid",45,"p"),
+ ("Spoils of the Colosseum","Two Colosseum uniques: Echo, Sunfire armor or Tonalztics",35,"a"),
+ ("The Glory of Sol","3 sub-27:00 OR 6 sub-30:00",50,"p"),
+ ("The Voidwaker Hunt","Collect blade + hilt + gem",35,"a"),
+ ("Three Kings, Three Rings","Qualifying ring from each of Rex, Prime and Supreme",30,"g"),
+ ("Both Sides of the Archive","Full TFA, left route AND right route",30,"g"),
+ ("The King's Ransom","5 Perfect Maggot Kings OR one major unique",30,"g"),
+ ("God Wars Collection II","Zilyana OR K'ril: all uniques minus hilt OR hilt",30,"g"),
+ ("Oathbound","One Oathplate piece; Yama drop or event-earned lockbox",30,"g"),
+ ("Hook, Line & Sinker","Broken dragon hook from Sailing",20,"b"),
+ ("Echoes of the Empire","Awakener's orb from all 4 DT2 bosses",35,"a"),
+ ("Race Against Zuk","3 members: Inferno sub-90:00",50,"p"),
+ ("God Wars Collection I","Graardor OR Kree: full armor set or hilt",30,"g"),
+ ("The Pharaoh's Challenge","6 members: 450+ ToA",50,"p"),
+ ("Muspah's Revenge","Three Venator shard drops from Phantom Muspah",45,"p"),
+ ("Roclave's Hell","40 BA High Gambles, any teammates",35,"a"),
+ ("Fractured Perfection","3 deathless TFA clears; 4+ teammates",40,"a"),
+ ("Nightmare Fuel","3 players × 20 Phosani KC",30,"g"),
+ ("Tormented Greenlog","Tormented synapse AND Burning claw",35,"a"),
+ ("The Pact Makers","3 distinct solo Yama sigil contracts",50,"p"),
+ ("Rapid Succession","5 players: DKs within 9 seconds",30,"g"),
+ ("Olm's Treasure","4 distinct CoX purples; max 2 prayer scrolls",30,"g"),
+ ("Almost a Full Moon","Two Moons armor drops AND one weapon drop",45,"p"),
+ ("Why Fletch?","5 players × 10 Wintertodt KC",20,"b"),
+ ("Awakened Reckoning","2 DIFFERENT awakened DT2 bosses",40,"a"),
+ ("Purple Rain","1 qualifying unique from EACH raid",40,"a"),
+ ("Doom's Treasure","Doom: cloth, Eye of Ayak OR Avernic treads",25,"b"),
+ ("Ancient Treasury","2 Nex equipment unique drops",35,"a"),
+ ("Fire and Ice","One fire crown (Branda) AND one ice crown (Eldric)",30,"g"),
+ ("Jad's Speed Academy","3 sub-26:30 OR 6 sub-30:00",45,"p"),
+ ("Climbing the Boss Ladder","5 players each 5 KC × 7 bosses",45,"p"),
+ ("Serpentine Collection","Two different Zulrah gear uniques (no pet)",30,"g"),
+ ("Into the Abyss","6 delve 8+, incl. 2 delve 12+",50,"p"),
+ ("Ancient Treasures","Two DT2 vestige or Soulreaper axe-piece drops",35,"a"),
+ ("Sweet Dreams","One Nightmare / Phosani equipment or orb unique",30,"g")]
+
+def render_onyx_fallback(completed,pending):
+ """Standalone draft board for Council when original art is not accessible."""
+ from PIL import Image,ImageDraw,ImageFont
+ from textwrap import wrap
+ W,H=1800,1190
+ im=Image.new("RGB",(W,H),(8,16,29))
+ d=ImageDraw.Draw(im)
+ for y in range(H):
+  t=1-abs(y-H/2)/(H/2)
+  d.line((0,y,W,y),fill=(8+int(t*5),16+int(t*8),29+int(t*15)))
+ def font(sz,bold=False):
+  for name in (("DejaVuSans-Bold.ttf","LiberationSans-Bold.ttf") if bold else ("DejaVuSans.ttf","LiberationSans-Regular.ttf")):
+   try:return ImageFont.truetype(name,sz)
+   except OSError:pass
+  return ImageFont.load_default(size=sz)
+ gold=(239,194,116); white=(237,243,251); muted=(154,173,198)
+ d.rounded_rectangle((23,23,W-23,H-23),radius=28,outline=(106,80,46),width=2)
+ d.text((W//2,48),"N O V U S  •  B I N G O  2 0 2 7",font=font(38,True),fill=gold,anchor="mt")
+ d.text((W//2,103),"TEAM ONYX  /  TEST BOARD",font=font(22,True),fill=white,anchor="mt")
+ d.text((W//2,140),f"{len(completed)} / 36 tiles    •    {sum(ONYX_TILES[k-1][2] for k in completed)} board points",font=font(24),fill=muted,anchor="mt")
+ tiles=ONYX_TILES
+ palette={"b":((15,36,60),(63,132,199)),"p":((39,24,57),(152,81,190)),"a":((43,33,24),(170,121,56)),"g":((14,43,39),(55,140,113))}
+ def lines_for(text,f,max_width):
+  out=[]; line=""
+  for word in text.split():
+   trial=(line+" "+word).strip()
+   if line and d.textlength(trial,font=f)>max_width:
+    out.append(line);line=word
+   else:line=trial
+  return out+[line]
+ for i,(title,desc,pts,kind) in enumerate(tiles):
+  row,col=divmod(i,6);x=46+col*286;y=190+row*151
+  fill,border=palette[kind]
+  done=i+1 in completed; waiting=i+1 in pending
+  if done:border=(89,229,159)
+  elif waiting:border=(255,205,94)
+  d.rounded_rectangle((x,y,x+276,y+141),radius=14,fill=fill,outline=border,width=4 if done or waiting else 2)
+  d.text((x+12,y+12),f"{i+1:02}",font=font(18,True),fill=border)
+  title_font=font(19,True); yy=y+10
+  for line in lines_for(title,title_font,222):
+   d.text((x+45,yy),line,font=title_font,fill=white);yy+=22
+  desc_font=font(17)
+  for line in lines_for(desc,desc_font,250):
+   d.text((x+12,yy+5),line,font=desc_font,fill=muted);yy+=20
+  d.rounded_rectangle((x+208,y+111,x+264,y+132),radius=8,fill=gold)
+  d.text((x+236,y+121),str(pts)+" pts",font=font(13,True),fill=(24,22,20),anchor="mm")
+  if done or waiting:
+   label="COMPLETE" if done else "PENDING"
+   d.text((x+12,y+115),label,font=font(13,True),fill=border)
+ d.text((W//2,1124),"GREEN = COMPLETED     •     GOLD STATUS = PENDING     •     ORIGINAL DIFFICULTY COLORS = OPEN",font=font(19,True),fill=muted,anchor="mt")
+ d.text((W//2,1155),"Novus Apex - Bingo Board",font=font(16),fill=gold,anchor="mt")
+ out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
+
+
+
+# Isolated staff-only Team Onyx sandbox. No production Bingo scoring or signup writes.
+ONYX_CATEGORY="BINGO 2027"
+ONYX_CHAT="team-onyx-chat"
+ONYX_BOARD="team-onyx-board"
+ONYX_TOPIC="Novus Apex | Team Onyx test"
+ONYX_UNITS={2:3,3:2,4:3,5:3,6:3,7:2,8:5,12:4,13:3,15:6,16:3,17:4,18:3,19:3,20:2,21:3,22:5,23:4,24:3,25:5,26:2,27:4,29:2,30:2,31:3,32:5,33:2,34:6,35:2}
+
+def onyx_rank_image(rows):
+ from collections import Counter
+ from PIL import Image,ImageDraw,ImageFont
+ im=Image.new("RGB",(1200,570),"#101827");d=ImageDraw.Draw(im)
+ def f(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
+ def t(x,y,v,n=24,c="#edf3fb",b=False,anchor=None):d.text((x,y),str(v),font=f(n,b),fill=c,anchor=anchor)
+ totals=Counter();names={};bytile={}
+ for row in rows:
+  if row["status"]=="approved":
+   totals[row["member"]]+=0;names[row["member"]]=row["display"];bytile.setdefault(row["tile"],[]).append(row)
+ secured={k for k,v in bytile.items() if len(v)>=ONYX_UNITS.get(k,1)}
+ for k in secured:
+  claims=bytile[k][:ONYX_UNITS.get(k,1)];q,r=divmod(ONYX_TILES[k-1][2],len(claims))
+  for ix,row in enumerate(claims):totals[row["member"]]+=q+int(ix<r)
+ d.rounded_rectangle((12,12,1188,558),radius=22,fill="#192333",outline="#987344",width=2)
+ t(38,30,"TEAM ONYX  |  CONTRIBUTIONS",33,"#e9bc78",True)
+ t(38,82,f"{len(secured)} / 36 secured",22,"#aeb7c7",True)
+ t(1160,82,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",22,"#69c6a2",True,"ra")
+ rank=sorted(totals,key=lambda k:(-totals[k],k))[:10];maximum=max([1]+list(totals.values()))
+ for ix in range(10):
+  y=125+ix*39;m=rank[ix] if ix<len(rank) else None;n=totals[m] if m else 0
+  t(40,y,ix+1,22,"#d9ad73" if ix<3 else "#aeb7c7",True);t(98,y,names[m][:25] if m else f"Open slot {ix+1:02}",22)
+  d.rounded_rectangle((460,y+9,1040,y+20),radius=5,fill="#303c4e")
+  if n:d.rounded_rectangle((460,y+9,460+max(10,int(580*n/maximum)),y+20),radius=5,fill="#69c6a2")
+  t(1156,y,n,22,"#edf3fb",True,"ra")
+ t(38,530,"Novus Apex - Bingo Contributions",17,"#e9bc78")
+ out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
+
+class OnyxSandbox:
+ def __init__(self):
+  self.lock=asyncio.Lock();self.ids={};self.art=None
+ async def init(self):
+  async with store.lock:
+   await store.conn.executescript("""CREATE TABLE IF NOT EXISTS bingo_test_onyx_meta (key TEXT PRIMARY KEY,value INTEGER NOT NULL);
+   CREATE TABLE IF NOT EXISTS bingo_test_onyx_claims (id INTEGER PRIMARY KEY AUTOINCREMENT,tile INTEGER NOT NULL,member INTEGER NOT NULL,display TEXT NOT NULL,note TEXT NOT NULL,sha TEXT NOT NULL,proof BLOB NOT NULL,status TEXT NOT NULL DEFAULT 'pending',reviewer INTEGER,UNIQUE(tile,sha));""")
+   await store.conn.commit()
+  self.ids={r["key"]:r["value"] for r in await store.all("SELECT * FROM bingo_test_onyx_meta")}
+ async def save(self,key,value):
+  async with store.lock:
+   await store.conn.execute("INSERT OR REPLACE INTO bingo_test_onyx_meta VALUES (?,?)",(key,value));await store.conn.commit()
+  self.ids[key]=value
+ def staff(self,m):
+  from novus_config import STAFF_IDS
+  return isinstance(m,discord.Member) and m.guild.id==NOVUS_GUILD_ID and any(r.id in STAFF_IDS for r in m.roles)
+ def allowed(self,i):
+  return i.guild_id==NOVUS_GUILD_ID and i.channel_id==self.ids.get("board") and self.staff(i.user)
+ def overwrites(self,guild,board=False):
+  from novus_config import STAFF_IDS
+  roles=[guild.get_role(k) for k in STAFF_IDS]
+  if any(r is None for r in roles) or guild.me is None:raise RuntimeError("Missing staff roles or bot")
+  deny=discord.PermissionOverwrite(view_channel=False,send_messages=False,create_public_threads=False,create_private_threads=False)
+  access=discord.PermissionOverwrite(view_channel=True,read_message_history=True,send_messages=not board,create_public_threads=False,create_private_threads=False,send_messages_in_threads=False,add_reactions=not board)
+  botaccess=discord.PermissionOverwrite(view_channel=True,send_messages=True,read_message_history=True,attach_files=True,embed_links=True)
+  return {guild.default_role:deny,**{r:access for r in roles},guild.me:botaccess}
+ def safe(self,ch):
+  from novus_config import STAFF_IDS
+  guild=ch.guild;expected=self.overwrites(guild,ch.name==ONYX_BOARD)
+  if set(ch.overwrites)!=set(expected) or any(ch.overwrites_for(k)!=v for k,v in expected.items()):return False
+  return all(not ch.permissions_for(r).view_channel for r in guild.roles if r.id not in STAFF_IDS and not r.permissions.administrator and not r.is_bot_managed())
+ async def provision(self):
+  async with self.lock:
+   guild=bot.get_guild(NOVUS_GUILD_ID)
+   if not guild or not guild.me or not guild.me.guild_permissions.manage_channels:
+    logging.warning("Team Onyx sandbox blocked: Manage Channels unavailable");return
+   cat=guild.get_channel(self.ids.get("category",0))
+   if cat is None:
+    candidates=[c for c in guild.categories if c.name==ONYX_CATEGORY]
+    if len(candidates)>1:raise RuntimeError("Ambiguous Bingo category")
+    if candidates:
+     cat=candidates[0]
+     if not self.safe(cat):raise RuntimeError("Existing Bingo category permissions not recognized")
+    else:cat=await guild.create_category(ONYX_CATEGORY,overwrites=self.overwrites(guild),position=0,reason="Requested Team Onyx staff sandbox")
+    await self.save("category",cat.id)
+   cat=await bot.fetch_channel(cat.id)
+   if not isinstance(cat,discord.CategoryChannel) or cat.name!=ONYX_CATEGORY or not self.safe(cat):raise RuntimeError("Unexpected Bingo category permissions")
+   if guild.categories and guild.categories[0].id!=cat.id:await cat.move(beginning=True,reason="Position Bingo 2027 at top")
+   for key,name in (("chat",ONYX_CHAT),("board",ONYX_BOARD)):
+    ch=guild.get_channel(self.ids.get(key,0))
+    if ch is None:
+     candidates=[c for c in cat.text_channels if c.name==name and c.topic==ONYX_TOPIC]
+     if len(candidates)>1:raise RuntimeError("Duplicate test channel")
+     if candidates:ch=candidates[0]
+     else:ch=await guild.create_text_channel(name,category=cat,topic=ONYX_TOPIC,overwrites=self.overwrites(guild,key=="board"),reason="Requested Team Onyx sandbox")
+     await self.save(key,ch.id)
+    ch=await bot.fetch_channel(ch.id)
+    if ch.category_id!=cat.id or ch.topic!=ONYX_TOPIC or not self.safe(ch):raise RuntimeError("Unexpected sandbox channel permissions")
+   logging.info("Team Onyx private channels verified category=%s chat=%s board=%s",cat.id,self.ids["chat"],self.ids["board"])
+   # Use the exact original only if its known checksum is present; never invent artwork.
+   try:
+    from novus_config import COUNCIL_CHAT_ID
+    council=await bot.fetch_channel(COUNCIL_CHAT_ID)
+    async for msg in council.history(limit=150):
+     if msg.author.bot or not self.staff(msg.author):continue
+     for att in msg.attachments:
+      if att.width!=1536 or att.height not in (864,865) or not 100000<=att.size<=3000000:continue
+      data=await att.read()
+      if hashlib.sha256(data).hexdigest()=="8d5de91231f06811cde80c1d1142772ce87b25f8ec2089b01b10ce3c8db94a27":self.art=data;break
+     if self.art:break
+   except discord.HTTPException:pass
+   await self.refresh()
+   logging.info("Team Onyx sandbox ready category=%s chat=%s board=%s original_art=%s",cat.id,self.ids["chat"],self.ids["board"],bool(self.art))
+ async def refresh(self):
+  from collections import Counter
+  ch=await bot.fetch_channel(self.ids["board"])
+  if not isinstance(ch,discord.TextChannel) or not self.safe(ch):raise RuntimeError("Unsafe board")
+  rows=await store.all("SELECT id,tile,member,display,status FROM bingo_test_onyx_claims ORDER BY id")
+  counts=Counter(r["tile"] for r in rows if r["status"]=="approved")
+  complete={k for k,v in counts.items() if v>=ONYX_UNITS.get(k,1)}
+  pending=({r["tile"] for r in rows if r["status"]=="pending"}|set(counts))-complete
+  art=await asyncio.to_thread(render_bingo_preview,self.art,3,complete,pending) if self.art else await asyncio.to_thread(render_onyx_fallback,complete,pending)
+  scores=await asyncio.to_thread(onyx_rank_image,rows)
+  files=[discord.File(art,filename="onyx_board.png"),discord.File(scores,filename="onyx_contributions.png")]
+  msg=None
+  if self.ids.get("panel"):
+   try:msg=await ch.fetch_message(self.ids["panel"])
+   except discord.NotFound:pass
+  if msg is None:
+   async for old in ch.history(limit=30):
+    if old.author.id==bot.user.id and any(a.filename=="onyx_board.png" for a in old.attachments):msg=old;break
+  if msg:
+   if msg.author.id!=bot.user.id:raise RuntimeError("Unexpected panel author")
+   await msg.edit(content="**TEAM ONYX | TEST BOARD**",embeds=[],attachments=files,view=OnyxPanel(self),allowed_mentions=discord.AllowedMentions.none())
+  else:msg=await ch.send("**TEAM ONYX | TEST BOARD**",files=files,view=OnyxPanel(self),allowed_mentions=discord.AllowedMentions.none())
+  await self.save("panel",msg.id)
+  confirmed=await ch.fetch_message(msg.id)
+  if confirmed.author.id!=bot.user.id or {a.filename for a in confirmed.attachments}!={"onyx_board.png","onyx_contributions.png"} or not confirmed.components:raise RuntimeError("Panel readback failed")
+  logging.info("Team Onyx panel verified channel=%s message=%s secured=%s",ch.id,msg.id,len(complete))
+ async def submit(self,i,k,note,att):
+  if not self.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
+  await i.response.defer(ephemeral=True,thinking=True)
+  if att.size>2_000_000 or not (att.content_type or "").startswith("image/"):return await i.followup.send("Use a test image under 2 MB.",ephemeral=True)
+  data=await att.read()
+  if len(data)>2_000_000:return await i.followup.send("Image too large.",ephemeral=True)
+  sha=hashlib.sha256(data).hexdigest()
+  async with self.lock:
+   count=(await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? AND status='approved'",(k,)))["n"]
+   if count>=ONYX_UNITS.get(k,1):return await i.followup.send("Tile already secured.",ephemeral=True)
+   if (await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE status='pending'"))["n"]>=100:return await i.followup.send("Review pending test claims first.",ephemeral=True)
+   async with store.lock:
+    cur=await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof) VALUES (?,?,?,?,?,?)",(k,i.user.id,i.user.display_name[:50],note,sha,data))
+    inserted=cur.rowcount;await store.conn.commit()
+   if not inserted:return await i.followup.send("Duplicate test proof for this tile.",ephemeral=True)
+   await self.refresh()
+  await i.followup.send("Test proof queued. Use Review Queue to approve or reject.",ephemeral=True)
+ async def review(self,i,claim,approve):
+  if not self.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
+  await i.response.defer(ephemeral=True,thinking=True)
+  async with self.lock:
+   row=await store.one("SELECT tile,status FROM bingo_test_onyx_claims WHERE id=?",(claim,))
+   if not row or row["status"]!="pending":return await i.followup.send("Already reviewed.",ephemeral=True)
+   k=row["tile"];count=(await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? AND status='approved'",(k,)))["n"]
+   if approve and count>=ONYX_UNITS.get(k,1):return await i.followup.send("Tile already secured; reject excess claim.",ephemeral=True)
+   async with store.lock:
+    await store.conn.execute("UPDATE bingo_test_onyx_claims SET status=?,reviewer=? WHERE id=? AND status='pending'",("approved" if approve else "rejected",i.user.id,claim));await store.conn.commit()
+   await self.refresh()
+   if approve and count+1==ONYX_UNITS.get(k,1):
+    ch=await bot.fetch_channel(self.ids["chat"])
+    if self.safe(ch):await ch.send(f"**Tile secured:** {ONYX_TILES[k-1][0]} (+{ONYX_TILES[k-1][2]} test points)",allowed_mentions=discord.AllowedMentions.none())
+  await i.followup.send("Test submission approved." if approve else "Test submission rejected.",ephemeral=True)
+
+class OnyxProofModal(ui.Modal,title="Team Onyx | Test Proof"):
+ def __init__(self,app,k):
+  super().__init__(timeout=300);self.app=app;self.k=k
+  self.note=ui.TextInput(placeholder="Describe one test progress unit",max_length=200,required=True)
+  self.upload=ui.FileUpload(required=True,min_values=1,max_values=1)
+  self.add_item(ui.Label(text="Completion details",component=self.note));self.add_item(ui.Label(text="Sample screenshot",component=self.upload))
+ async def on_submit(self,i):await self.app.submit(i,self.k,self.note.value,self.upload.values[0])
+
+class OnyxTileMenu(ui.View):
+ def __init__(self,app,progress=False):
+  super().__init__(timeout=180)
+  for lo,hi in ((1,18),(19,36)):
+   select=ui.Select(placeholder=f"Tiles {lo:02}-{hi:02}",options=[discord.SelectOption(label=f"{k:02} | {ONYX_TILES[k-1][0]}"[:100],value=str(k)) for k in range(lo,hi+1)])
+   async def choose(i,select=select):
+    if not app.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
+    k=int(select.values[0])
+    if not progress:return await i.response.send_modal(OnyxProofModal(app,k))
+    rows=await store.all("SELECT status,COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? GROUP BY status",(k,))
+    counts={r["status"]:r["n"] for r in rows};title,desc,pts,_=ONYX_TILES[k-1]
+    await i.response.send_message(f"**{k:02} | {title}** • {pts} pts\n{desc}\n\nTest units approved: **{counts.get('approved',0)}/{ONYX_UNITS.get(k,1)}** • Pending: **{counts.get('pending',0)}**",ephemeral=True)
+   select.callback=choose;self.add_item(select)
+
+class OnyxReviewMenu(ui.View):
+ def __init__(self,app,rows):
+  super().__init__(timeout=180)
+  select=ui.Select(placeholder="Choose a pending submission",options=[discord.SelectOption(label=f"#{r['id']} | {ONYX_TILES[r['tile']-1][0]}"[:100],description=r["display"][:100],value=str(r["id"])) for r in rows])
+  async def choose(i):
+   if not app.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
+   claim=int(select.values[0]);r=await store.one("SELECT * FROM bingo_test_onyx_claims WHERE id=? AND status='pending'",(claim,))
+   if not r:return await i.response.send_message("Already reviewed.",ephemeral=True)
+   view=ui.View(timeout=180)
+   for label,style,approve in (("Approve",discord.ButtonStyle.success,True),("Reject",discord.ButtonStyle.danger,False)):
+    button=ui.Button(label=label,style=style)
+    async def cb(i,approve=approve):await app.review(i,claim,approve)
+    button.callback=cb;view.add_item(button)
+   await i.response.send_message(f"**Test claim #{claim} | {ONYX_TILES[r['tile']-1][0]}**\n{r['display']}: {r['note']}",file=discord.File(BytesIO(r["proof"]),filename="test-proof.png"),view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+  select.callback=choose;self.add_item(select)
+
+class OnyxPanel(ui.View):
+ def __init__(self,app):super().__init__(timeout=None);self.app=app
+ async def interaction_check(self,i):
+  if self.app.allowed(i):return True
+  await i.response.send_message("Staff only.",ephemeral=True);return False
+ @ui.button(label="Submit Proof",style=discord.ButtonStyle.success,custom_id="onyx_test:submit:v1")
+ async def submit(self,i,button):await i.response.send_message("Choose a tile.",view=OnyxTileMenu(self.app),ephemeral=True)
+ @ui.button(label="View Rules",style=discord.ButtonStyle.primary,custom_id="onyx_test:rules:v1")
+ async def rules(self,i,button):await i.response.send_message("**Team Onyx | Test rules**\nSubmit a sample screenshot and one simulated progress unit. Staff can approve or reject claims, including their own for testing. Approved units secure tiles at the test threshold; points count once per tile. Real event rules and scoring are not finalized. No live Bingo data changes.",ephemeral=True)
+ @ui.button(label="Tile Progress",style=discord.ButtonStyle.secondary,custom_id="onyx_test:progress:v1")
+ async def progress(self,i,button):await i.response.send_message("Choose a tile.",view=OnyxTileMenu(self.app,True),ephemeral=True)
+ @ui.button(label="Review Queue",style=discord.ButtonStyle.secondary,custom_id="onyx_test:review:v1")
+ async def review(self,i,button):
+  rows=await store.all("SELECT id,tile,display FROM bingo_test_onyx_claims WHERE status='pending' ORDER BY id LIMIT 25")
+  if not rows:return await i.response.send_message("No pending test proofs.",ephemeral=True)
+  await i.response.send_message("Select a proof.",view=OnyxReviewMenu(self.app,rows),ephemeral=True)
+
+onyx_sandbox=OnyxSandbox()
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -1806,6 +2126,7 @@ async def on_ready():
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
  bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
  start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
+ start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
