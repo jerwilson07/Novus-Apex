@@ -1835,9 +1835,9 @@ ONYX_TILES=[
  ("Sweet Dreams","One Nightmare / Phosani equipment or orb unique",30,"g")]
 
 def render_onyx_fallback(completed,pending,counts=None):
- """Landscape board matched to contribution card for Discord inline readability."""
+ """Near-square 6x6 board with spacious tiles and larger inline type."""
  from PIL import Image,ImageDraw,ImageFont
- W,H=1800,1178
+ W,H=1800,1700
  im=Image.new("RGB",(W,H),"#0c1422");d=ImageDraw.Draw(im)
  def f(size,bold=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",size)
  def txt(x,y,t,size=30,color="#f2f5fa",bold=False,anchor=None):
@@ -1859,34 +1859,34 @@ def render_onyx_fallback(completed,pending,counts=None):
   return lines+[line]
  gold="#e9bc78";muted="#bac7d9"
  d.rounded_rectangle((12,12,W-12,H-12),radius=25,fill="#192333",outline="#987344",width=2)
- txt(40,25,"NOVUS BINGO 2027",46,gold,True)
- txt(40,77,"TEAM ONYX",30,"#edf3fb",True)
- txt(W-40,25,f"{len(completed)} / 36 secured",40,"#69c6a2",True,"ra")
- txt(W-40,77,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",30,muted,True,"ra")
+ txt(40,25,"NOVUS BINGO 2027",53,gold,True)
+ txt(40,89,"TEAM ONYX",34,"#edf3fb",True)
+ txt(W-40,25,f"{len(completed)} / 36 secured",46,"#69c6a2",True,"ra")
+ txt(W-40,89,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",34,muted,True,"ra")
  palette={"b":("#132b45","#477ca8"),"p":("#2e2345","#8864b5"),"a":("#382c20","#bc9457"),"g":("#18352f","#529b83")}
- cellw=280;cellh=160;gap=8;xstart=40;ystart=119
+ cellw=278;cellh=238;gap=10;xstart=40;ystart=146
  for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
   k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+gap)
   fill,border=palette[kind];done=k in completed;waiting=k in pending
   if done:fill,border="#174435","#6ee7a8"
   elif waiting:fill,border="#493b24","#f6c86a"
-  d.rounded_rectangle((x,y,x+cellw,y+cellh),radius=12,fill=fill,outline=border,width=4 if done or waiting else 2)
+  d.rounded_rectangle((x,y,x+cellw,y+cellh),radius=15,fill=fill,outline=border,width=5 if done or waiting else 3)
   status="✓" if done else f"{counts.get(k,0)}/{ONYX_UNITS.get(k,1)}" if waiting else ""
-  txt(x+12,y+9,f"{k:02}"+(f"  {status}" if status else ""),26,"#6ee7a8" if done else "#f6c86a" if waiting else muted,True)
-  txt(x+cellw-12,y+9,f"{pts} pts",28,gold,True,"ra")
+  txt(x+12,y+12,f"{k:02}"+(f"  {status}" if status else ""),28,"#6ee7a8" if done else "#f6c86a" if waiting else muted,True)
+  txt(x+cellw-12,y+12,f"{pts} pts",32,gold,True,"ra")
   title,cue=labels[i]
-  for size in (38,36,34,32,30,28,26,24):
+  for size in (44,42,40,38,36,34,32,30,28,26,24):
    font=f(size,True);lines=wrap_words(title,font,cellw-24)
-   if len(lines)<=2 and max(d.textlength(line,font=font) for line in lines)<=cellw-24:break
-  lh=size+2;yy=y+84-len(lines)*lh/2
+   if len(lines)<=3 and max(d.textlength(line,font=font) for line in lines)<=cellw-24:break
+  lh=size+3;yy=y+117-(len(lines)*lh)/2
   for line in lines:
    txt(x+cellw//2,yy,line,size,"#f2f5fa",True,"mt");yy+=lh
-  for cue_size in (26,24,22,20):
+  for cue_size in (30,28,26,24,22,20):
    if d.textlength(cue,font=f(cue_size))<=cellw-16:break
-  txt(x+cellw//2,y+130,cue,cue_size,muted,False,"mt")
- txt(40,1134,"● Secured",24,"#6ee7a8",True)
- txt(245,1134,"● In progress",24,"#f6c86a",True)
- txt(W-40,1134,"Novus Apex - Bingo Board",24,muted,False,"ra")
+  txt(x+cellw//2,y+198,cue,cue_size,muted,False,"mt")
+ txt(40,1640,"● Secured",28,"#6ee7a8",True)
+ txt(275,1640,"● In progress",28,"#f6c86a",True)
+ txt(W-40,1640,"Novus Apex | Bingo Board",28,muted,False,"ra")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
