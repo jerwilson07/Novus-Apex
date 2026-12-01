@@ -160,17 +160,21 @@ def start_logged_task(coro, *, name):
 # Shared Novus UI policy. Use the pinned Novus animated status emoji.
 _UI_CLIENT = None
 from novus_config import GUILD_ID as _NOVUS_GUILD, NOVUS_CHECK
+STATUS_X = "✖️"
+STATUS_WARNING = "⚠️"
 
 def bind_novus_ui(client):
     global _UI_CLIENT
     _UI_CLIENT = client
 
-_LEGACY_CHECKS = ("✅", "<:Check:1154902522008445078>", ":Check:")
+_LEGACY_CHECKS = ("✅", "✔️", "✔", "✓", ":white_check_mark:", ":heavy_check_mark:", "<:Check:1154902522008445078>", ":Check:")
 
 def replace_status_marks(value):
     for mark in _LEGACY_CHECKS:
         value = value.replace(mark, NOVUS_CHECK)
-    return value.replace("❌", "✖️")
+    for mark in ("❌", "✗", "✘", ":x:", ":heavy_multiplication_x:"):
+        value = value.replace(mark, STATUS_X)
+    return value.replace(":warning:", STATUS_WARNING)
 
 def check():
     return NOVUS_CHECK
@@ -249,7 +253,7 @@ async def migrate_existing_checks(client):
     # Use the exact usable server emoji; never create a replacement emoji.
     import sqlite3
     state_path = os.path.join(os.getenv("NOVUS_DATA_DIR") or ("/data" if os.path.isdir("/data") and os.access("/data", os.W_OK) else "."), "novus-ui-migrations.sqlite3")
-    key = f"status-history-v5-star:{client.user.id}:{guild.id}"
+    key = f"status-history-v6-icons:{client.user.id}:{guild.id}"
     with sqlite3.connect(state_path) as conn:
         conn.execute("CREATE TABLE IF NOT EXISTS migrations (key TEXT PRIMARY KEY)")
         if conn.execute("SELECT 1 FROM migrations WHERE key=?", (key,)).fetchone():
