@@ -1974,23 +1974,22 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   badge=f"{pts} pts";bw=int(d.textlength(badge,font=f(25,True)))+18
   bx=x+cellw-bw-9
   d.rounded_rectangle((bx,y+7,x+cellw-9,y+38),radius=9,fill="#f1c56c",outline="#ffe8ad",width=1)
-  txt(x+cellw-18,y+8,badge,25,"#291a09",True,"ra")
+  d.text((bx+bw/2,y+23),badge,font=f(25,True),fill="#291a09",anchor="mm")
   title,cue=labels[i]
   font,lines=best_title(title,cellw-30)
   heights=[font.getbbox(line)[3]-font.getbbox(line)[1]+4 for line in lines]
   block=sum(heights)+2*(len(lines)-1)
-  yy=y+82-block/2
+  yy=y+83-block/2
   for line in lines:
    yy+=fitted_center(line,font,x+cellw//2,yy,cellw-30,"#fff8e9")+2
   # Bold requirement cues and consistent lower baseline keep goals visible.
   cue_font=f(27,True)
   while cue_font.size>23 and (d.textlength(cue,font=cue_font)>cellw-30 or cue_font.getbbox(cue)[3]-cue_font.getbbox(cue)[1]>25):cue_font=f(cue_font.size-1,True)
-  fitted_center(cue,cue_font,x+cellw//2,y+124,cellw-30,muted)
+  fitted_center(cue,cue_font,x+cellw//2,y+128,cellw-34,muted)
  onyx_gold_rule(d,30,W-30,1122)
  txt(28,1130,"✓ Secured",26,"#75ff9b",True)
  txt(250,1130,"1/3 In progress",26,"#ffe15a",True)
- txt(585,1130,"Muted = not started",26,"#bac8da",True)
- txt(W-28,1130,"Novus Apex | Bingo Board",25,muted,False,"ra")
+ txt(W-28,1130,"Novus Apex - Bingo Board",25,muted,False,"ra")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
@@ -2004,7 +2003,7 @@ ONYX_UNITS={2:3,3:2,4:3,5:3,6:3,7:2,8:5,12:4,13:3,15:6,16:3,17:4,18:3,19:3,20:2,
 # Display-only sandbox roster; never writes registrations or fabricated claims.
 ONYX_MOCK_ROSTER=("Milk on Ice","Regera","xAffluence","5weeneys","AeroByte","Coxy Nurmus","GambitGoAgan","kimpossible | NoRngkimmy","Nurmus Coxy","tw0 op")
 
-def onyx_rank_image(rows, roster=None, demo=False):
+def onyx_rank_image(rows, roster=None, demo=False, sample=None):
  from collections import Counter
  from PIL import Image,ImageDraw,ImageFont
  im=onyx_cosmic_canvas(1200,785);d=ImageDraw.Draw(im)
@@ -2025,8 +2024,8 @@ def onyx_rank_image(rows, roster=None, demo=False):
    if row["member"] in names:totals[row["member"]]+=q+int(ix<r)
  if demo:
   # Visual example only: no claims, approvals, or account points are written.
-  secured={1,8,18,22,28}
-  for key,points in zip(order,(35,28,25,20,12,10,8,7,0,0)):totals[key]=points
+  secured,example_scores=sample if sample is not None else ({1,8,18,22,28},(35,28,25,20,12,10,8,7,0,0))
+  for key,points in zip(order,example_scores):totals[key]=points
  d.rounded_rectangle((24,127,1176,731),radius=14,fill="#0b1424",outline="#b78b40",width=2)
  d.text((38,27),"TEAM ONYX  |  CONTRIBUTIONS",font=ImageFont.truetype("DejaVuSerif-Bold.ttf",37),fill="#f5ce84",stroke_width=1,stroke_fill="#573510")
  onyx_gold_rule(d,36,1164,122)
@@ -2049,7 +2048,7 @@ def onyx_rank_image(rows, roster=None, demo=False):
    if xx>472:
     d.rounded_rectangle((463,y+12,xx-3,y+21),radius=4,fill="#f5c95e")
   t(1156,y,n,30,"#edf3fb",True,"ra")
- t(38,740,"Novus Apex | Bingo Contributions",21,"#e9bc78")
+ t(38,740,"Novus Apex - Bingo Contributions",21,"#e9bc78")
  out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
 
 def onyx_bonus_image(items,board_points,demo=True):
@@ -2083,8 +2082,58 @@ def onyx_bonus_image(items,board_points,demo=True):
  text(600,561,f"{board_points} board  +  {total} bonus",34,cream,True,"mt")
  text(600,607,f"{board_points+total} POINTS",60,teal,True,"mt")
  text(36,721,"Demo only • Final scoring rules pending" if demo else "Novus Apex | Event scoring",22,muted)
- text(1164,750,"Novus Apex | Bingo Bonus Objectives",21,gold,False,"ra")
+ text(1164,750,"Novus Apex - Bingo Bonus Objectives",21,gold,False,"ra")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
+
+
+def onyx_demo_stages():
+ """All three demo graphics derive from one set of fictional snapshots."""
+ from collections import Counter
+ secured={1,8,18,22,28};scores=[35,28,25,20,12,10,8,7,0,0]
+ stages=[]
+ specs=[
+  ((),{3:1,5:2,16:1,21:1,24:2},1,50,0,0),
+  ((3,5,16),{2:2,4:1,6:1,21:2,24:2,29:1},2,50,0,0),
+  ((2,21,24),{4:2,6:2,11:0,12:2,29:1,32:2},2,50,15,0),
+  ((4,6,11),{12:3,17:2,23:2,29:1,32:3,34:4},2,50,15,20),
+ ]
+ for step,(new,partial,bounties,jackpot,pet,bingo) in enumerate(specs):
+  for ix,k in enumerate(new):
+   secured.add(k);points=ONYX_TILES[k-1][2]
+   first=(step*3+ix*2)%10;second=(first+3)%10
+   if ONYX_UNITS.get(k,1)>1:
+    scores[first]+=(points+1)//2;scores[second]+=points//2
+   else:scores[first]+=points
+  total=sum(ONYX_TILES[k-1][2] for k in secured)
+  assert sum(scores)==total and not secured.intersection(partial)
+  items=[("Daily Bounties",f"{bounties} completed",12*bounties),("Megarare Jackpot","1 claimed" if jackpot else "Not yet earned",jackpot),("Novus Menagerie","1 recorded" if pet else "0 recorded",pet),("Novus Milestone","Not yet earned",0),("Bingo","1 line secured" if bingo else "Not yet earned",bingo)]
+  stages.append((set(secured),Counter(partial),tuple(scores),items,total))
+ return stages
+
+def onyx_demo_gif(frames):
+ """Local looping GIF; no repeated Discord edits or fake claim writes."""
+ from PIL import Image
+ images=[]
+ for source in frames:
+  source.seek(0)
+  with Image.open(source) as im:
+   frame=im.convert("RGB")
+   if frame.width>1500:frame.thumbnail((1500,1500),Image.Resampling.LANCZOS)
+   images.append(frame.quantize(colors=256,method=Image.Quantize.MEDIANCUT))
+ out=BytesIO()
+ images[0].save(out,format="GIF",save_all=True,append_images=images[1:],duration=[3000,3000,3000,6000],loop=0,disposal=2,optimize=True)
+ out.seek(0)
+ return out
+
+def onyx_render_demo_panels(roster):
+ stages=onyx_demo_stages()
+ boards=[];ranks=[];bonuses=[]
+ for secured,partial,scores,items,total in stages:
+  boards.append(render_onyx_fallback(secured,set(partial),partial,True))
+  ranks.append(onyx_rank_image([],roster,True,(secured,scores)))
+  bonuses.append(onyx_bonus_image(items,total,True))
+ return tuple(onyx_demo_gif(frames) for frames in (boards,ranks,bonuses))
+
 
 class OnyxSandbox:
  def __init__(self):
@@ -2215,32 +2264,6 @@ class OnyxSandbox:
      raise RuntimeError("Unexpected standings message identity")
     await old.delete()
     logging.info("Onyx example standings removed message=%s",standings_id)
-  # Replace the existing bonus embed in-place with a full-width graphic.
-  items=[("Daily Bounties","1 completed",12),("Megarare Jackpot","1 claimed",50),("Novus Menagerie","0 recorded",0),("Novus Milestone","Not yet earned",0),("Bingo","Not yet earned",0)]
-  filename="onyx_bonus_objectives.png"
-  bonus_id=self.ids.get("example_v1_bonus_panel")
-  existing=None
-  if bonus_id:
-   try:existing=await board.fetch_message(bonus_id)
-   except discord.NotFound:pass
-  if existing is None:
-   async for msg in board.history(limit=100):
-    if msg.author.id==bot.user.id and (any(e.footer.text=="Novus Apex | Team Onyx · DEMO | bonus_panel" for e in msg.embeds) or any(a.filename==filename for a in msg.attachments)):
-     existing=msg;break
-  if existing and (existing.author.id!=bot.user.id or not (any(e.footer.text=="Novus Apex | Team Onyx · DEMO | bonus_panel" for e in existing.embeds) or any(a.filename==filename for a in existing.attachments))):
-   raise RuntimeError("Unexpected bonus panel identity")
-  if existing and not existing.embeds and len(existing.attachments)==1 and existing.attachments[0].filename==filename:
-   await self.save("example_v1_bonus_panel",existing.id)
-   return
-  image=await asyncio.to_thread(onyx_bonus_image,items,145,True)
-  file=discord.File(image,filename=filename)
-  if existing:await existing.edit(content="",embeds=[],attachments=[file],allowed_mentions=discord.AllowedMentions.none())
-  else:existing=await board.send(file=file,allowed_mentions=discord.AllowedMentions.none())
-  check=await board.fetch_message(existing.id)
-  if check.author.id!=bot.user.id or check.embeds or len(check.attachments)!=1 or check.attachments[0].filename!=filename:
-   raise RuntimeError("Onyx bonus graphic readback failed")
-  await self.save("example_v1_bonus_panel",check.id)
-  logging.info("Onyx bonus graphic verified message=%s size=%sx%s",check.id,check.attachments[0].width,check.attachments[0].height)
 
 
  async def refresh(self):
@@ -2252,10 +2275,6 @@ class OnyxSandbox:
   complete={k for k,v in counts.items() if v>=ONYX_UNITS.get(k,1)}
   pending=({r["tile"] for r in rows if r["status"]=="pending"}|set(counts))-complete
   demo=not rows
-  if demo:
-   complete={1,8,18,22,28};pending={3,5,16,21,24}
-   counts=Counter({3:1,5:2,16:1,21:1,24:2})
-  art=await asyncio.to_thread(render_onyx_fallback,complete,pending,counts,demo)
   # Resolve exact unique server nicknames only; unresolved mock slots stay
   # display-only, and actual proof submissions retain their real author IDs.
   roster=[];used=set()
@@ -2264,18 +2283,27 @@ class OnyxSandbox:
    member_id=matches[0].id if len(matches)==1 else None
    if member_id is not None:used.add(member_id)
    roster.append((member_id,name))
-  scores=await asyncio.to_thread(onyx_rank_image,rows,roster,demo)
+  if demo:
+   art,scores,bonus=await asyncio.to_thread(onyx_render_demo_panels,roster)
+   ext="gif"
+  else:
+   art=await asyncio.to_thread(render_onyx_fallback,complete,pending,counts,False)
+   scores=await asyncio.to_thread(onyx_rank_image,rows,roster,False)
+   items=[("Daily Bounties","Not tracked in test",0),("Megarare Jackpot","Not tracked in test",0),("Novus Menagerie","Not tracked in test",0),("Novus Milestone","Not tracked in test",0),("Bingo","Not tracked in test",0)]
+   bonus=await asyncio.to_thread(onyx_bonus_image,items,sum(ONYX_TILES[k-1][2] for k in complete),False)
+   ext="png"
+  board_name=f"onyx_board.{ext}";rank_name=f"onyx_contributions.{ext}";bonus_name=f"onyx_bonus_objectives.{ext}"
   def owned(m,name):
-   return m.author.id==bot.user.id and any(a.filename==name for a in m.attachments)
+   return m.author.id==bot.user.id and any(a.filename in (name+".png",name+".gif") for a in m.attachments)
   board=None
   if self.ids.get("panel"):
    try:board=await ch.fetch_message(self.ids["panel"])
    except discord.NotFound:pass
-   if board and not owned(board,"onyx_board.png"):raise RuntimeError("Unexpected board identity")
+   if board and not owned(board,"onyx_board"):raise RuntimeError("Unexpected board identity")
   if board is None:
    async for old in ch.history(limit=50,oldest_first=True):
-    if owned(old,"onyx_board.png"):board=old;break
-  boardfile=discord.File(art,filename="onyx_board.png")
+    if owned(old,"onyx_board"):board=old;break
+  boardfile=discord.File(art,filename=board_name)
   if board:
    await board.edit(content="",embeds=[],attachments=[boardfile],view=OnyxPanel(self),allowed_mentions=discord.AllowedMentions.none())
   else:
@@ -2286,12 +2314,12 @@ class OnyxSandbox:
   if self.ids.get("contributions"):
    try:leaderboard=await ch.fetch_message(self.ids["contributions"])
    except discord.NotFound:pass
-   if leaderboard and (leaderboard.id==board.id or not owned(leaderboard,"onyx_contributions.png") or leaderboard.components):raise RuntimeError("Unexpected contributions identity")
+   if leaderboard and (leaderboard.id==board.id or not owned(leaderboard,"onyx_contributions") or leaderboard.components):raise RuntimeError("Unexpected contributions identity")
    if leaderboard and leaderboard.id<board.id:obsolete=leaderboard;leaderboard=None
   if leaderboard is None:
    async for old in ch.history(limit=50,after=board,oldest_first=True):
-    if owned(old,"onyx_contributions.png") and not old.components:leaderboard=old;break
-  rankfile=discord.File(scores,filename="onyx_contributions.png")
+    if owned(old,"onyx_contributions") and not old.components:leaderboard=old;break
+  rankfile=discord.File(scores,filename=rank_name)
   if leaderboard:
    await leaderboard.edit(content="",embeds=[],attachments=[rankfile],allowed_mentions=discord.AllowedMentions.none())
   else:
@@ -2299,10 +2327,25 @@ class OnyxSandbox:
   await self.save("contributions",leaderboard.id)
   confirmed=await ch.fetch_message(board.id)
   rank_confirmed=await ch.fetch_message(leaderboard.id)
-  if not (owned(confirmed,"onyx_board.png") and len(confirmed.attachments)==1 and not confirmed.embeds and confirmed.components and owned(rank_confirmed,"onyx_contributions.png") and len(rank_confirmed.attachments)==1 and not rank_confirmed.embeds and not rank_confirmed.components and confirmed.id<rank_confirmed.id):raise RuntimeError("Separate panel readback failed")
+  if not (owned(confirmed,"onyx_board") and len(confirmed.attachments)==1 and not confirmed.embeds and confirmed.components and owned(rank_confirmed,"onyx_contributions") and len(rank_confirmed.attachments)==1 and not rank_confirmed.embeds and not rank_confirmed.components and confirmed.id<rank_confirmed.id):raise RuntimeError("Separate panel readback failed")
   if obsolete:
    await obsolete.delete()
-  logging.info("Team Onyx separate panels verified channel=%s board=%s contributions=%s secured=%s board_size=%sx%s contributions_size=%sx%s roster=%s",ch.id,board.id,leaderboard.id,len(complete),confirmed.attachments[0].width,confirmed.attachments[0].height,rank_confirmed.attachments[0].width,rank_confirmed.attachments[0].height,len(roster))
+  # Refresh the third existing post as well; preserve the board's controls.
+  bonus_msg=None
+  if self.ids.get("example_v1_bonus_panel"):
+   try:bonus_msg=await ch.fetch_message(self.ids["example_v1_bonus_panel"])
+   except discord.NotFound:pass
+   if bonus_msg and (bonus_msg.id in (board.id,leaderboard.id) or not owned(bonus_msg,"onyx_bonus_objectives")):raise RuntimeError("Unexpected bonus panel identity")
+  if bonus_msg is None:
+   async for old in ch.history(limit=50,after=leaderboard,oldest_first=True):
+    if owned(old,"onyx_bonus_objectives") and not old.components:bonus_msg=old;break
+  bonus_file=discord.File(bonus,filename=bonus_name)
+  if bonus_msg:await bonus_msg.edit(content="",embeds=[],attachments=[bonus_file],allowed_mentions=discord.AllowedMentions.none())
+  else:bonus_msg=await ch.send(file=bonus_file,allowed_mentions=discord.AllowedMentions.none())
+  await self.save("example_v1_bonus_panel",bonus_msg.id)
+  bonus_check=await ch.fetch_message(bonus_msg.id)
+  if not (board.id<leaderboard.id<bonus_check.id and owned(bonus_check,"onyx_bonus_objectives") and not bonus_check.embeds and not bonus_check.components and len(bonus_check.attachments)==1 and confirmed.attachments[0].filename==board_name and rank_confirmed.attachments[0].filename==rank_name and bonus_check.attachments[0].filename==bonus_name):raise RuntimeError("Three panel readback failed")
+  logging.info("Team Onyx three panels verified channel=%s board=%s contributions=%s bonus=%s demo=%s format=%s",ch.id,board.id,leaderboard.id,bonus_check.id,demo,ext)
  async def submit(self,i,k,note,att):
   if not self.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
   await i.response.defer(ephemeral=True,thinking=True)
