@@ -1834,62 +1834,66 @@ ONYX_TILES=[
  ("Ancient Treasures","Two DT2 vestige or Soulreaper axe-piece drops",35,"a"),
  ("Sweet Dreams","One Nightmare / Phosani equipment or orb unique",30,"g")]
 
-def render_onyx_fallback(completed,pending):
- """Standalone draft board for Council when original art is not accessible."""
+def render_onyx_fallback(completed,pending,counts=None):
+ """Readable square-grid board; full requirements remain in Tile Progress."""
  from PIL import Image,ImageDraw,ImageFont
- from textwrap import wrap
- W,H=1800,1450
- im=Image.new("RGB",(W,H),(8,16,29))
- d=ImageDraw.Draw(im)
- for y in range(H):
-  t=1-abs(y-H/2)/(H/2)
-  d.line((0,y,W,y),fill=(8+int(t*5),16+int(t*8),29+int(t*15)))
- def font(sz,bold=False):
-  for name in (("DejaVuSans-Bold.ttf","LiberationSans-Bold.ttf") if bold else ("DejaVuSans.ttf","LiberationSans-Regular.ttf")):
-   try:return ImageFont.truetype(name,sz)
-   except OSError:pass
-  return ImageFont.load_default(size=sz)
- gold=(239,194,116); white=(237,243,251); muted=(154,173,198)
- d.rounded_rectangle((23,23,W-23,H-23),radius=28,outline=(106,80,46),width=2)
- d.text((W//2,48),"N O V U S  •  B I N G O  2 0 2 7",font=font(44,True),fill=gold,anchor="mt")
- d.text((W//2,103),"TEAM ONYX  /  TEST BOARD",font=font(29,True),fill=white,anchor="mt")
- d.text((W//2,140),f"{len(completed)} / 36 tiles    •    {sum(ONYX_TILES[k-1][2] for k in completed)} board points",font=font(28),fill=muted,anchor="mt")
- tiles=ONYX_TILES
- palette={"b":((15,36,60),(63,132,199)),"p":((39,24,57),(152,81,190)),"a":((43,33,24),(170,121,56)),"g":((14,43,39),(55,140,113))}
- def lines_for(text,f,max_width):
-  out=[]; line=""
+ W,H=1600,1690
+ im=Image.new("RGB",(W,H),"#0c1422");d=ImageDraw.Draw(im)
+ def f(size,bold=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",size)
+ def txt(x,y,t,size=30,color="#f2f5fa",bold=False,anchor=None):
+  d.text((x,y),str(t),font=f(size,bold),fill=color,anchor=anchor)
+ counts=counts or {}
+ labels=[
+ ("Crystal Clear","Crystal seed"),("Raid Marathon","300 raid KC"),("Colosseum Spoils","2 uniques"),("Glory of Sol","Speed clears"),("Voidwaker Hunt","Blade + hilt + gem"),("Three Kings","3 rings"),
+ ("Both Sides","TFA routes"),("King's Ransom","Maggot Kings"),("God Wars II","Sara / Zammy"),("Oathbound","Oathplate"),("Hook, Line & Sinker","Dragon hook"),("Echoes of Empire","4 DT2 orbs"),
+ ("Race Against Zuk","Inferno speed"),("God Wars I","Bandos / Arma"),("Pharaoh's Challenge","450+ ToA"),("Muspah's Revenge","3 shards"),("Roclave's Hell","40 BA gambles"),("Fractured Perfection","Deathless TFA"),
+ ("Nightmare Fuel","Phosani KC"),("Tormented Greenlog","Synapse + claw"),("Pact Makers","Yama contracts"),("Rapid Succession","DK speed"),("Olm's Treasure","4 CoX purples"),("Almost a Full Moon","Moons drops"),
+ ("Why Fletch?","Wintertodt KC"),("Awakened Reckoning","2 DT2 bosses"),("Purple Rain","All raids"),("Doom's Treasure","Doom unique"),("Ancient Treasury","2 Nex uniques"),("Fire and Ice","2 crowns"),
+ ("Jad's Speed Academy","Speed clears"),("Boss Ladder","7 bosses"),("Serpentine Collection","2 Zulrah uniques"),("Into the Abyss","Delve clears"),("Ancient Treasures","2 DT2 drops"),("Sweet Dreams","Nightmare unique")]
+ def wrap_words(text,font,width):
+  lines=[];line=""
   for word in text.split():
    trial=(line+" "+word).strip()
-   if line and d.textlength(trial,font=f)>max_width:
-    out.append(line);line=word
+   if line and d.textlength(trial,font=font)>width:lines.append(line);line=word
    else:line=trial
-  return out+[line]
- for i,(title,desc,pts,kind) in enumerate(tiles):
-  row,col=divmod(i,6);x=46+col*286;y=190+row*196
-  fill,border=palette[kind]
-  done=i+1 in completed; waiting=i+1 in pending
-  if done:border=(89,229,159)
-  elif waiting:border=(255,205,94)
-  d.rounded_rectangle((x,y,x+276,y+186),radius=14,fill=fill,outline=border,width=4 if done or waiting else 2)
-  d.text((x+12,y+12),f"{i+1:02}",font=font(20,True),fill=border)
-  title_font=font(24,True);title_lines=lines_for(title,title_font,218)
-  for size in (22,21,20,19,18):
-   desc_font=font(size);desc_lines=lines_for(desc,desc_font,250)
-   if len(title_lines)*27+len(desc_lines)*(size+3)+8<=144:break
-  yy=y+10
-  for line in title_lines:
-   d.text((x+45,yy),line,font=title_font,fill=white);yy+=27
-  for line in desc_lines:
-   d.text((x+12,yy+5),line,font=desc_font,fill=muted);yy+=size+3
-  d.rounded_rectangle((x+181,y+155,x+264,y+178),radius=8,fill=gold)
-  d.text((x+222,y+166),str(pts)+" pts",font=font(17,True),fill=(24,22,20),anchor="mm")
-  if done or waiting:
-   label="COMPLETE" if done else "PENDING"
-   d.text((x+12,y+157),label,font=font(17,True),fill=border)
- d.text((W//2,1370),"GREEN = COMPLETED     •     GOLD STATUS = PENDING     •     ORIGINAL DIFFICULTY COLORS = OPEN",font=font(22,True),fill=muted,anchor="mt")
- d.text((W//2,1405),"Novus Apex - Bingo Board",font=font(20),fill=gold,anchor="mt")
+  return lines+[line]
+ gold="#e9bc78";muted="#bac7d9"
+ d.rounded_rectangle((15,15,W-15,H-15),radius=25,fill="#121d2d",outline="#88663c",width=2)
+ txt(40,35,"NOVUS BINGO 2027",48,gold,True)
+ txt(40,92,"TEAM ONYX",36,"#edf3fb",True)
+ txt(W-40,44,f"{len(completed)} / 36",45,"#69c6a2",True,"ra")
+ txt(W-40,103,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",28,muted,True,"ra")
+ palette={"b":("#132b45","#477ca8"),"p":("#2e2345","#8864b5"),"a":("#382c20","#bc9457"),"g":("#18352f","#529b83")}
+ cellw=244;cellh=235;gap=10;xstart=43;ystart=157
+ for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
+  k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+gap)
+  fill,border=palette[kind];done=k in completed;waiting=k in pending
+  if done:fill,border="#174435","#6ee7a8"
+  elif waiting:fill,border="#493b24","#f6c86a"
+  d.rounded_rectangle((x,y,x+cellw,y+cellh),radius=12,fill=fill,outline=border,width=4 if done or waiting else 2)
+  txt(x+13,y+11,f"{k:02}",25,muted,True)
+  if done:txt(x+cellw-13,y+11,"✓",31,"#6ee7a8",True,"ra")
+  elif waiting:
+   txt(x+cellw-13,y+12,f"{counts.get(k,0)}/{ONYX_UNITS.get(k,1)}",25,"#f6c86a",True,"ra")
+  title,cue=labels[i]
+  for size in (35,33,31,29,27):
+   font=f(size,True);lines=wrap_words(title,font,cellw-24)
+   if len(lines)<=3 and max(d.textlength(line,font=font) for line in lines)<=cellw-24:break
+  lh=size+3;yy=y+94-len(lines)*lh/2
+  for line in lines:
+   txt(x+cellw//2,yy,line,size,"#f2f5fa",True,"mt");yy+=lh
+  for size2 in (27,25,23,21):
+   font=f(size2);cues=wrap_words(cue,font,cellw-20)
+   if len(cues)<=2 and max(d.textlength(line,font=font) for line in cues)<=cellw-20:break
+  yy=y+157-len(cues)*(size2+2)/2
+  for line in cues:
+   txt(x+cellw//2,yy,line,size2,muted,False,"mt");yy+=size2+2
+  d.line((x+14,y+188,x+cellw-14,y+188),fill=border,width=1)
+  txt(x+cellw//2,y+195,f"{pts} pts",31,gold,True,"mt")
+ txt(43,1642,"● Secured",27,"#6ee7a8",True)
+ txt(270,1642,"● In progress",27,"#f6c86a",True)
+ txt(W-43,1642,"Novus Apex - Bingo Board",25,muted,False,"ra")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
-
 
 
 # Isolated staff-only Team Onyx sandbox. No production Bingo scoring or signup writes.
@@ -2008,7 +2012,7 @@ class OnyxSandbox:
   counts=Counter(r["tile"] for r in rows if r["status"]=="approved")
   complete={k for k,v in counts.items() if v>=ONYX_UNITS.get(k,1)}
   pending=({r["tile"] for r in rows if r["status"]=="pending"}|set(counts))-complete
-  art=await asyncio.to_thread(render_bingo_preview,self.art,3,complete,pending) if self.art else await asyncio.to_thread(render_onyx_fallback,complete,pending)
+  art=await asyncio.to_thread(render_onyx_fallback,complete,pending,counts)
   scores=await asyncio.to_thread(onyx_rank_image,rows)
   def owned(m,name):
    return m.author.id==bot.user.id and any(a.filename==name for a in m.attachments)
