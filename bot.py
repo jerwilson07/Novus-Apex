@@ -2239,7 +2239,7 @@ class OnyxSandbox:
    ("secured",example("Tile Secured","**28 | Doom's Treasure**\nTeam Onyx obtained an Eye of Ayak from Doom!",0x36D879,[
     ("Points earned","+25 pts",True),("Contributor","xAffluence",True),("Board progress","5 / 36 secured · 145 board points",False)])),
    ("partial",example("Tile Progress","**05 | The Voidwaker Hunt**\nA new component has been secured.",0xF5C842,[
-    ("Components","✓ Blade\n✓ Hilt\n○ Gem",True),("Progress","2 / 3",True),("Illustrative partial credit","+5 this drop · 10 / 15 component points\n20 completion bonus still available",False),("Contributors","Milk on Ice · Regera",False)])),
+    ("Components",f"{check()} Blade\n{check()} Hilt\n○ Gem",True),("Progress","2 / 3",True),("Illustrative partial credit","+5 this drop · 10 / 15 component points\n20 completion bonus still available",False),("Contributors","Milk on Ice · Regera",False)])),
    ("bounty",example("Daily Bounty Reveal","**EXAMPLE ONLY | The Midnight Hunt**\nObtain three qualifying boss drops from three different bosses after this fictional reveal.",GOLD,[
     ("Reward","12 bonus points (example)",True),("Status","Open · closes after 24h in this example",True),("Proof","Show the drop, account and event timestamp. This is not an actual secret bounty.",False)])),
    ("review_pending",example("Proof Pending Review","**Sample claim #001 | 16 · Muspah's Revenge**\nAeroByte submitted a Venator shard claim.",0xF5C842,[
@@ -4228,7 +4228,8 @@ class RaidBrowser(PBLayoutView):
   raid_row=ui.ActionRow()
   for idx,name in enumerate(activities):
    button=ui.Button(
-    label=("✓ " if idx==raid_index else "")+RAID_LABELS[name],
+    label=RAID_LABELS[name],
+    emoji=discord.PartialEmoji.from_str(check()) if idx==raid_index else None,
     style=(
      discord.ButtonStyle.primary if idx==raid_index
      else discord.ButtonStyle.secondary
