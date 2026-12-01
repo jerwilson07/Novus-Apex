@@ -1834,11 +1834,68 @@ ONYX_TILES=[
  ("Ancient Treasures","Two DT2 vestige or Soulreaper axe-piece drops",35,"a"),
  ("Sweet Dreams","One Nightmare / Phosani equipment or orb unique",30,"g")]
 
+def onyx_cosmic_canvas(width,height):
+ """Deterministic Novus navy/gold backdrop, shared by both live panels."""
+ import math,random
+ from PIL import Image,ImageDraw,ImageFilter
+ # Soft nebula at the edges; keep the center quiet behind the data.
+ w,h=max(1,width//5),max(1,height//5)
+ base=Image.new("RGB",(w,h));px=base.load()
+ for y in range(h):
+  v=y/max(1,h-1)
+  for x in range(w):
+   u=x/max(1,w-1)
+   blue=math.exp(-((u-.5)**2/.15+(v-.04)**2/.055))*0.65+math.exp(-((u-.92)**2/.025+(v-.9)**2/.08))*0.8
+   amber=math.exp(-((u-.02)**2/.022+(v-.05)**2/.07))+math.exp(-((u-.98)**2/.022+(v-.97)**2/.07))
+   px[x,y]=(min(255,int(5+31*amber+5*blue)),min(255,int(11+12*amber+29*blue)),min(255,int(23+7*amber+66*blue)))
+ base=base.resize((width,height),Image.Resampling.BICUBIC)
+ glow=Image.new("RGBA",base.size);g=ImageDraw.Draw(glow)
+ rng=random.Random(2027)
+ for _ in range(310):
+  x=rng.randrange(8,width-8);y=rng.randrange(8,height-8)
+  if rng.random()>.28 and width*.11<x<width*.89 and height*.1<y<height*.90:continue
+  rad=rng.choice((1,1,1,2));c=rng.choice(("#29548b","#537eaa","#bb9254","#efd5a1"))
+  g.ellipse((x-rad,y-rad,x+rad,y+rad),fill=c)
+ for inset in (7,16):
+  g.rounded_rectangle((inset,inset,width-inset-1,height-inset-1),radius=20,outline=(219,155,55,140),width=2)
+ base=Image.alpha_composite(base.convert("RGBA"),glow.filter(ImageFilter.GaussianBlur(5)))
+ base=Image.alpha_composite(base,glow).convert("RGB")
+ d=ImageDraw.Draw(base)
+ for x,y in ((18,18),(width-18,18),(18,height-18),(width-18,height-18)):
+  d.polygon(((x,y-6),(x+6,y),(x,y+6),(x-6,y)),fill="#ffda86")
+ return base
+
+def onyx_gold_rule(draw,x1,x2,y):
+ draw.line((x1,y,x2,y),fill="#755026",width=2)
+ mid=(x1+x2)//2
+ draw.polygon(((mid-7,y),(mid,y-5),(mid+7,y),(mid,y+5)),fill="#e9ba6d")
+
+def onyx_neon_tile(im,box,fill,edge,active=False):
+ """Compact beveled panel; glow remains within the data-card boundary."""
+ from PIL import Image,ImageDraw,ImageFilter,ImageColor
+ x,y,x2,y2=box;w=x2-x+1;h=y2-y+1
+ layer=Image.new("RGB",(w,h),fill);d=ImageDraw.Draw(layer)
+ r,g,b=ImageColor.getrgb(fill);er,eg,eb=ImageColor.getrgb(edge)
+ for yy in range(h):
+  strength=max(0,1-yy/(h*.60))*.17+max(0,(yy/h-.84)/.16)*.08
+  color=tuple(int(a+(z-a)*strength) for a,z in zip((r,g,b),(er,eg,eb)))
+  d.line((0,yy,w,yy),fill=color)
+ mask=Image.new("L",(w,h));ImageDraw.Draw(mask).rounded_rectangle((0,0,w-1,h-1),radius=12,fill=255)
+ im.paste(layer,(x,y),mask)
+ light=Image.new("RGBA",(w,h));ld=ImageDraw.Draw(light)
+ ld.rounded_rectangle((2,2,w-3,h-3),radius=11,outline=(*ImageColor.getrgb(edge),200),width=4)
+ soft=light.filter(ImageFilter.GaussianBlur(3))
+ im.paste(soft,(x,y),soft)
+ d=ImageDraw.Draw(im)
+ d.rounded_rectangle(box,radius=12,outline=edge,width=3 if active else 2)
+ d.line((x+18,y2-3,x2-18,y2-3),fill=edge,width=1)
+ return d
+
 def render_onyx_fallback(completed,pending,counts=None):
  """Full-width landscape board, matched to the contributions preview ratio."""
  from PIL import Image,ImageDraw,ImageFont
  W,H=1800,1178
- im=Image.new("RGB",(W,H),"#0c1422");d=ImageDraw.Draw(im)
+ im=onyx_cosmic_canvas(W,H);d=ImageDraw.Draw(im)
  def f(size,bold=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",size)
  def txt(x,y,t,size=30,color="#f2f5fa",bold=False,anchor=None):
   d.text((x,y),str(t),font=f(size,bold),fill=color,anchor=anchor)
@@ -1857,33 +1914,38 @@ def render_onyx_fallback(completed,pending,counts=None):
    if line and d.textlength(trial,font=font)>width:lines.append(line);line=word
    else:line=trial
   return lines+[line]
- gold="#e9bc78";muted="#bac7d9"
- d.rounded_rectangle((12,12,W-12,H-12),radius=25,fill="#192333",outline="#987344",width=2)
- txt(28,17,"NOVUS BINGO 2027",48,gold,True)
- txt(28,68,"TEAM ONYX",29,"#edf3fb",True)
- txt(W-28,17,f"{len(completed)} / 36 secured",42,"#69c6a2",True,"ra")
+ gold="#f5ce84";muted="#d4deed"
+ header=ImageFont.truetype("DejaVuSerif-Bold.ttf",48)
+ d.text((28,16),"NOVUS BINGO 2027",font=header,fill=gold,stroke_width=1,stroke_fill="#573510")
+ txt(30,70,"TEAM ONYX",29,"#f4e4be",True)
+ txt(W-28,17,f"{len(completed)} / 36 secured",42,"#79e1b2",True,"ra")
  txt(W-28,68,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",29,muted,True,"ra")
- palette={"b":("#132b45","#477ca8"),"p":("#2e2345","#8864b5"),"a":("#382c20","#bc9457"),"g":("#18352f","#529b83")}
+ onyx_gold_rule(d,30,W-30,102)
+ palette={"b":("#071b35","#50b8ff"),"p":("#250d36","#d87bfc"),"a":("#2b1a08","#ffbe53"),"g":("#08251b","#62d8a1")}
  cellw=284;cellh=163;gap=8;rowgap=6;xstart=28;ystart=108
  for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
   k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+rowgap)
   fill,border=palette[kind];done=k in completed;waiting=k in pending
-  if done:fill,border="#174435","#6ee7a8"
-  elif waiting:fill,border="#493b24","#f6c86a"
-  d.rounded_rectangle((x,y,x+cellw,y+cellh),radius=15,fill=fill,outline=border,width=5 if done or waiting else 3)
+  if done:fill,border="#10432b","#80ffab"
+  elif waiting:fill,border="#49300c","#ffd36e"
+  d=onyx_neon_tile(im,(x,y,x+cellw,y+cellh),fill,border,done or waiting)
   status="✓" if done else f"{counts.get(k,0)}/{ONYX_UNITS.get(k,1)}" if waiting else ""
-  txt(x+10,y+7,f"{k:02}"+(f"  {status}" if status else ""),26,"#6ee7a8" if done else "#f6c86a" if waiting else muted,True)
-  txt(x+cellw-10,y+7,f"{pts} pts",29,gold,True,"ra")
+  txt(x+10,y+7,f"{k:02}"+(f"  {status}" if status else ""),26,"#80ffab" if done else "#ffd36e" if waiting else gold,True)
+  badge=f"{pts} pts";bw=int(d.textlength(badge,font=f(25,True)))+18
+  bx=x+cellw-bw-9
+  d.rounded_rectangle((bx,y+7,x+cellw-9,y+38),radius=9,fill="#f1c56c",outline="#ffe8ad",width=1)
+  txt(x+cellw-18,y+8,badge,25,"#291a09",True,"ra")
   title,cue=labels[i]
   for size in (41,40,38,36,34,32,30,28,26,24):
    font=f(size,True);lines=wrap_words(title,font,cellw-24)
    if len(lines)*(size+2)<=88 and max(d.textlength(line,font=font) for line in lines)<=cellw-18:break
   lh=size+2;yy=y+83-(len(lines)*lh)/2
   for line in lines:
-   txt(x+cellw//2,yy,line,size,"#f2f5fa",True,"mt");yy+=lh
+   txt(x+cellw//2,yy,line,size,"#fff4dc",True,"mt");yy+=lh
   for cue_size in (28,26,24,22,20):
    if d.textlength(cue,font=f(cue_size))<=cellw-16:break
   txt(x+cellw//2,y+132,cue,cue_size,muted,False,"mt")
+ onyx_gold_rule(d,30,W-30,1122)
  txt(28,1130,"● Secured",26,"#6ee7a8",True)
  txt(250,1130,"● In progress",26,"#f6c86a",True)
  txt(W-28,1130,"Novus Apex | Bingo Board",25,muted,False,"ra")
@@ -1903,7 +1965,7 @@ ONYX_MOCK_ROSTER=("Milk on Ice","Regera","xAffluence","5weeneys","AeroByte","Cox
 def onyx_rank_image(rows, roster=None):
  from collections import Counter
  from PIL import Image,ImageDraw,ImageFont
- im=Image.new("RGB",(1200,785),"#101827");d=ImageDraw.Draw(im)
+ im=onyx_cosmic_canvas(1200,785);d=ImageDraw.Draw(im)
  def f(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
  def t(x,y,v,n=24,c="#edf3fb",b=False,anchor=None):d.text((x,y),str(v),font=f(n,b),fill=c,anchor=anchor)
  roster=roster if roster is not None else [(None,name) for name in ONYX_MOCK_ROSTER]
@@ -1919,8 +1981,9 @@ def onyx_rank_image(rows, roster=None):
   claims=bytile[k][:ONYX_UNITS.get(k,1)];q,r=divmod(ONYX_TILES[k-1][2],len(claims))
   for ix,row in enumerate(claims):
    if row["member"] in names:totals[row["member"]]+=q+int(ix<r)
- d.rounded_rectangle((12,12,1188,773),radius=22,fill="#192333",outline="#987344",width=2)
- t(38,30,"TEAM ONYX  |  CONTRIBUTIONS",40,"#e9bc78",True)
+ d.rounded_rectangle((24,127,1176,731),radius=14,fill="#0b1424",outline="#795b34",width=2)
+ d.text((38,27),"TEAM ONYX  |  CONTRIBUTIONS",font=ImageFont.truetype("DejaVuSerif-Bold.ttf",37),fill="#f5ce84",stroke_width=1,stroke_fill="#573510")
+ onyx_gold_rule(d,36,1164,122)
  t(38,95,f"{len(secured)} / 36 secured",28,"#aeb7c7",True)
  t(1160,95,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",28,"#69c6a2",True,"ra")
  rank=sorted(totals,key=lambda k:(-totals[k],order[k]));maximum=max([1]+list(totals.values()))
@@ -1932,10 +1995,12 @@ def onyx_rank_image(rows, roster=None):
   while name_size>18 and d.textlength(name,font=f(name_size))>350:name_size-=1
   while d.textlength(name,font=f(name_size))>350:name=name[:-2]+"…" if not name.endswith("…") else name[:-2]+"…"
   t(98,y,name,name_size)
-  d.rounded_rectangle((460,y+13,1040,y+29),radius=5,fill="#303c4e")
-  if n:d.rounded_rectangle((460,y+13,460+max(10,int(580*n/maximum)),y+29),radius=5,fill="#69c6a2")
+  d.rounded_rectangle((460,y+13,1040,y+29),radius=7,fill="#1d2b41",outline="#34475c",width=1)
+  if n:
+   xx=460+max(10,int(580*n/maximum))
+   d.rounded_rectangle((460,y+13,xx,y+29),radius=7,fill="#50bc90",outline="#a2f5ca",width=1)
   t(1156,y,n,30,"#edf3fb",True,"ra")
- t(38,740,"Novus Apex - Bingo Contributions",21,"#e9bc78")
+ t(38,740,"Novus Apex | Bingo Contributions",21,"#e9bc78")
  out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
 
 class OnyxSandbox:
