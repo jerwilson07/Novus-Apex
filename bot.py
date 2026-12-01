@@ -757,6 +757,7 @@ async def ensure_migration_table():
   await store.conn.commit()
 
 intents=discord.Intents.default()
+intents.members=True  # Enabled in Discord Developer Portal for complete permission audits.
 class PB(commands.Bot):
  async def setup_hook(self):
   await store.open()
