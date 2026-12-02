@@ -11,9 +11,9 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v4"
-OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png"}
-FILE="novus_bingo_skill_crosscheck_20261202_difficulty.png"
+KEY="bingo_skill_crosscheck_20261202_v5"
+OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png"}
+FILE="novus_bingo_skill_crosscheck_20261202_endgame.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -98,7 +98,7 @@ def evaluate(entry,wom,clog,ca):
     fang=fang_kit or "amascut's remnant" in tasks
     hmt_kits=[label for name,label in (("holy ornament kit","Holy kit"),("sanguine ornament kit","Sanguine kit"),("sanguine dust","Sanguine dust")) if name in items]
     cm_kits=[label for name,label in (("twisted ancestral colour kit","Twisted ancestral"),("metamorphic dust","Olm dust")) if name in items]
-    toa_kits=[label for name,label in (("masori crafting kit","350 ToA kit"),("menaphite ornament kit","425 ToA kit")) if name in items]
+    toa_kits=[]
     toa_transmogs=items & {"ancient remnant","akkha\u0027s remnant","ba-ba\u0027s remnant","kephri\u0027s remnant","zebak\u0027s remnant"}
     if toa_transmogs:toa_kits.append(f"450 ToA transmogs {len(toa_transmogs)}/5")
     inferno=(metrics["Inferno"] or 0)>0 or "infernal cape" in items
@@ -123,9 +123,8 @@ def evaluate(entry,wom,clog,ca):
     if any((metrics[x] or 0)>0 for x in ("CG","ToA E")):level=5
     if any((metrics[x] or 0)>0 for x in ("ToB","HMT","PNM","Doom","TFA")):level=6
     if hmt_kits or cm_kits:level=max(level or 0,6)
-    if "masori crafting kit" in items:level=max(level or 0,6)
-    if "menaphite ornament kit" in items or toa_transmogs:level=max(level or 0,7)
-    if fang:level=max(level or 0,7)
+    if toa_transmogs:level=max(level or 0,7)
+    if fang:level=max(level or 0,8)
     if inferno or colo:level=max(level or 0,8)
     if blood or awake_count==4 or sigil or contract:level=max(level or 0,9)
     if solo_tob:level=10
@@ -135,7 +134,8 @@ def evaluate(entry,wom,clog,ca):
         elif claimed-level>=2:status="Review claim"
         else:status="Broadly aligned"
     if not bosses and not tasks and not items:status="Unverified"
-    if status=="Review claim" and (not tasks or not bosses or age is None or age>30):status="Unverified"
+    # A lower observed capability is not proof of overestimation without performance evidence.
+    if status=="Review claim":status="Unverified"
     ehb=wom.get("ehb")
     return dict(rsn=rsn,claim=claimed,level=level,status=status,metrics=metrics,
                 evidence=", ".join(evidence) or "No direct milestone confirmed",
@@ -157,7 +157,7 @@ def render(rows):
     labels={"Higher evidence":"Underrated themselves","Review claim":"Overestimated skill level","Broadly aligned":"Accurately rated","Unverified":"Insufficient data"}
     cnt=Counter(r["status"] for r in rows)
     tx(48,30,"NOVUS BINGO 2027  |  PVM SKILL CROSS-CHECK",43,"#e7bf86",True)
-    tx(50,94,f'{len(rows)} signups  •  WOM {sum(r["wom"] for r in rows)}/{len(rows)}  •  CA tasks {sum(r["ca"] for r in rows)}/{len(rows)}  •  Collection positives {sum(r["clog"] for r in rows)}/{len(rows)}',26)
+    tx(50,94,f'{len(rows)} unique signups  •  WOM {sum(r["wom"] for r in rows)}/{len(rows)}  •  CA tasks {sum(r["ca"] for r in rows)}/{len(rows)}  •  Collection positives {sum(r["clog"] for r in rows)}/{len(rows)}',26)
     tx(50,139,"Team-balancing review • observed capability, not proof of honesty or overall mastery",24,"#aab7c9")
     for i,k in enumerate(colors):
         x=50+i*380;d.rounded_rectangle((x,182,x+360,247),radius=10,fill="#262d38")
@@ -172,7 +172,7 @@ def render(rows):
         tx(650,y+9,labels[r["status"]],22,colors[r["status"]],True)
         fit(990,y+10,r["evidence"],550,23)
     y=315+row_h*len(rows)+12
-    tx(48,y,"Evidence level = highest observed tier; ±2 is a review flag, not a confirmed misrating.",23,"#b8c4d3")
+    tx(48,y,"Evidence level = highest observed tier; missing evidence is not a lower skill rating.",23,"#b8c4d3")
     tx(48,y+34,"*500+ completion does not prove solo; KC does not prove team size/invocation. Missing or unsynced log ≠ no completion.",20,"#b8c4d3")
     tx(48,y+65,"Ratings are estimates for team balancing; review before assigning teams.",21,"#b8c4d3")
     tx(48,y+100,"Novus Apex - Bingo Skill Review  |  WOM + RuneProfile  |  "+datetime.now(timezone.utc).strftime("%Y-%m-%d UTC"),21,"#e7bf86",True)
