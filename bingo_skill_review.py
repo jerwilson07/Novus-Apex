@@ -11,9 +11,9 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v11"
-OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png","novus_bingo_skill_crosscheck_20261202_overall.png","novus_bingo_skill_crosscheck_20261202_mastery.png","novus_bingo_skill_crosscheck_20261202_calibrated.png"}
-FILE="novus_bingo_skill_crosscheck_20261202_final_review.png"
+KEY="bingo_skill_crosscheck_20261202_v12"
+OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png","novus_bingo_skill_crosscheck_20261202_overall.png","novus_bingo_skill_crosscheck_20261202_mastery.png","novus_bingo_skill_crosscheck_20261202_calibrated.png","novus_bingo_skill_crosscheck_20261202_final_review.png"}
+FILE="novus_bingo_skill_crosscheck_20261202_independent.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -129,15 +129,15 @@ def evaluate(entry,wom,clog,ca):
     domains=sum(bool(v) for v in (fang,inferno,colo,blood or awake_count==4,sigil or contract,solo_tob))
     tier_key=str(tier).casefold().replace("_","").replace(" ","")
     tier_bonus={"master":0.5,"grandmaster":1.0}.get(tier_key,0)
-    # Self-reported capability is the baseline, not a ceiling. Positive evidence
-    # can raise it; absence of optional achievements cannot lower it.
+    # Estimate capability independently; optional CA tiers only add credit.
     raid_depth=sum(min(metrics[k] or 0,150) for k in ("CoX","CM","ToB","HMT","ToA E","TFA"))
     breadth=sum(v>=10 for v in advanced)
     experience=min(8,2+min(3,raid_depth/90)+min(2,breadth*0.35)+min(1,max(0,ehb)/800)) if isinstance(ehb,(int,float)) else min(7,2+min(3,raid_depth/90)+min(2,breadth*0.35))
     direct=max(experience, min(9.5,5+domains*0.75+min(1.5,gm_breadth*0.4)) if domains or gm_speed else 1)
-    baseline=max(float(claimed or 1),direct)
-    observed=max(baseline,min(10,direct+tier_bonus))
     meaningful=bool(any(metrics.values()) or domains or gm_speed or tier_bonus or (isinstance(ehb,(int,float)) and ehb>0))
+    # Self-report is contextual evidence, never a guaranteed floor.
+    observed=direct if claimed is None else 0.7*direct+0.3*claimed
+    observed=min(10,observed+tier_bonus)
     level=max(1,min(10,round(observed))) if meaningful else claimed
     if rsn.casefold().strip()=="p_p":
         level=max(level or 0,9)
@@ -146,7 +146,7 @@ def evaluate(entry,wom,clog,ca):
     status="Unverified"
     if meaningful and claimed is not None:
         if level-claimed>=2:status="Higher evidence"
-        elif claimed-level>=3:status="Review claim"
+        elif claimed-level>=2:status="Review claim"
         else:status="Broadly aligned"
     return dict(rsn=rsn,claim=claimed,level=level,status=status,metrics=metrics,
                 evidence=", ".join(evidence) or "No direct milestone confirmed",
@@ -165,7 +165,7 @@ def render(rows):
             t+="…"
         tx(x,y,t,n,col)
     colors={"Higher evidence":"#83c4ab","Review claim":"#e7b766","Broadly aligned":"#8cafcb","Unverified":"#a5aebd"}
-    labels={"Higher evidence":"Underrated themselves","Review claim":"Possibly overrated","Broadly aligned":"Broadly aligned","Unverified":"Insufficient data"}
+    labels={"Higher evidence":"Underrated themselves","Review claim":"Review discrepancy","Broadly aligned":"Broadly aligned","Unverified":"Insufficient data"}
     cnt=Counter(r["status"] for r in rows)
     tx(48,30,"NOVUS BINGO 2027  |  PVM SKILL CROSS-CHECK",43,"#e7bf86",True)
     tx(50,94,f'{len(rows)} unique signups  •  WOM {sum(r["wom"] for r in rows)}/{len(rows)}  •  CA tasks {sum(r["ca"] for r in rows)}/{len(rows)}  •  Collection positives {sum(r["clog"] for r in rows)}/{len(rows)}',26)
@@ -183,7 +183,7 @@ def render(rows):
         tx(535,y+9,labels[r["status"]],22,colors[r["status"]],True)
         fit(875,y+10,r["evidence"],665,23)
     y=315+row_h*len(rows)+12
-    tx(48,y,"Self-rating and demonstrated experience; optional achievements only add evidence.",23,"#b8c4d3")
+    tx(48,y,"Independent estimate; self-rating is context and CA tiers are positive bonuses only.",23,"#b8c4d3")
     tx(48,y+34,"*500+ completion does not prove solo; KC does not prove team size/invocation. Missing or unsynced log ≠ no completion.",20,"#b8c4d3")
     tx(48,y+65,"Ratings are estimates for team balancing; review before assigning teams.",21,"#b8c4d3")
     tx(48,y+100,"Novus Apex - Bingo Skill Review  |  WOM + RuneProfile  |  "+datetime.now(timezone.utc).strftime("%Y-%m-%d UTC"),21,"#e7bf86",True)
