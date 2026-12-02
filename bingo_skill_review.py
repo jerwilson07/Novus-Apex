@@ -11,9 +11,9 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v8"
-OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png"}
-FILE="novus_bingo_skill_crosscheck_20261202_overall.png"
+KEY="bingo_skill_crosscheck_20261202_v9"
+OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png","novus_bingo_skill_crosscheck_20261202_overall.png"}
+FILE="novus_bingo_skill_crosscheck_20261202_mastery.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -100,7 +100,7 @@ def evaluate(entry,wom,clog,ca):
     colo=(metrics["Colo"] or 0)>0 or "dizana's quiver" in items
     contract="contractually unbound" in tasks
     solo_tob=any(t in {"solo theatre of blood","theatre of blood solo"} for t in tasks)
-    # Exact names verified against OSRS Wiki GM speed task list; no inferred PBs.
+    # Selected exact-name matches only; no inferred PBs.
     gm_speed_groups={
         "Inferno":{"inferno speed-runner"},
         "Colosseum":{"colosseum speed-runner"},
@@ -125,17 +125,20 @@ def evaluate(entry,wom,clog,ca):
     # Evidence-supported capability, not a claim that all content at a tier is mastered.
     # Provisional holistic estimate: no individual milestone sets a rating floor.
     ehb=wom.get("ehb")
-    advanced=[metrics[x] or 0 for x in ("ToB","HMT","PNM","Doom","TFA","ToA E","CM")]
-    breadth=sum(v>=10 for v in advanced)
-    depth=sum(v>=25 for v in advanced)
+    advanced=[metrics[x] or 0 for x in ("CoX","ToB","HMT","PNM","Doom","TFA","ToA E","CM","CG","Yama")]
     domains=sum(bool(v) for v in (fang,inferno,colo,blood or awake_count==4,sigil or contract,solo_tob))
-    volume=sum(min(v,100) for v in advanced)
-    observed=2+min(2,volume/100)+min(2,breadth/2)+min(2,domains*0.65)+min(1,gm_breadth*0.35)
-    if isinstance(ehb,(int,float)):observed+=min(1,max(0,ehb)/1000)
-    if depth>=3 and domains>=3 and gm_breadth>=3:observed=max(observed,9)
-    meaningful=bool(any(metrics.values()) or domains or gm_speed or (isinstance(ehb,(int,float)) and ehb>0))
+    tier_key=str(tier).casefold().replace("_","").replace(" ","")
+    tier_credit={"easy":0.2,"medium":0.5,"hard":1.0,"elite":1.6,"master":2.5,"grandmaster":3.0}.get(tier_key,0)
+    # Separate tier, speed and milestone dimensions; cap overlapping evidence.
+    mechanical=max(tier_credit,min(3,domains*0.65+gm_breadth*0.25))
+    speed=min(2.5,gm_speed*0.23+gm_breadth*0.28)
+    milestones=min(2.5,domains*0.65)
+    experience=min(1.5,sum(v>0 for v in advanced)*0.12+sum(min(v,50) for v in advanced)/1000)
+    volume=min(0.5,max(0,ehb)/2000) if isinstance(ehb,(int,float)) else 0
+    observed=mechanical+speed+milestones+experience+volume
+    meaningful=bool(any(metrics.values()) or domains or gm_speed or tier_credit or (isinstance(ehb,(int,float)) and ehb>0))
     if meaningful:
-        level=max(1,min(10,round(observed if claimed is None else 0.75*observed+0.25*claimed)))
+        level=max(1,min(10,round(observed if claimed is None else 0.85*observed+0.15*claimed)))
     else:
         level=claimed
     status="Unverified"
@@ -178,7 +181,7 @@ def render(rows):
         tx(650,y+9,labels[r["status"]],22,colors[r["status"]],True)
         fit(990,y+10,r["evidence"],550,23)
     y=315+row_h*len(rows)+12
-    tx(48,y,"Estimated overall skill combines experience, breadth, milestones and self-rating.",23,"#b8c4d3")
+    tx(48,y,"Mastery-weighted estimate: CA tier, speed tasks, milestones, experience and self-rating.",23,"#b8c4d3")
     tx(48,y+34,"*500+ completion does not prove solo; KC does not prove team size/invocation. Missing or unsynced log ≠ no completion.",20,"#b8c4d3")
     tx(48,y+65,"Ratings are estimates for team balancing; review before assigning teams.",21,"#b8c4d3")
     tx(48,y+100,"Novus Apex - Bingo Skill Review  |  WOM + RuneProfile  |  "+datetime.now(timezone.utc).strftime("%Y-%m-%d UTC"),21,"#e7bf86",True)
