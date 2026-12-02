@@ -11,9 +11,9 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v6"
-OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png"}
-FILE="novus_bingo_skill_crosscheck_20261202_gm_speed.png"
+KEY="bingo_skill_crosscheck_20261202_v7"
+OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png"}
+FILE="novus_bingo_skill_crosscheck_20261202_skill.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -96,11 +96,6 @@ def evaluate(entry,wom,clog,ca):
     sigil="purifying sigil" in items
     fang_kit="cursed phalanx" in items
     fang=fang_kit or "amascut's remnant" in tasks
-    hmt_kits=[label for name,label in (("holy ornament kit","Holy kit"),("sanguine ornament kit","Sanguine kit"),("sanguine dust","Sanguine dust")) if name in items]
-    cm_kits=[label for name,label in (("twisted ancestral colour kit","Twisted ancestral"),("metamorphic dust","Olm dust")) if name in items]
-    toa_kits=[]
-    toa_transmogs=items & {"ancient remnant","akkha\u0027s remnant","ba-ba\u0027s remnant","kephri\u0027s remnant","zebak\u0027s remnant"}
-    if toa_transmogs:toa_kits.append(f"450 ToA transmogs {len(toa_transmogs)}/5")
     inferno=(metrics["Inferno"] or 0)>0 or "infernal cape" in items
     colo=(metrics["Colo"] or 0)>0 or "dizana's quiver" in items
     contract="contractually unbound" in tasks
@@ -126,16 +121,16 @@ def evaluate(entry,wom,clog,ca):
     if inferno:evidence.append("Inferno")
     if colo:evidence.append("Quiver")
     if solo_tob:evidence.append("Solo ToB CA")
-    evidence.extend(hmt_kits+cm_kits+toa_kits)
     if str(tier).casefold() in {"master","grandmaster","grand_master"}:evidence.append(str(tier).replace("_"," ").title()+" CA")
     # Evidence-supported capability, not a claim that all content at a tier is mastered.
     level=None
     if any((metrics[x] or 0)>0 for x in ("Vorkath","Zulrah")):level=1
     if any((metrics[x] or 0)>0 for x in ("Hydra","Muspah")):level=2
-    if any((metrics[x] or 0)>0 for x in ("CG","ToA E")):level=5
-    if any((metrics[x] or 0)>0 for x in ("ToB","HMT","PNM","Doom","TFA")):level=6
-    if hmt_kits or cm_kits:level=max(level or 0,6)
-    if toa_transmogs:level=max(level or 0,7)
+    if any((metrics[x] or 0)>=10 for x in ("CG","ToA E")):level=max(level or 0,4)
+    advanced=[metrics[x] or 0 for x in ("ToB","HMT","PNM","Doom","TFA","ToA E","CM")]
+    if any(v>0 for v in advanced):level=max(level or 0,3)
+    if sum(v>=10 for v in advanced)>=2:level=max(level or 0,5)
+    if sum(v>=25 for v in advanced)>=3:level=max(level or 0,6)
     if fang:level=max(level or 0,8)
     if inferno or colo:level=max(level or 0,8)
     if blood or awake_count==4 or sigil or contract:level=max(level or 0,9)
