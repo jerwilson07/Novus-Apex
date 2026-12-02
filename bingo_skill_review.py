@@ -11,9 +11,9 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v5"
-OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png"}
-FILE="novus_bingo_skill_crosscheck_20261202_endgame.png"
+KEY="bingo_skill_crosscheck_20261202_v6"
+OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png"}
+FILE="novus_bingo_skill_crosscheck_20261202_gm_speed.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -105,7 +105,19 @@ def evaluate(entry,wom,clog,ca):
     colo=(metrics["Colo"] or 0)>0 or "dizana's quiver" in items
     contract="contractually unbound" in tasks
     solo_tob=any(t in {"solo theatre of blood","theatre of blood solo"} for t in tasks)
+    # Exact names verified against OSRS Wiki GM speed task list; no inferred PBs.
+    gm_speed_groups={
+        "Inferno":{"inferno speed-runner"},
+        "Colosseum":{"colosseum speed-runner"},
+        "ToB":{"theatre (duo) speed-runner","theatre (trio) speed-runner","theatre (4-scale) speed-runner","theatre (5-scale) speed-runner"},
+        "HMT":{"theatre: hm (5-scale) speed-runner"},
+        "PNM":{"phosani's speedrunner"},
+        "Doom":{"doom racer"},
+    }
+    gm_speed=sum(len(tasks & names) for names in gm_speed_groups.values())
+    gm_breadth=sum(bool(tasks & names) for names in gm_speed_groups.values())
     evidence=[]
+    if gm_speed:evidence.append(f"GM Speed x{gm_speed}")
     if blood:evidence.append("Blood kit")
     elif awake_count:evidence.append(f"Awakened {awake_count}/4")
     if sigil:evidence.append("Purifying sigil")
@@ -127,6 +139,8 @@ def evaluate(entry,wom,clog,ca):
     if fang:level=max(level or 0,8)
     if inferno or colo:level=max(level or 0,8)
     if blood or awake_count==4 or sigil or contract:level=max(level or 0,9)
+    if gm_speed:level=max(level or 0,8)
+    if gm_breadth>=3:level=max(level or 0,9)
     if solo_tob:level=10
     status="Unverified"
     if claimed is not None and level is not None:
