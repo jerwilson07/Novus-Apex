@@ -172,10 +172,7 @@ def render(rows):
 async def destination(bot):
     guild=bot.get_guild(GUILD_ID)
     if not guild:raise RuntimeError("Guild unavailable")
-    # Avoid guild.fetch_channels(): unrelated new Discord channel types can make it fail.
-    matches=[c for c in guild.text_channels if c.name=="bingo-planning"]
-    if len(matches)!=1:raise RuntimeError("Planning channel not uniquely resolved in gateway cache")
-    ch=await bot.fetch_channel(matches[0].id)
+    ch=await bot.fetch_channel(1567971718260326621)
     if not isinstance(ch,discord.TextChannel) or ch.guild.id!=GUILD_ID or ch.name!="bingo-planning":raise RuntimeError("Planning channel identity changed")
     if ch.permissions_for(guild.default_role).view_channel:raise RuntimeError("Public channel")
     if any(ch.permissions_for(r).view_channel for r in guild.roles if r.id not in STAFF_IDS and not r.is_bot_managed() and not r.permissions.administrator):raise RuntimeError("Nonstaff role access")
