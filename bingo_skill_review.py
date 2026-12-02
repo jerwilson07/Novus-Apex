@@ -11,9 +11,9 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v3"
-OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png"}
-FILE="novus_bingo_skill_crosscheck_20261202_milestones.png"
+KEY="bingo_skill_crosscheck_20261202_v4"
+OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png"}
+FILE="novus_bingo_skill_crosscheck_20261202_difficulty.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -98,7 +98,9 @@ def evaluate(entry,wom,clog,ca):
     fang=fang_kit or "amascut's remnant" in tasks
     hmt_kits=[label for name,label in (("holy ornament kit","Holy kit"),("sanguine ornament kit","Sanguine kit"),("sanguine dust","Sanguine dust")) if name in items]
     cm_kits=[label for name,label in (("twisted ancestral colour kit","Twisted ancestral"),("metamorphic dust","Olm dust")) if name in items]
-    toa_kits=[label for name,label in (("masori crafting kit","Masori kit"),("menaphite ornament kit","Menaphite kit"),("ancient remnant","Ancient remnant")) if name in items]
+    toa_kits=[label for name,label in (("masori crafting kit","350 ToA kit"),("menaphite ornament kit","425 ToA kit")) if name in items]
+    toa_transmogs=items & {"ancient remnant","akkha\u0027s remnant","ba-ba\u0027s remnant","kephri\u0027s remnant","zebak\u0027s remnant"}
+    if toa_transmogs:toa_kits.append(f"450 ToA transmogs {len(toa_transmogs)}/5")
     inferno=(metrics["Inferno"] or 0)>0 or "infernal cape" in items
     colo=(metrics["Colo"] or 0)>0 or "dizana's quiver" in items
     contract="contractually unbound" in tasks
@@ -108,7 +110,7 @@ def evaluate(entry,wom,clog,ca):
     elif awake_count:evidence.append(f"Awakened {awake_count}/4")
     if sigil:evidence.append("Purifying sigil")
     elif contract:evidence.append("Yama contract CA")
-    if fang:evidence.append("Fang kit" if fang_kit else "500+ ToA proof*")
+    if fang:evidence.append("500 ToA Fang kit" if fang_kit else "500+ ToA proof*")
     if inferno:evidence.append("Inferno")
     if colo:evidence.append("Quiver")
     if solo_tob:evidence.append("Solo ToB CA")
@@ -121,7 +123,8 @@ def evaluate(entry,wom,clog,ca):
     if any((metrics[x] or 0)>0 for x in ("CG","ToA E")):level=5
     if any((metrics[x] or 0)>0 for x in ("ToB","HMT","PNM","Doom","TFA")):level=6
     if hmt_kits or cm_kits:level=max(level or 0,6)
-    if "masori crafting kit" in items or "menaphite ornament kit" in items:level=max(level or 0,6)
+    if "masori crafting kit" in items:level=max(level or 0,6)
+    if "menaphite ornament kit" in items or toa_transmogs:level=max(level or 0,7)
     if fang:level=max(level or 0,7)
     if inferno or colo:level=max(level or 0,8)
     if blood or awake_count==4 or sigil or contract:level=max(level or 0,9)
