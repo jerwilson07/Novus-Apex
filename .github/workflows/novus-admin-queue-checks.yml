@@ -1,0 +1,26 @@
+name: Novus admin queue checks
+on:
+  push:
+    branches: [novus-admin-queue-v1]
+  pull_request:
+    branches: [main]
+    paths:
+      - novus_admin_queue.py
+      - test_novus_admin_queue.py
+      - bot.py
+      - requirements.txt
+      - .github/workflows/novus-admin-queue-checks.yml
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m py_compile novus_admin_queue.py bot.py test_novus_admin_queue.py
+      - run: python -m unittest -v test_novus_admin_queue

@@ -797,6 +797,10 @@ class PB(commands.Bot):
   else:await self.tree.sync()
 
  async def close(self):
+  admin_task=getattr(self,"_novus_admin_task",None)
+  if admin_task:
+   admin_task.cancel()
+   await asyncio.gather(admin_task,return_exceptions=True)
   milestone_task=getattr(self,"_bingo_milestone_task",None)
   if milestone_task:
    milestone_task.cancel()
@@ -2650,6 +2654,8 @@ async def on_ready():
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
  bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
+ from novus_admin_queue import run as run_novus_admin_queue
+ bot._novus_admin_task=asyncio.create_task(run_novus_admin_queue(bot,store,render_bingo_registration_dashboard),name="novus-private-admin-queue")
  start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
  start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
  start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
