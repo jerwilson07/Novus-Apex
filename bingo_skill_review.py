@@ -11,9 +11,9 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v13"
-OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png","novus_bingo_skill_crosscheck_20261202_overall.png","novus_bingo_skill_crosscheck_20261202_mastery.png","novus_bingo_skill_crosscheck_20261202_calibrated.png","novus_bingo_skill_crosscheck_20261202_final_review.png","novus_bingo_skill_crosscheck_20261202_independent.png"}
-FILE="novus_bingo_skill_crosscheck_20261202_breadth.png"
+KEY="bingo_skill_crosscheck_20261202_v14"
+OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png","novus_bingo_skill_crosscheck_20261202_overall.png","novus_bingo_skill_crosscheck_20261202_mastery.png","novus_bingo_skill_crosscheck_20261202_calibrated.png","novus_bingo_skill_crosscheck_20261202_final_review.png","novus_bingo_skill_crosscheck_20261202_independent.png","novus_bingo_skill_crosscheck_20261202_breadth.png"}
+FILE="novus_bingo_skill_crosscheck_20261202_staff_review.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -151,7 +151,7 @@ def evaluate(entry,wom,clog,ca):
     if normalize_rsn(rsn)=="knightsilver":
         level=6
         meaningful=True
-        evidence.insert(0,"ToB specialization; staff review")
+        evidence.insert(0,"ToB specialization")
     status="Unverified"
     if meaningful and claimed is not None:
         if level-claimed>=2:status="Higher evidence"
@@ -177,7 +177,7 @@ def render(rows):
     labels={"Higher evidence":"Underrated themselves","Review claim":"Review discrepancy","Broadly aligned":"Broadly aligned","Unverified":"Insufficient data"}
     cnt=Counter(r["status"] for r in rows)
     tx(48,30,"NOVUS BINGO 2027  |  PVM SKILL CROSS-CHECK",43,"#e7bf86",True)
-    tx(50,94,f'{len(rows)} unique signups  •  WOM {sum(r["wom"] for r in rows)}/{len(rows)}  •  CA tasks {sum(r["ca"] for r in rows)}/{len(rows)}  •  Collection positives {sum(r["clog"] for r in rows)}/{len(rows)}',26)
+    tx(50,94,f"{len(rows)} unique signups",26)
     tx(50,139,"Team-balancing review • estimated overall PvM proficiency",24,"#aab7c9")
     for i,k in enumerate(colors):
         x=50+i*380;d.rounded_rectangle((x,182,x+360,247),radius=10,fill="#262d38")
