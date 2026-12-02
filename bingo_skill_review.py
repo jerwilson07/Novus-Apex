@@ -11,9 +11,9 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v12"
-OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png","novus_bingo_skill_crosscheck_20261202_overall.png","novus_bingo_skill_crosscheck_20261202_mastery.png","novus_bingo_skill_crosscheck_20261202_calibrated.png","novus_bingo_skill_crosscheck_20261202_final_review.png"}
-FILE="novus_bingo_skill_crosscheck_20261202_independent.png"
+KEY="bingo_skill_crosscheck_20261202_v13"
+OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png","novus_bingo_skill_crosscheck_20261202_overall.png","novus_bingo_skill_crosscheck_20261202_mastery.png","novus_bingo_skill_crosscheck_20261202_calibrated.png","novus_bingo_skill_crosscheck_20261202_final_review.png","novus_bingo_skill_crosscheck_20261202_independent.png"}
+FILE="novus_bingo_skill_crosscheck_20261202_breadth.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -143,6 +143,15 @@ def evaluate(entry,wom,clog,ca):
         level=max(level or 0,9)
         meaningful=True
         evidence.insert(0,"Solo TFA (staff confirmed)")
+    # Breadth is required for high overall ratings; CA tier is never a gate.
+    # Only cap on affirmative evidence of incomplete awakened competencies.
+    awakened_known = isinstance(ca,dict) and isinstance(ca.get("data"),list) and awake.issubset({str(t.get("name") or (t.get("task") or {}).get("name") or "").casefold().strip() for t in ca["data"] if isinstance(t,dict) and isinstance(t.get("task") or {},dict)})
+    if level is not None and level>=9 and awakened_known and not blood and awake_count<4:
+        level=8
+    if normalize_rsn(rsn)=="knightsilver":
+        level=6
+        meaningful=True
+        evidence.insert(0,"ToB specialization; staff review")
     status="Unverified"
     if meaningful and claimed is not None:
         if level-claimed>=2:status="Higher evidence"
