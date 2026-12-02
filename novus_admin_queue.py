@@ -190,8 +190,25 @@ async def perform(bot, store, render, action, channel_id):
 
 async def handle_issue(bot, store, render, session, base, repo_id, issue, channel_id):
     issue_id, number = issue["id"], issue["number"]
+    # Read the current issue and reject renamed requests. The issue author alone
+    # is insufficient if another repository collaborator can edit the title.
+    current = await request(session, "GET", f"{base}/issues/{number}")
+    if (current.get("id") != issue_id or current.get("title") != issue["title"]
+            or current.get("state") != "open" or (current.get("body") or "").strip()
+            or current.get("user", {}).get("id") != issue["user"]["id"]):
+        return
     async with store.lock:
         row = await store.one("SELECT state,result,notified FROM novus_admin_requests WHERE issue_id=?", (issue_id,))
+    if not row:
+        if current.get("created_at") != current.get("updated_at"):
+            log.warning("Admin queue ignored modified request issue=%d", number)
+            return
+        events = await request(session, "GET", f"{base}/issues/{number}/events",
+                               params={"per_page": 100})
+        if not isinstance(events, list) or events:
+            log.warning("Admin queue ignored request with prior issue events issue=%d", number)
+            return
+    async with store.lock:
         if not row:
             await store.conn.execute("INSERT INTO novus_admin_requests(issue_id,state) VALUES (?,'running')", (issue_id,))
             await store.conn.commit()
