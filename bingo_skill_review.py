@@ -172,10 +172,11 @@ def render(rows):
 async def destination(bot):
     guild=bot.get_guild(GUILD_ID)
     if not guild:raise RuntimeError("Guild unavailable")
-    channels=await guild.fetch_channels()
-    matches=[c for c in channels if isinstance(c,discord.TextChannel) and c.name=="bingo-planning"]
-    if len(matches)!=1:raise RuntimeError("Planning channel not uniquely resolved")
-    ch=matches[0]
+    # Avoid guild.fetch_channels(): unrelated new Discord channel types can make it fail.
+    matches=[c for c in guild.text_channels if c.name=="bingo-planning"]
+    if len(matches)!=1:raise RuntimeError("Planning channel not uniquely resolved in gateway cache")
+    ch=await bot.fetch_channel(matches[0].id)
+    if not isinstance(ch,discord.TextChannel) or ch.guild.id!=GUILD_ID or ch.name!="bingo-planning":raise RuntimeError("Planning channel identity changed")
     if ch.permissions_for(guild.default_role).view_channel:raise RuntimeError("Public channel")
     if any(ch.permissions_for(r).view_channel for r in guild.roles if r.id not in STAFF_IDS and not r.is_bot_managed() and not r.permissions.administrator):raise RuntimeError("Nonstaff role access")
     for target,ow in ch.overwrites.items():
@@ -186,13 +187,16 @@ async def destination(bot):
     return ch
 
 async def run(bot,store):
+    stage="startup"
     try:
         await bot.wait_until_ready()
         async with store.lock:
             await store.conn.execute("CREATE TABLE IF NOT EXISTS bingo_skill_review_delivery (name TEXT PRIMARY KEY, message_id INTEGER NOT NULL)")
             await store.conn.commit()
             if await store.one("SELECT message_id FROM bingo_skill_review_delivery WHERE name=?",(KEY,)):return
+        stage="destination"
         ch=await destination(bot)
+        stage="history"
         async for msg in ch.history(limit=150):
             if msg.author.id==bot.user.id and any(a.filename==FILE for a in msg.attachments):
                 async with store.lock:
@@ -200,6 +204,7 @@ async def run(bot,store):
                 log.info("Bingo skill crosscheck graphic already delivered message=%s",msg.id)
                 return
         log.info("Bingo skill crosscheck starting; staff-only destination verified channel=%s",ch.id)
+        stage="profile and signup retrieval"
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=35),headers={"User-Agent":"NovusApex/1.0 (OSRS clan skill review)"}) as session:
             entries=latest(await get_rows(read_credentials(),session))
             if not entries or len(entries)>200:raise RuntimeError("Unexpected registration count")
@@ -232,19 +237,23 @@ async def run(bot,store):
                     out[name]=(cl,ca)
                 return out
             wom,rp=await asyncio.gather(get_wom(),get_rp())
+        stage="evidence evaluation"
         rows=[]
         for e in entries:
             name=normalize_rsn(e["rsn"]); cl,ca=rp.get(name,(None,None))
             rows.append(evaluate(e,wom.get(name),cl,ca))
         if not any(r["wom"] or r["ca"] or r["clog"] for r in rows):raise RuntimeError("No verifiable player data")
+        stage="graphic rendering"
         im=await asyncio.to_thread(render,rows)
+        stage="final destination and send"
         ch=await destination(bot)
         msg=await ch.send(file=discord.File(im,filename=FILE),allowed_mentions=discord.AllowedMentions.none())
         async with store.lock:
             await store.conn.execute("INSERT OR IGNORE INTO bingo_skill_review_delivery VALUES (?,?)",(KEY,msg.id));await store.conn.commit()
+        stage="readback"
         confirmed=await ch.fetch_message(msg.id)
         if confirmed.author.id!=bot.user.id or not any(a.filename==FILE for a in confirmed.attachments):raise RuntimeError("Attachment readback failed")
         log.info("Bingo skill crosscheck graphic delivered verified channel=%s message=%s participants=%d WOM=%d CA=%d collection=%d",ch.id,msg.id,len(rows),sum(r["wom"] for r in rows),sum(r["ca"] for r in rows),sum(r["clog"] for r in rows))
     except asyncio.CancelledError:raise
     except Exception as exc:
-        log.warning("Bingo skill crosscheck withheld or failed (%s): %s",type(exc).__name__,str(exc) if isinstance(exc,RuntimeError) else "see diagnostic type")
+        log.warning("Bingo skill crosscheck withheld or failed stage=%s (%s): %s",stage,type(exc).__name__,str(exc) if isinstance(exc,(RuntimeError,discord.InvalidData)) else "see diagnostic type")
