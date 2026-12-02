@@ -175,10 +175,12 @@ async def destination(bot):
     ch=await bot.fetch_channel(1567971718260326621)
     if not isinstance(ch,discord.TextChannel) or ch.guild.id!=GUILD_ID or ch.name!="bingo-planning":raise RuntimeError("Planning channel identity changed")
     if ch.permissions_for(guild.default_role).view_channel:raise RuntimeError("Public channel")
-    if any(ch.permissions_for(r).view_channel for r in guild.roles if r.id not in STAFF_IDS and not r.is_bot_managed() and not r.permissions.administrator):raise RuntimeError("Nonstaff role access")
+    # Event Coordinator is explicitly authorized for this private planning channel only.
+    planning_staff_ids = STAFF_IDS | {1555579727031435436}
+    if any(ch.permissions_for(r).view_channel for r in guild.roles if r.id not in planning_staff_ids and not r.is_bot_managed() and not r.permissions.administrator):raise RuntimeError("Nonstaff role access")
     for target,ow in ch.overwrites.items():
         if ow.view_channel is True and not isinstance(target,discord.Role):
-            if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):
+            if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in planning_staff_ids for r in target.roles)):
                 raise RuntimeError("Nonstaff member access")
     if not guild.me or not all(getattr(ch.permissions_for(guild.me),p) for p in ("view_channel","send_messages","attach_files","read_message_history")):raise RuntimeError("Missing channel permissions")
     return ch
