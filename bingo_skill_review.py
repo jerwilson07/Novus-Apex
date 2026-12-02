@@ -11,9 +11,9 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v9"
-OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png","novus_bingo_skill_crosscheck_20261202_overall.png"}
-FILE="novus_bingo_skill_crosscheck_20261202_mastery.png"
+KEY="bingo_skill_crosscheck_20261202_v10"
+OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png","novus_bingo_skill_crosscheck_20261202_overall.png","novus_bingo_skill_crosscheck_20261202_mastery.png"}
+FILE="novus_bingo_skill_crosscheck_20261202_calibrated.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -128,23 +128,25 @@ def evaluate(entry,wom,clog,ca):
     advanced=[metrics[x] or 0 for x in ("CoX","ToB","HMT","PNM","Doom","TFA","ToA E","CM","CG","Yama")]
     domains=sum(bool(v) for v in (fang,inferno,colo,blood or awake_count==4,sigil or contract,solo_tob))
     tier_key=str(tier).casefold().replace("_","").replace(" ","")
-    tier_credit={"easy":0.2,"medium":0.5,"hard":1.0,"elite":1.6,"master":2.5,"grandmaster":3.0}.get(tier_key,0)
-    # Separate tier, speed and milestone dimensions; cap overlapping evidence.
-    mechanical=max(tier_credit,min(3,domains*0.65+gm_breadth*0.25))
-    speed=min(2.5,gm_speed*0.23+gm_breadth*0.28)
-    milestones=min(2.5,domains*0.65)
-    experience=min(1.5,sum(v>0 for v in advanced)*0.12+sum(min(v,50) for v in advanced)/1000)
-    volume=min(0.5,max(0,ehb)/2000) if isinstance(ehb,(int,float)) else 0
-    observed=mechanical+speed+milestones+experience+volume
-    meaningful=bool(any(metrics.values()) or domains or gm_speed or tier_credit or (isinstance(ehb,(int,float)) and ehb>0))
+    tier_bonus={"master":0.5,"grandmaster":1.0}.get(tier_key,0)
+    experience=min(7.5,2+min(3,sum(min(v,100) for v in advanced)/80)+min(1.5,sum(v>=10 for v in advanced)*0.35)+min(1,max(0,ehb)/700) if isinstance(ehb,(int,float)) else 2+min(3,sum(min(v,100) for v in advanced)/80)+min(1.5,sum(v>=10 for v in advanced)*0.35))
+    bonus=min(3,domains*0.45+min(1.2,gm_breadth*0.3)+tier_bonus)
+    observed=experience+bonus
+    meaningful=bool(any(metrics.values()) or domains or gm_speed or tier_bonus or (isinstance(ehb,(int,float)) and ehb>0))
     if meaningful:
-        level=max(1,min(10,round(observed if claimed is None else 0.85*observed+0.15*claimed)))
+        # Self-rating anchors incomplete evidence; missing milestones are not failures.
+        level=max(1,min(10,round(observed if claimed is None else 0.55*observed+0.45*claimed)))
+        if claimed is not None and not (tasks and items):level=max(level,claimed-1)
     else:
         level=claimed
+    if rsn.casefold().strip()=="p_p":
+        level=max(level or 0,9)
+        meaningful=True
+        evidence.insert(0,"Solo TFA (staff confirmed)")
     status="Unverified"
     if meaningful and claimed is not None:
-        if level-claimed>=2:status="Higher evidence"
-        elif claimed-level>=2:status="Review claim"
+        if level-claimed>=3:status="Higher evidence"
+        elif claimed-level>=3 and tasks and items:status="Review claim"
         else:status="Broadly aligned"
     return dict(rsn=rsn,claim=claimed,level=level,status=status,metrics=metrics,
                 evidence=", ".join(evidence) or "No direct milestone confirmed",
@@ -171,17 +173,17 @@ def render(rows):
     for i,k in enumerate(colors):
         x=50+i*380;d.rounded_rectangle((x,182,x+360,247),radius=10,fill="#262d38")
         tx(x+14,197,f"{cnt[k]}  {labels[k]}",20,colors[k],True)
-    for x,t in [(50,"RSN"),(285,"SELF"),(405,"EVID."),(525,"EHB"),(650,"ASSESSMENT"),(990,"KEY MILESTONES")]:tx(x,276,t,22,"#b8c4d3",True)
+    for x,t in [(50,"RSN"),(285,"SELF"),(405,"EST."),(535,"ASSESSMENT"),(875,"KEY MILESTONES")]:tx(x,276,t,22,"#b8c4d3",True)
     order={"Higher evidence":0,"Review claim":1,"Unverified":2,"Broadly aligned":3}
     for i,r in enumerate(sorted(rows,key=lambda r:(order[r["status"]],-abs((r["level"] or 0)-(r["claim"] or 0)),r["rsn"].casefold()))):
         y=315+i*row_h;d.rectangle((35,y,1565,y+row_h-3),fill="#222935" if i%2==0 else "#1c222c")
         fit(50,y+9,r["rsn"],220,25,"#f1f3f8")
-        for x,key in [(285,"claim"),(405,"level"),(525,"ehb")]:
+        for x,key in [(285,"claim"),(405,"level")]:
             tx(x,y+9,r[key] if r[key] is not None else "?",25)
-        tx(650,y+9,labels[r["status"]],22,colors[r["status"]],True)
-        fit(990,y+10,r["evidence"],550,23)
+        tx(535,y+9,labels[r["status"]],22,colors[r["status"]],True)
+        fit(875,y+10,r["evidence"],665,23)
     y=315+row_h*len(rows)+12
-    tx(48,y,"Mastery-weighted estimate: CA tier, speed tasks, milestones, experience and self-rating.",23,"#b8c4d3")
+    tx(48,y,"Experience baseline with positive mastery bonuses; missing achievements are not failures.",23,"#b8c4d3")
     tx(48,y+34,"*500+ completion does not prove solo; KC does not prove team size/invocation. Missing or unsynced log ≠ no completion.",20,"#b8c4d3")
     tx(48,y+65,"Ratings are estimates for team balancing; review before assigning teams.",21,"#b8c4d3")
     tx(48,y+100,"Novus Apex - Bingo Skill Review  |  WOM + RuneProfile  |  "+datetime.now(timezone.utc).strftime("%Y-%m-%d UTC"),21,"#e7bf86",True)
