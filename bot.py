@@ -2650,6 +2650,8 @@ async def on_ready():
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
  bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
+ from bingo_skill_review import run as run_bingo_skill_review
+ start_logged_task(run_bingo_skill_review(bot,store),name="bingo-skill-review-one-time")
  start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
  start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
  start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
