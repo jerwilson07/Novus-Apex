@@ -125,11 +125,24 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                 one = SimpleNamespace(id=111, display_name="One")
                 two = SimpleNamespace(id=222, display_name="Two")
                 three = SimpleNamespace(id=333, display_name="Three")
-                db = SimpleNamespace(add_once=AsyncMock(return_value=(7,True)), attach_review=AsyncMock(),
-                                     one=AsyncMock(return_value=record()))
-                channel = SimpleNamespace(id=1, send=AsyncMock(return_value=SimpleNamespace(id=2)))
+                def read_pb(_query, parameters):
+                    return record(id=parameters[0], guild=i.guild_id, review_message=None,
+                                  created="2026-11-12T12:00:00+00:00")
+
+                db = SimpleNamespace(add_once=AsyncMock(side_effect=[(7, True), (8, True)]),
+                                     attach_review=AsyncMock(), one=AsyncMock(side_effect=read_pb))
+
+                async def empty_history(**kwargs):
+                    for message in ():
+                        yield message
+
+                guild = SimpleNamespace(id=i.guild_id, default_role=object())
+                channel = SimpleNamespace(id=1, guild=guild, history=empty_history,
+                                          permissions_for=Mock(return_value=SimpleNamespace(view_channel=False)),
+                                          send=AsyncMock(return_value=SimpleNamespace(id=2)))
                 with (patch.object(bot, "store", db), patch.object(bot.bot, "get_channel", return_value=channel),
                       patch.object(bot.Review, "make", new_callable=AsyncMock),
+                      patch.object(bot, "cache_proof_date", new_callable=AsyncMock),
                       patch.object(bot, "datetime", wraps=datetime) as clock):
                     clock.now.return_value = datetime(2026, 11, 13, tzinfo=timezone.utc)
                     for players in ([one, two, three], [one], [one, two]):
@@ -139,6 +152,9 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("no more than two",
                                   i.response.send_message.await_args.args[0])
                     self.assertEqual(db.add_once.await_count, 2)
+                    self.assertEqual(channel.send.await_count, 2)
+                    self.assertEqual([call.args for call in db.attach_review.await_args_list],
+                                     [(7, 1, 2), (8, 1, 2)])
                     self.assertEqual([call.args[3:8] for call in db.add_once.await_args_list], [
                         ("Bosses", activity, "Standard", "One", "111"),
                         ("Bosses", activity, "Standard", "One, Two", "111,222"),
