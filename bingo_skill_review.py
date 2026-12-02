@@ -11,8 +11,10 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v1"
-FILE="novus_bingo_skill_crosscheck_20261202.png"
+OLD_KEY="bingo_skill_crosscheck_20261202_v1"
+KEY="bingo_skill_crosscheck_20261202_v2"
+OLD_FILE="novus_bingo_skill_crosscheck_20261202.png"
+FILE="novus_bingo_skill_crosscheck_20261202_clean.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -132,7 +134,7 @@ def evaluate(entry,wom,clog,ca):
                 wom=bool(bosses),ca=bool(tasks),clog=bool(items),age=age)
 
 def render(rows):
-    W=1600; row_h=85; H=315+row_h*len(rows)+155
+    W=1600; row_h=52; H=315+row_h*len(rows)+155
     im=Image.new("RGB",(W,H),"#141820");d=ImageDraw.Draw(im)
     def font(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
     def tx(x,y,t,n=24,col="#e9eef5",b=False):d.text((x,y),str(t),font=font(n,b),fill=col)
@@ -142,30 +144,28 @@ def render(rows):
             while len(t)>1 and d.textlength(t+"…",font=font(n))>width:t=t[:-1]
             t+="…"
         tx(x,y,t,n,col)
-    colors={"Higher evidence":"#e7b766","Review claim":"#e7b766","Broadly aligned":"#83c4ab","Unverified":"#a5aebd"}
+    colors={"Higher evidence":"#83c4ab","Review claim":"#e7b766","Broadly aligned":"#8cafcb","Unverified":"#a5aebd"}
+    labels={"Higher evidence":"Underrated themselves","Review claim":"Overestimated skill level","Broadly aligned":"Accurately rated","Unverified":"Insufficient data"}
     cnt=Counter(r["status"] for r in rows)
     tx(48,30,"NOVUS BINGO 2027  |  PVM SKILL CROSS-CHECK",43,"#e7bf86",True)
     tx(50,94,f'{len(rows)} signups  •  WOM {sum(r["wom"] for r in rows)}/{len(rows)}  •  CA tasks {sum(r["ca"] for r in rows)}/{len(rows)}  •  Collection positives {sum(r["clog"] for r in rows)}/{len(rows)}',26)
     tx(50,139,"Team-balancing review • observed capability, not proof of honesty or overall mastery",24,"#aab7c9")
     for i,k in enumerate(colors):
         x=50+i*380;d.rounded_rectangle((x,182,x+360,247),radius=10,fill="#262d38")
-        tx(x+14,197,f"{cnt[k]}  {k}",25,colors[k],True)
-    for x,t in [(50,"RSN"),(285,"SELF"),(405,"EVID."),(525,"EHB"),(650,"ASSESSMENT"),(990,"MILESTONES / DATA")]:tx(x,276,t,22,"#b8c4d3",True)
+        tx(x+14,197,f"{cnt[k]}  {labels[k]}",20,colors[k],True)
+    for x,t in [(50,"RSN"),(285,"SELF"),(405,"EVID."),(525,"EHB"),(650,"ASSESSMENT"),(990,"KEY MILESTONES")]:tx(x,276,t,22,"#b8c4d3",True)
     order={"Higher evidence":0,"Review claim":1,"Unverified":2,"Broadly aligned":3}
     for i,r in enumerate(sorted(rows,key=lambda r:(order[r["status"]],-abs((r["level"] or 0)-(r["claim"] or 0)),r["rsn"].casefold()))):
         y=315+i*row_h;d.rectangle((35,y,1565,y+row_h-3),fill="#222935" if i%2==0 else "#1c222c")
         fit(50,y+9,r["rsn"],220,25,"#f1f3f8")
         for x,key in [(285,"claim"),(405,"level"),(525,"ehb")]:
             tx(x,y+9,r[key] if r[key] is not None else "?",25)
-        tx(650,y+9,r["status"],23,colors[r["status"]],True)
+        tx(650,y+9,labels[r["status"]],22,colors[r["status"]],True)
         fit(990,y+10,r["evidence"],550,23)
-        vals="  ".join(f"{k} {v if v is not None else '?'}" for k,v in r["metrics"].items() if k in ("CoX","CM","ToB","HMT","ToA E","TFA","PNM","Doom","Inferno","Colo","Yama"))
-        fit(50,y+45,vals,1150,21)
-        fit(1250,y+45,"WOM "+(str(r["age"])+"d" if r["age"] is not None else "?")+" | CA "+("yes" if r["ca"] else "?"),290,19)
     y=315+row_h*len(rows)+12
     tx(48,y,"Evidence level = highest observed tier; ±2 is a review flag, not a confirmed misrating.",23,"#b8c4d3")
     tx(48,y+34,"*500+ completion does not prove solo; KC does not prove team size/invocation. Missing or unsynced log ≠ no completion.",20,"#b8c4d3")
-    tx(48,y+65,"Higher evidence may reflect uneven experience across encounters; review before assigning teams.",21,"#b8c4d3")
+    tx(48,y+65,"Ratings are estimates for team balancing; review before assigning teams.",21,"#b8c4d3")
     tx(48,y+100,"Novus Apex - Bingo Skill Review  |  WOM + RuneProfile  |  "+datetime.now(timezone.utc).strftime("%Y-%m-%d UTC"),21,"#e7bf86",True)
     b=BytesIO();im.save(b,format="PNG",optimize=True);b.seek(0);return b
 
@@ -193,11 +193,17 @@ async def run(bot,store):
             await store.conn.execute("CREATE TABLE IF NOT EXISTS bingo_skill_review_delivery (name TEXT PRIMARY KEY, message_id INTEGER NOT NULL)")
             await store.conn.commit()
             if await store.one("SELECT message_id FROM bingo_skill_review_delivery WHERE name=?",(KEY,)):return
+            old=await store.one("SELECT message_id FROM bingo_skill_review_delivery WHERE name=?",(OLD_KEY,))
+        if not old:raise RuntimeError("Original report delivery record missing")
         stage="destination"
         ch=await destination(bot)
+        stage="original report validation"
+        original=await ch.fetch_message(int(old[0]))
+        if original.author.id!=bot.user.id or not any(a.filename==OLD_FILE for a in original.attachments):raise RuntimeError("Original report identity mismatch")
         stage="history"
         async for msg in ch.history(limit=150):
             if msg.author.id==bot.user.id and any(a.filename==FILE for a in msg.attachments):
+                await original.delete()
                 async with store.lock:
                     await store.conn.execute("INSERT OR IGNORE INTO bingo_skill_review_delivery VALUES (?,?)",(KEY,msg.id));await store.conn.commit()
                 log.info("Bingo skill crosscheck graphic already delivered message=%s",msg.id)
@@ -247,11 +253,13 @@ async def run(bot,store):
         stage="final destination and send"
         ch=await destination(bot)
         msg=await ch.send(file=discord.File(im,filename=FILE),allowed_mentions=discord.AllowedMentions.none())
-        async with store.lock:
-            await store.conn.execute("INSERT OR IGNORE INTO bingo_skill_review_delivery VALUES (?,?)",(KEY,msg.id));await store.conn.commit()
         stage="readback"
         confirmed=await ch.fetch_message(msg.id)
         if confirmed.author.id!=bot.user.id or not any(a.filename==FILE for a in confirmed.attachments):raise RuntimeError("Attachment readback failed")
+        stage="remove original report"
+        await original.delete()
+        async with store.lock:
+            await store.conn.execute("INSERT OR IGNORE INTO bingo_skill_review_delivery VALUES (?,?)",(KEY,msg.id));await store.conn.commit()
         log.info("Bingo skill crosscheck graphic delivered verified channel=%s message=%s participants=%d WOM=%d CA=%d collection=%d",ch.id,msg.id,len(rows),sum(r["wom"] for r in rows),sum(r["ca"] for r in rows),sum(r["clog"] for r in rows))
     except asyncio.CancelledError:raise
     except Exception as exc:
