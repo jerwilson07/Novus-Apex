@@ -11,10 +11,9 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-OLD_KEY="bingo_skill_crosscheck_20261202_v1"
-KEY="bingo_skill_crosscheck_20261202_v2"
-OLD_FILE="novus_bingo_skill_crosscheck_20261202.png"
-FILE="novus_bingo_skill_crosscheck_20261202_clean.png"
+KEY="bingo_skill_crosscheck_20261202_v3"
+OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png"}
+FILE="novus_bingo_skill_crosscheck_20261202_milestones.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -95,7 +94,11 @@ def evaluate(entry,wom,clog,ca):
     awake_count=len(awake&tasks)
     blood="ancient blood ornament kit" in items
     sigil="purifying sigil" in items
-    fang="cursed phalanx" in items or "amascut's remnant" in tasks
+    fang_kit="cursed phalanx" in items
+    fang=fang_kit or "amascut's remnant" in tasks
+    hmt_kits=[label for name,label in (("holy ornament kit","Holy kit"),("sanguine ornament kit","Sanguine kit"),("sanguine dust","Sanguine dust")) if name in items]
+    cm_kits=[label for name,label in (("twisted ancestral colour kit","Twisted ancestral"),("metamorphic dust","Olm dust")) if name in items]
+    toa_kits=[label for name,label in (("masori crafting kit","Masori kit"),("menaphite ornament kit","Menaphite kit"),("ancient remnant","Ancient remnant")) if name in items]
     inferno=(metrics["Inferno"] or 0)>0 or "infernal cape" in items
     colo=(metrics["Colo"] or 0)>0 or "dizana's quiver" in items
     contract="contractually unbound" in tasks
@@ -105,17 +108,20 @@ def evaluate(entry,wom,clog,ca):
     elif awake_count:evidence.append(f"Awakened {awake_count}/4")
     if sigil:evidence.append("Purifying sigil")
     elif contract:evidence.append("Yama contract CA")
-    if fang:evidence.append("500+ ToA proof*")
+    if fang:evidence.append("Fang kit" if fang_kit else "500+ ToA proof*")
     if inferno:evidence.append("Inferno")
     if colo:evidence.append("Quiver")
     if solo_tob:evidence.append("Solo ToB CA")
-    if tier:evidence.append(str(tier)+" CA")
+    evidence.extend(hmt_kits+cm_kits+toa_kits)
+    if str(tier).casefold() in {"master","grandmaster","grand_master"}:evidence.append(str(tier).replace("_"," ").title()+" CA")
     # Evidence-supported capability, not a claim that all content at a tier is mastered.
     level=None
     if any((metrics[x] or 0)>0 for x in ("Vorkath","Zulrah")):level=1
     if any((metrics[x] or 0)>0 for x in ("Hydra","Muspah")):level=2
     if any((metrics[x] or 0)>0 for x in ("CG","ToA E")):level=5
     if any((metrics[x] or 0)>0 for x in ("ToB","HMT","PNM","Doom","TFA")):level=6
+    if hmt_kits or cm_kits:level=max(level or 0,6)
+    if "masori crafting kit" in items or "menaphite ornament kit" in items:level=max(level or 0,6)
     if fang:level=max(level or 0,7)
     if inferno or colo:level=max(level or 0,8)
     if blood or awake_count==4 or sigil or contract:level=max(level or 0,9)
@@ -193,21 +199,22 @@ async def run(bot,store):
             await store.conn.execute("CREATE TABLE IF NOT EXISTS bingo_skill_review_delivery (name TEXT PRIMARY KEY, message_id INTEGER NOT NULL)")
             await store.conn.commit()
             if await store.one("SELECT message_id FROM bingo_skill_review_delivery WHERE name=?",(KEY,)):return
-            old=await store.one("SELECT message_id FROM bingo_skill_review_delivery WHERE name=?",(OLD_KEY,))
-        if not old:raise RuntimeError("Original report delivery record missing")
+
         stage="destination"
         ch=await destination(bot)
         stage="original report validation"
-        original=await ch.fetch_message(int(old[0]))
-        if original.author.id!=bot.user.id or not any(a.filename==OLD_FILE for a in original.attachments):raise RuntimeError("Original report identity mismatch")
-        stage="history"
+        originals=[]
+        existing=None
         async for msg in ch.history(limit=150):
-            if msg.author.id==bot.user.id and any(a.filename==FILE for a in msg.attachments):
-                await original.delete()
-                async with store.lock:
-                    await store.conn.execute("INSERT OR IGNORE INTO bingo_skill_review_delivery VALUES (?,?)",(KEY,msg.id));await store.conn.commit()
-                log.info("Bingo skill crosscheck graphic already delivered message=%s",msg.id)
-                return
+            if msg.author.id!=bot.user.id:continue
+            if any(a.filename in OLD_FILES for a in msg.attachments):originals.append(msg)
+            if any(a.filename==FILE for a in msg.attachments):existing=msg
+        if existing:
+            for original in originals:await original.delete()
+            async with store.lock:
+                await store.conn.execute("INSERT OR IGNORE INTO bingo_skill_review_delivery VALUES (?,?)",(KEY,existing.id));await store.conn.commit()
+            return
+        if not originals:raise RuntimeError("Original report not found")
         log.info("Bingo skill crosscheck starting; staff-only destination verified channel=%s",ch.id)
         stage="profile and signup retrieval"
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=35),headers={"User-Agent":"NovusApex/1.0 (OSRS clan skill review)"}) as session:
@@ -257,7 +264,7 @@ async def run(bot,store):
         confirmed=await ch.fetch_message(msg.id)
         if confirmed.author.id!=bot.user.id or not any(a.filename==FILE for a in confirmed.attachments):raise RuntimeError("Attachment readback failed")
         stage="remove original report"
-        await original.delete()
+        for original in originals:await original.delete()
         async with store.lock:
             await store.conn.execute("INSERT OR IGNORE INTO bingo_skill_review_delivery VALUES (?,?)",(KEY,msg.id));await store.conn.commit()
         log.info("Bingo skill crosscheck graphic delivered verified channel=%s message=%s participants=%d WOM=%d CA=%d collection=%d",ch.id,msg.id,len(rows),sum(r["wom"] for r in rows),sum(r["ca"] for r in rows),sum(r["clog"] for r in rows))
