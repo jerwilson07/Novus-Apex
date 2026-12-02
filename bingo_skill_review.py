@@ -48,15 +48,16 @@ def objects(node):
 def positive_items(payload):
     found=set()
     for o in objects(payload):
-        n=o.get("name") or o.get("itemName") or (o.get("item") or {}).get("name") if isinstance(o.get("item"),dict) else o.get("name") or o.get("itemName")
+        nested=o.get("item") if isinstance(o.get("item"),dict) else {}
+        n=o.get("name") or o.get("itemName") or nested.get("name")
         if not isinstance(n,str):continue
         quantity=o.get("quantity",o.get("count",0))
-        if o.get("obtained") is True or o.get("unlocked") is True or (type(quantity) is int and quantity>0):
+        if o.get("obtained") is True or (type(o.get("obtained")) is int and o["obtained"]>0) or o.get("unlocked") is True or (type(quantity) is int and quantity>0):
             found.add(n.casefold().strip())
     return found
 
 def positive_tasks(payload):
-    if not isinstance(payload,dict):return set()
+    if not isinstance(payload,dict) or not isinstance(payload.get("data"),list):return set()
     return {str(t.get("name") or (t.get("task") or {}).get("name") or "").casefold().strip()
             for t in payload.get("data",[]) if isinstance(t,dict) and t.get("completed") is True
             and t.get("exempt") is False and isinstance(t.get("task") or {},dict)}
@@ -88,8 +89,7 @@ def evaluate(entry,wom,clog,ca):
       "CG":kc(bosses,"corrupted_gauntlet"),"Yama":kc(bosses,"yama"),
       "Hydra":kc(bosses,"alchemical_hydra"),"Muspah":kc(bosses,"phantom_muspah"),
       "Zulrah":kc(bosses,"zulrah"),"Vorkath":kc(bosses,"vorkath")}
-    awake={"duke suc el lus sleeper".replace(" ","",0),"duke sucellus sleeper","leviathan sleeper","vardorvis sleeper","whispered"}
-    awake.discard("duke suc el lus sleeper")
+    awake={"duke sucellus sleeper","leviathan sleeper","vardorvis sleeper","whispered"}
     awake_count=len(awake&tasks)
     blood="ancient blood ornament kit" in items
     sigil="purifying sigil" in items
@@ -124,6 +124,7 @@ def evaluate(entry,wom,clog,ca):
         elif claimed-level>=2:status="Review claim"
         else:status="Broadly aligned"
     if not bosses and not tasks and not items:status="Unverified"
+    if status=="Review claim" and (not tasks or not bosses or age is None or age>30):status="Unverified"
     ehb=wom.get("ehb")
     return dict(rsn=rsn,claim=claimed,level=level,status=status,metrics=metrics,
                 evidence=", ".join(evidence) or "No direct milestone confirmed",
