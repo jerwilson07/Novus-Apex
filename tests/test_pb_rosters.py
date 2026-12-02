@@ -139,7 +139,8 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                 guild = SimpleNamespace(id=i.guild_id, default_role=object())
                 channel = SimpleNamespace(id=1, guild=guild, history=empty_history,
                                           permissions_for=Mock(return_value=SimpleNamespace(view_channel=False)),
-                                          send=AsyncMock(return_value=SimpleNamespace(id=2)))
+                                          send=AsyncMock(side_effect=[SimpleNamespace(id=2),
+                                                                      SimpleNamespace(id=3)]))
                 with (patch.object(bot, "store", db), patch.object(bot.bot, "get_channel", return_value=channel),
                       patch.object(bot.Review, "make", new_callable=AsyncMock),
                       patch.object(bot, "cache_proof_date", new_callable=AsyncMock),
@@ -154,7 +155,7 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(db.add_once.await_count, 2)
                     self.assertEqual(channel.send.await_count, 2)
                     self.assertEqual([call.args for call in db.attach_review.await_args_list],
-                                     [(7, 1, 2), (8, 1, 2)])
+                                     [(7, 1, 2), (8, 1, 3)])
                     self.assertEqual([call.args[3:8] for call in db.add_once.await_args_list], [
                         ("Bosses", activity, "Standard", "One", "111"),
                         ("Bosses", activity, "Standard", "One, Two", "111,222"),
