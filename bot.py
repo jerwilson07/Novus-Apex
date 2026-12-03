@@ -1988,11 +1988,18 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   # Denominators are the existing sandbox proof units, not invented event totals.
   required=ONYX_UNITS.get(k,1)
   approved=required if done else min(required,max(0,counts.get(k,0)))
-  status=f"✓ {approved}/{required}" if done else f"{approved}/{required}"
+  # The animated example can illustrate true objective quantities without
+  # treating a real sandbox proof as an arbitrary number of kills/gambles.
+  # Actual sandbox claims still use their existing proof-unit accounting.
+  display_approved,display_required=approved,required
+  if demo and k in (2,17):
+   display_required={2:300,17:40}[k]
+   display_approved=display_required if done else display_required*approved//required
+  status=f"✓ {display_approved}/{display_required}" if done else f"{display_approved}/{display_required}"
   status_font=f(25,True)
   sx=x+54
   available=bx-sx-7
-  while status_font.size>18 and d.textlength(status,font=status_font)+14>available:
+  while status_font.size>14 and d.textlength(status,font=status_font)+14>available:
    status_font=f(status_font.size-1,True)
   sw=min(available,int(d.textlength(status,font=status_font))+14)
   chip="#66ff98" if done else ("#ffe15a" if waiting or approved else "#24364b")
@@ -2059,9 +2066,15 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
  t(38,95,f"{len(secured)} / 36 secured"+("  |  DEMO" if demo else ""),28,"#e1e8f2",True)
  t(1160,95,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",28,"#69c6a2",True,"ra")
  rank=sorted(totals,key=lambda k:(-totals[k],order[k]));maximum=max([1]+list(totals.values()))
+ # Standard competition ranking: tied scores share the same rank, and the
+ # following rank skips the occupied places. Stable roster order breaks
+ # display order only, not the tie itself.
+ place=0;previous_score=None
  for ix,m in enumerate(rank):
   y=148+ix*58;n=totals[m]
-  t(40,y,ix+1,30,"#d9ad73" if ix<3 else "#aeb7c7",True)
+  if previous_score is None or n!=previous_score:place=ix+1
+  previous_score=n
+  t(40,y,place,30,"#d9ad73" if place<=3 else "#aeb7c7",True)
   name=names[m]
   name_size=29
   while name_size>18 and d.textlength(name,font=f(name_size))>350:name_size-=1
