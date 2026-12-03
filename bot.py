@@ -2537,11 +2537,9 @@ class OnyxSandbox:
   elif mock:
    if row["tile"]==5:item,source="Voidwaker blade","Calvar'ion"
   else:item=note;source=""
-  e=discord.Embed(title=f"Tile {row['tile']:02} | {name}",description=f"*{objective}*\n\n**{discord.utils.escape_markdown(item)}**"+(f"\n{discord.utils.escape_markdown(source)}" if source else ""),color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
+  e=discord.Embed(title=f"Bingo 2027 | {status_text}",description=f"**Tile {row['tile']:02} | {name} · {points} pts**\n*{objective}*\n\n**{discord.utils.escape_markdown(item)}**"+(f"\n{discord.utils.escape_markdown(source)}" if source else ""),color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
   member=ch.guild.get_member(row["member"])
   e.set_author(name=f"Team Onyx | {actor}",icon_url=member.display_avatar.url if member else None)
-  e.add_field(name="Status",value=status_text,inline=True)
-  e.add_field(name="Tile value",value=f"{points} pts",inline=True)
   if mock and len(item)<85 and await self.item_sprite(item):
    from urllib.parse import quote
    e.set_thumbnail(url="https://oldschool.runescape.wiki/images/"+quote(item.replace(" ","_")+".png",safe=""))
