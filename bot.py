@@ -2091,7 +2091,9 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
  from collections import Counter
  from PIL import Image,ImageDraw,ImageFont
  roster=roster if roster is not None else [(None,name) for name in ONYX_MOCK_ROSTER]
- height=max(785,145+62*len(roster))
+ # Match the board/bonus aspect ratio for normal team sizes; expand only
+ # for larger rosters when a compact row would become unreadable.
+ height=max(785,116+44*len(roster))
  im=onyx_cosmic_canvas(1200,height);d=ImageDraw.Draw(im)
  def f(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
  def t(x,y,v,n=24,c="#edf3fb",b=False,anchor=None):d.text((x,y),str(v),font=f(n,b),fill=c,anchor=anchor)
@@ -2119,23 +2121,23 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
  # display order only, not the tie itself.
  place=0;previous_score=None
  for ix,m in enumerate(rank):
-  y=113+ix*62;n=totals[m]
+  y=round(88+(height-28-88)*(ix+.5)/len(rank));n=totals[m]
   if previous_score is None or n!=previous_score:place=ix+1
   previous_score=n
-  t(40,y,place,30,"#d9ad73" if place<=3 else "#aeb7c7",True)
+  t(40,y,place,30,"#d9ad73" if place<=3 else "#aeb7c7",True,"lm")
   name=names[m]
   name_size=29
   while name_size>18 and d.textlength(name,font=f(name_size))>350:name_size-=1
   while d.textlength(name,font=f(name_size))>350:name=name[:-2]+"…" if not name.endswith("…") else name[:-2]+"…"
-  t(98,y,name,name_size)
-  d.rounded_rectangle((460,y+13,1040,y+29),radius=7,fill="#1d2b41",outline="#34475c",width=1)
+  t(98,y,name,name_size,anchor="lm")
+  d.rounded_rectangle((460,y-8,1040,y+8),radius=7,fill="#1d2b41",outline="#34475c",width=1)
   if n:
    xx=460+max(10,int(580*n/maximum))
    # Gold fill with a bright beveled highlight, independent of status colors.
-   d.rounded_rectangle((460,y+10,xx,y+32),radius=8,fill="#bd8124",outline="#ffe6a3",width=2)
+   d.rounded_rectangle((460,y-11,xx,y+11),radius=8,fill="#bd8124",outline="#ffe6a3",width=2)
    if xx>472:
-    d.rounded_rectangle((463,y+12,xx-3,y+21),radius=4,fill="#f5c95e")
-  t(1156,y,n,30,"#edf3fb",True,"ra")
+    d.rounded_rectangle((463,y-9,xx-3,y),radius=4,fill="#f5c95e")
+  t(1156,y,n,30,"#edf3fb",True,"rm")
  out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
 
 def onyx_bonus_image(items,board_points,demo=True):
