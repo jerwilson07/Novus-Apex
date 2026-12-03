@@ -5869,7 +5869,7 @@ def first_place_announcement(r, previous_leader, leaderboard_url=None):
 def first_announcement_details(record):
  return (
   "-# PB TIME\n"
-  f"## {fmt(record['ms'])}\n\n"
+  f"## {fmt(record['ms'])}\n"
   "-# PB DATE\n"
   f"**{clean(record['pb_date'] or 'Not recorded')}**"
  )
@@ -6399,7 +6399,7 @@ def restyle_first_announcement_text(text):
    time=fmt(parse_ms(match[1]))
   except ValueError:
    return match[0]
-  return f"-# PB TIME\n## {time}\n\n"
+  return f"-# PB TIME\n## {time}\n"
  return OLD_FIRST_DETAILS.sub(compact,text)
 
 
@@ -6412,7 +6412,7 @@ def announcement_buttons(view):
 
 async def restyle_previous_first_announcements():
  """Refresh bot-authored Novus #1 posts without reposting or changing controls."""
- op="public_pb_boss_thumbnail_heading_v1_2026_12"
+ op="public_pb_boss_thumbnail_heading_compact_v2_2026_12"
  if not GENERAL_CHAT_ID or not bot.user:
   return
  try:
