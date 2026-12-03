@@ -1031,16 +1031,52 @@ class PersonalPBProfile(PBLayoutView):
   self.add_item(panel)
 
 
+class MyPBsModal(LoggedModal,title="✦ NOVUS | My PBs"):
+ """Read-only personal standings, using exactly the public ranking rules."""
+ def __init__(self,summary,guild_id,member_id):
+  super().__init__(timeout=300)
+  self.member_id=member_id;self.guild_id=guild_id
+  if not summary["approved_count"]:
+   content="No approved PBs yet. Use Submit Raid PB or Submit Boss PB on the leaderboard."
+  else:
+   content=(f"**{summary['points']} pts**\n"
+    f"{podium_icon(1,guild_id)} {summary['firsts']} first · "
+    f"{podium_icon(2,guild_id)} {summary['seconds']} second · "
+    f"{podium_icon(3,guild_id)} {summary['thirds']} third\n"
+    f"-# {summary['approved_count']} approved PB submissions")
+  self.add_item(ui.TextDisplay(content=content))
+  if summary["approved_count"]:
+   lines=[f"{card_rank_icon(rank,r['guild'])} **{clean(r['activity'])}** · {clean(r['variant'])} · **{fmt(r['ms'])}**" for rank,r in summary["placements"]]
+   # Modal text has bounded component capacity. Keep whole records intact.
+   chunks=[];chunk="**CURRENT TOP 5 PLACEMENTS**"
+   shown=0
+   for line in lines:
+    if len((chunk+"\n"+line).encode("utf-16-le"))//2>1400:
+     chunks.append(chunk);chunk=""
+     if len(chunks)>=3:break
+    chunk+=("\n" if chunk else "")+line;shown+=1
+   if chunk:chunks.append(chunk)
+   if not lines:chunks=["No current Top 5 placements yet."]
+   for part in chunks:self.add_item(ui.TextDisplay(content=part))
+   if shown<len(lines):footer=f"Showing {shown} of {len(lines)} placements. "
+   else:footer=""
+  else:footer=""
+  self.add_item(ui.TextDisplay(content="-# "+footer+"Submit simply closes this window. No PBs or scores are changed."))
+ async def on_submit(self,i):
+  if i.user.id!=self.member_id or i.guild_id!=self.guild_id:
+   return await notice(i,False,"This personal profile belongs to another member.",ephemeral=True)
+  await i.response.defer(ephemeral=True)
+
 async def show_my_pbs(i):
  if not i.guild_id:
-  return await notice(i, False, 
-   "Use this inside the Novus server.",ephemeral=True
-  )
- rows=await store.approved_for_points(i.guild_id)
- await notice(i, False, 
-  view=PersonalPBProfile(i.user.id,build_member_profile(rows,i.user.id),guild_id=i.guild_id),
-  ephemeral=True,allowed_mentions=discord.AllowedMentions.none()
- )
+  return await notice(i,False,"Use this inside the Novus server.",ephemeral=True)
+ try:
+  # A modal must be the initial interaction response; don't defer before opening.
+  rows=await asyncio.wait_for(store.approved_for_points(i.guild_id),timeout=1.8)
+  summary=build_member_profile(rows,i.user.id)
+ except asyncio.TimeoutError:
+  return await notice(i,False,"PB standings are updating. Please try My PBs again.",ephemeral=True)
+ await i.response.send_modal(MyPBsModal(summary,i.guild_id,i.user.id))
 
 def pb_scroll_to_top_text(url):
  return f"## [↑ BACK TO TOP • SUBMIT A PB]({url})"
