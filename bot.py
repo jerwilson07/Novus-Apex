@@ -372,6 +372,22 @@ def activity_icon(activity):
   resolved=str(emoji) if emoji else ""
  return f"{resolved} " if resolved else ""
 
+def pb_boss_thumbnail(activity):
+ """Use the same custom Discord emoji as the PB board, or omit the thumbnail."""
+ icon=activity_icon(activity).strip()
+ match=re.fullmatch(r"<(a?):[^:>]+:([0-9]+)>",icon)
+ if not match:
+  return None
+ extension="gif" if match[1] else "png"
+ return ui.Thumbnail(f"https://cdn.discordapp.com/emojis/{match[2]}.{extension}?size=128")
+
+
+def pb_boss_detail_item(activity,content):
+ details=ui.TextDisplay(content)
+ thumbnail=pb_boss_thumbnail(activity)
+ return ui.Section(details,accessory=thumbnail) if thumbnail else details
+
+
 def clean(v): return discord.utils.escape_mentions(discord.utils.escape_markdown(str(v)))
 
 def pb_display_variant(activity,variant):
@@ -5206,7 +5222,7 @@ class Review(PBLayoutView):
   )
 
   panel.add_item(ui.Separator())
-  panel.add_item(ui.TextDisplay(
+  panel.add_item(pb_boss_detail_item(r["activity"],
    "-# PB DATE\n"
    f"**{clean(r['pb_date'] or 'Staff to verify from dated proof')}**"
   ))
@@ -5223,7 +5239,7 @@ class Review(PBLayoutView):
           "NO RANK CHANGE" if placement=="unchanged" else "OUTSIDE TOP 5")
    panel.add_item(ui.Section(
     ui.TextDisplay("-# SUBMITTED PB\n"
-     f"**{fmt(r['ms'])}**\n"
+     f"## {fmt(r['ms'])}\n"
      f"-# {difference}"),
     accessory=ui.Button(label=label,disabled=True,
      style=discord.ButtonStyle.success if placement==1 else discord.ButtonStyle.secondary,
@@ -5236,7 +5252,7 @@ class Review(PBLayoutView):
    ))
   else:
    panel.add_item(ui.TextDisplay(
-    "-# SUBMITTED PB\n" f"**{fmt(r['ms'])}**"
+    "-# SUBMITTED PB\n" f"## {fmt(r['ms'])}"
    ))
 
   p=r["proof"]
@@ -5841,7 +5857,7 @@ def first_place_announcement(r, previous_leader, leaderboard_url=None):
 def first_announcement_details(record):
  return (
   "-# PB TIME\n"
-  f"**{fmt(record['ms'])}**\n\n"
+  f"## {fmt(record['ms'])}\n\n"
   "-# PB DATE\n"
   f"**{clean(record['pb_date'] or 'Not recorded')}**"
  )
@@ -5868,9 +5884,7 @@ class FirstPlaceAnnouncementCard(PBLayoutView):
    accessory=badge
   ))
   panel.add_item(ui.Separator())
-  panel.add_item(ui.TextDisplay(
-   first_announcement_details(record)
-  ))
+  panel.add_item(pb_boss_detail_item(record["activity"],first_announcement_details(record)))
 
   if previous_leader is None:
    comparison="-# First approved PB for this leaderboard."
@@ -6373,7 +6387,7 @@ def restyle_first_announcement_text(text):
    time=fmt(parse_ms(match[1]))
   except ValueError:
    return match[0]
-  return f"-# PB TIME\n**{time}**\n\n"
+  return f"-# PB TIME\n## {time}\n\n"
  return OLD_FIRST_DETAILS.sub(compact,text)
 
 
