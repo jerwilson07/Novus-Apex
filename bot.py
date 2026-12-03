@@ -5223,7 +5223,7 @@ class Review(PBLayoutView):
    ui.Section(
     ui.TextDisplay(
      f"## ✦ NOVUS | PB REVIEW\n"
-     f"**{clean(r['activity'])}**{pb_variant_suffix(r['activity'],r['variant'])}\n"
+     f"## {pb_activity_label(r['activity'],r['variant'])}\n"
      f"-# Submission #{r['id']} · Submitted by {submitted_review_members(r)}"
     ),
     accessory=status_badge
@@ -5422,7 +5422,7 @@ async def refresh_existing_staff_review_cards_once():
  """
  all_complete=True
  for guild in bot.guilds:
-  operation=f"staff_review_boss_thumbnail_heading_v1_{guild.id}"
+  operation=f"staff_review_boss_thumbnail_heading_v2_{guild.id}"
   if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(operation,)):
    continue
   rows=await store.all(
@@ -5447,6 +5447,7 @@ async def refresh_existing_staff_review_cards_once():
      submitted_section=old_text.split("-# SUBMITTED PB",1)[1].split("-# ",1)[0]
      current_view=ui.LayoutView.from_message(msg)
      if (submitted_review_members(r) not in submitted_section
+         and f"## {pb_activity_label(r['activity'],r['variant'])}" in old_text.splitlines()
          and f"## {fmt(r['ms'])}" in submitted_section.splitlines()
          and pb_thumbnail_matches(current_view,r["activity"])):
       already+=1
@@ -5849,7 +5850,7 @@ def first_place_announcement(r, previous_leader, leaderboard_url=None):
   comparison=f"-# Beat the previous #1 by **{improvement}**."
  lines=[
   f"## {podium_icon(1,r['guild'])} NEW NOVUS #1",
-  f"**{first_announcement_title(r['activity'],r['variant'])}**",
+  f"## {first_announcement_title(r['activity'],r['variant'])}",
   f"## {fmt(r['ms'])}",
   names,
   comparison,
@@ -5890,7 +5891,7 @@ class FirstPlaceAnnouncementCard(PBLayoutView):
   panel.add_item(ui.Section(
    ui.TextDisplay(
     f"## {podium_icon(1,record['guild'])} NEW NOVUS #1\n"
-    f"**{first_announcement_title(record['activity'],record['variant'])}**\n"
+    f"## {first_announcement_title(record['activity'],record['variant'])}\n"
     f"-# Achieved by {public_members(record)}"
    ),
    accessory=badge
@@ -6163,6 +6164,8 @@ def announcement_title_matches(text,record):
  accepted={
   f"**{first_announcement_title(activity,variant)}**",
   f"**{clean(activity)} · {clean(variant)}**",
+  f"## {first_announcement_title(activity,variant)}",
+  f"## {clean(activity)} · {clean(variant)}",
  }
  return any(line.rstrip() in accepted for line in text.splitlines())
 
@@ -6386,14 +6389,18 @@ OLD_FIRST_DETAILS=re.compile(
  r"(?:## |\*\*)([0-9]+(?::[0-9]{2}){0,2}\.[0-9]{2})(?:\*\*)?[ \t]*\n(?:[ \t]*\n)*"
  r"(?=-# PB DATE[ \t]*$)"
 )
-DEFAULT_FIRST_BOSS_TITLES={
- f"**{clean(boss)} · Standard**":f"**{first_announcement_title(boss,'Standard')}**"
- for boss,variants in BOSSES.items() if variants==["Standard"]
+FIRST_ANNOUNCEMENT_TITLE_HEADINGS={
+ line:f"## {first_announcement_title(activity,variant)}"
+ for activities in CATS.values()
+ for activity,variants in activities.items()
+ for variant in variants
+ for title in (first_announcement_title(activity,variant),f"{clean(activity)} · {clean(variant)}")
+ for line in (f"**{title}**",f"## {title}")
 }
 
 
 def restyle_first_announcement_text(text):
- text="\n".join(DEFAULT_FIRST_BOSS_TITLES.get(line,line) for line in text.split("\n"))
+ text="\n".join(FIRST_ANNOUNCEMENT_TITLE_HEADINGS.get(line,line) for line in text.split("\n"))
  def compact(match):
   try:
    time=fmt(parse_ms(match[1]))
@@ -6412,7 +6419,7 @@ def announcement_buttons(view):
 
 async def restyle_previous_first_announcements():
  """Refresh bot-authored Novus #1 posts without reposting or changing controls."""
- op="public_pb_boss_thumbnail_heading_compact_v2_2026_12"
+ op="public_pb_boss_thumbnail_heading_compact_v3_2026_12"
  if not GENERAL_CHAT_ID or not bot.user:
   return
  try:
@@ -6427,7 +6434,8 @@ async def restyle_previous_first_announcements():
    for activity,variants in activities.items():
     for variant in variants:
      for title in (first_announcement_title(activity,variant),f"{clean(activity)} · {clean(variant)}"):
-      title_activities.setdefault(f"**{title}**",set()).add(activity)
+      for line in (f"**{title}**",f"## {title}"):
+       title_activities.setdefault(line,set()).add(activity)
   seen=updated=failed=0
   after=datetime(2026,11,6,tzinfo=timezone.utc)
   async for message in channel.history(limit=None,after=after):
