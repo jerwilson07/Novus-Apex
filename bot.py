@@ -2919,6 +2919,32 @@ class OnyxRequirementsModal(ui.Modal):
  async def on_submit(self,i):
   await i.response.defer()
 
+class OnyxDirectProofModal(LoggedModal,title="✦ NOVUS | Submit Bingo Proof"):
+ def __init__(self,app):
+  super().__init__(timeout=300);self.app=app
+  self.selects=[]
+  for lo,hi in ((1,18),(19,36)):
+   select=ui.Select(placeholder=f"Choose a tile from {lo:02}–{hi:02}",min_values=0,max_values=1,required=False,
+    options=[discord.SelectOption(label=f"{k:02} | {ONYX_TILES[k-1][0]}"[:100],description=ONYX_TILES[k-1][1][:100],value=str(k)) for k in range(lo,hi+1)])
+   self.selects.append(select)
+   self.add_item(ui.Label(text=f"Tiles {lo:02}–{hi:02}",description="Choose exactly one tile across both lists.",component=select))
+  self.note=ui.TextInput(placeholder="Describe the drop, KC, time or achievement",max_length=200,required=True)
+  self.upload=ui.FileUpload(required=True,min_values=1,max_values=1)
+  self.add_item(ui.Label(text="What did you complete?",component=self.note))
+  self.add_item(ui.Label(text="Proof screenshot",description="One image under 2 MB. Sandbox proofs only.",component=self.upload))
+ async def on_submit(self,i):
+  if not self.app.allowed(i):return await onyx_notice(i,False,"Staff only.")
+  values=[v for select in self.selects for v in select.values]
+  if len(values)!=1 or not values[0].isdigit() or not 1<=int(values[0])<=36:return await onyx_notice(i,False,"Choose exactly one tile across the two lists.")
+  if len(self.upload.values)!=1:return await onyx_notice(i,False,"Attach one proof screenshot.")
+  await self.app.submit(i,int(values[0]),self.note.value,self.upload.values[0])
+
+class OnyxRulesModal(LoggedModal,title="✦ NOVUS | Bingo Rules"):
+ def __init__(self):
+  super().__init__(timeout=300)
+  self.add_item(ui.TextDisplay(content="**1. Choose a tile.** Use Flip Board to read its full objective.\n\n**2. Submit proof.** Select exactly one tile, describe your achievement and upload a screenshot.\n\n**3. Staff review.** Approved proofs advance progress; pending or rejected proofs do not. Rejected submissions can be corrected and resubmitted.\n\n**4. Scoring.** The sandbox awards points when a tile is secured. Each approved test proof advances the simulated counter by one.\n\n-# Team Onyx test only. Final live-event rules and scoring are not yet confirmed. Submit simply closes this window."))
+ async def on_submit(self,i):await i.response.defer(ephemeral=True)
+
 class OnyxProofModal(ui.Modal):
  def __init__(self,app,k):
   title,objective,pts,_=ONYX_TILES[k-1]
@@ -2984,6 +3010,36 @@ class OnyxClaimReviewView(ui.View):
     await app.review(i,self.claim,True)
    button.callback=callback;self.add_item(button)
 
+class OnyxReviewQueueModal(LoggedModal,title="✦ NOVUS | Bingo Review Queue"):
+ def __init__(self,app,rows):
+  super().__init__(timeout=300);self.app=app;self.selects=[]
+  self.add_item(ui.TextDisplay(content=f"**{len(rows)} pending test proofs**\nChoose one submission to open its screenshot and review controls."))
+  for start in range(0,min(len(rows),100),25):
+   chunk=rows[start:start+25]
+   select=ui.Select(placeholder="Choose a pending proof",min_values=0,max_values=1,required=False,options=[discord.SelectOption(label=f"#{r['id']} | {ONYX_TILES[r['tile']-1][0]}"[:100],description=(("DEMO | " if r["is_demo"] else "")+r["display"])[:100],value=str(r["id"])) for r in chunk])
+   self.selects.append(select)
+   self.add_item(ui.Label(text=f"Pending proofs {start+1}–{start+len(chunk)}",component=select))
+ async def on_submit(self,i):
+  if not self.app.allowed(i):return await onyx_notice(i,False,"Staff only.")
+  if not self.selects:return await i.response.defer(ephemeral=True)
+  values=[v for select in self.selects for v in select.values]
+  if len(values)!=1 or not values[0].isdigit():return await onyx_notice(i,False,"Choose exactly one pending proof.")
+  await onyx_open_review(i,self.app,int(values[0]))
+
+async def onyx_open_review(i,app,claim):
+ if not app.allowed(i):return await onyx_notice(i,False,"Staff only.")
+ r=await store.one("SELECT * FROM bingo_test_onyx_claims WHERE id=? AND status='pending'",(claim,))
+ if not r:return await onyx_notice(i,False,"Already reviewed.")
+ view=ui.View(timeout=180)
+ for label,style,approve in (("Approve",discord.ButtonStyle.success,True),("Reject",discord.ButtonStyle.danger,False)):
+  button=ui.Button(label=label,style=style)
+  async def cb(i,approve=approve):
+   if not app.review_allowed(i):return await onyx_notice(i,False,"Staff only.")
+   if not approve:return await i.response.send_modal(OnyxRejectModal(app,claim,i.user.id,i.channel_id))
+   await app.review(i,claim,True)
+  button.callback=cb;view.add_item(button)
+ await i.response.send_message(f"**Test claim #{claim} | {ONYX_TILES[r['tile']-1][0]}**\n{r['display']}: {r['note']}",file=discord.File(BytesIO(r["proof"]),filename="test-proof.png"),view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+
 class OnyxReviewMenu(ui.View):
  def __init__(self,app,rows):
   super().__init__(timeout=180)
@@ -3009,9 +3065,9 @@ class OnyxPanel(ui.View):
   if self.app.allowed(i):return True
   await onyx_notice(i,False,"Staff only.");return False
  @ui.button(label="Submit Proof",style=discord.ButtonStyle.success,custom_id="onyx_test:submit:v1")
- async def submit(self,i,button):await i.response.send_message("Choose a tile range.",view=OnyxTileMenu(self.app),ephemeral=True)
+ async def submit(self,i,button):await i.response.send_modal(OnyxDirectProofModal(self.app))
  @ui.button(label="View Rules",style=discord.ButtonStyle.primary,custom_id="onyx_test:rules:v1")
- async def rules(self,i,button):await i.response.send_message("**Team Onyx | Test rules**\nSelect a tile, describe the drop or achievement shown, and attach a screenshot. Staff can approve or reject proofs, including their own for testing. Each approved test proof advances simulated tile progress by one; the sandbox awards points when the tile is secured. Real event rules and scoring are not finalized. No live Bingo data changes.",ephemeral=True)
+ async def rules(self,i,button):await i.response.send_modal(OnyxRulesModal())
  @ui.button(label="Flip Board",style=discord.ButtonStyle.secondary,custom_id="onyx_test:requirements:v1")
  async def requirements(self,i,button):
   try:
@@ -3027,9 +3083,8 @@ class OnyxPanel(ui.View):
     await i.followup.send("Current draft objectives. Final event rules and scoring are not yet confirmed.",embeds=embeds,ephemeral=True)
  @ui.button(label="Review Queue",style=discord.ButtonStyle.secondary,custom_id="onyx_test:review:v1")
  async def review(self,i,button):
-  rows=await store.all("SELECT id,tile,display,is_demo FROM bingo_test_onyx_claims WHERE status='pending' ORDER BY id LIMIT 25")
-  if not rows:return await onyx_notice(i,False,"No pending test proofs.")
-  await i.response.send_message("Select a proof.",view=OnyxReviewMenu(self.app,rows),ephemeral=True)
+  rows=await store.all("SELECT id,tile,display,is_demo FROM bingo_test_onyx_claims WHERE status='pending' ORDER BY id LIMIT 100")
+  await i.response.send_modal(OnyxReviewQueueModal(self.app,rows))
 
 onyx_sandbox=OnyxSandbox()
 
