@@ -6438,7 +6438,7 @@ async def restyle_previous_first_announcements():
        title_activities.setdefault(line,set()).add(activity)
   seen=updated=failed=0
   after=datetime(2026,11,6,tzinfo=timezone.utc)
-  async for message in channel.history(limit=None,after=after):
+  async for message in channel.history(limit=None,after=after,oldest_first=False):
    if message.author.id!=bot.user.id:
     continue
    component_text=old_announcement_text(message)
@@ -6497,8 +6497,8 @@ async def restyle_previous_first_announcements():
      buttons_ok=True
     if saved_text==expected and buttons_ok:
      updated+=1
-     logging.info("Verified refreshed public #1 announcement message=%s unchanged_buttons=%s",
-                  message.id,buttons_ok)
+     logging.info("Verified refreshed public #1 announcement message=%s activity=%s unchanged_buttons=%s",
+                  message.id,activity,buttons_ok)
     else:
      failed+=1
      logging.warning("PB announcement formatting readback mismatch message=%s unchanged_buttons=%s",
