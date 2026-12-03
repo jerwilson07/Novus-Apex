@@ -1982,16 +1982,23 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   elif waiting:fill,border="#4b3507","#ffe13d"
   d=onyx_neon_tile(im,(x,y,x+cellw,y+cellh),fill,border,done or waiting,waiting)
   txt(x+15,y+9,f"{k:02}",26,"#fff8e9" if done or waiting else gold,True)
-  if done or waiting:
-   status="✓" if done else f"{counts.get(k,0)}/{ONYX_UNITS.get(k,1)}"
-   status_font=f(30 if done else 25,True)
-   sw=int(d.textlength(status,font=status_font))+15
-   # Fit the status chip into the top band, independently of tile difficulty.
-   sx=x+57
-   d.rounded_rectangle((sx,y+7,sx+sw,y+39),radius=8,fill="#66ff98" if done else "#ffe15a")
-   d.text((sx+sw/2,y+23),status,font=status_font,anchor="mm",fill="#082719" if done else "#322200")
   badge=f"{pts} pts";bw=int(d.textlength(badge,font=f(25,True)))+18
   bx=x+cellw-bw-9
+  # Every tile shows its approved progress, including untouched and secured tiles.
+  # Denominators are the existing sandbox proof units, not invented event totals.
+  required=ONYX_UNITS.get(k,1)
+  approved=required if done else min(required,max(0,counts.get(k,0)))
+  status=f"✓ {approved}/{required}" if done else f"{approved}/{required}"
+  status_font=f(25,True)
+  sx=x+54
+  available=bx-sx-7
+  while status_font.size>18 and d.textlength(status,font=status_font)+14>available:
+   status_font=f(status_font.size-1,True)
+  sw=min(available,int(d.textlength(status,font=status_font))+14)
+  chip="#66ff98" if done else ("#ffe15a" if waiting or approved else "#24364b")
+  ink="#082719" if done else ("#322200" if waiting or approved else "#d5e0ef")
+  d.rounded_rectangle((sx,y+7,sx+sw,y+39),radius=8,fill=chip,outline="#53718d" if not done and not waiting and not approved else None,width=1)
+  d.text((sx+sw/2,y+23),status,font=status_font,anchor="mm",fill=ink)
   d.rounded_rectangle((bx,y+7,x+cellw-9,y+38),radius=9,fill="#f1c56c",outline="#ffe8ad",width=1)
   d.text((bx+bw/2,y+23),badge,font=f(25,True),fill="#291a09",anchor="mm")
   title,cue=labels[i]
@@ -2006,8 +2013,9 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   while cue_font.size>23 and (d.textlength(cue,font=cue_font)>cellw-30 or cue_font.getbbox(cue)[3]-cue_font.getbbox(cue)[1]>25):cue_font=f(cue_font.size-1,True)
   fitted_center(cue,cue_font,x+cellw//2,y+128,cellw-34,muted)
  onyx_gold_rule(d,30,W-30,1122)
- txt(28,1130,"✓ Secured",26,"#75ff9b",True)
- txt(250,1130,"1/3 In progress",26,"#ffe15a",True)
+ txt(28,1130,"✓ 3/3 Secured",26,"#75ff9b",True)
+ txt(300,1130,"1/3 In progress / review",26,"#ffe15a",True)
+ txt(740,1130,"0/3 Not started",26,"#d5e0ef",True)
  txt(W-28,1130,"Novus Apex - Bingo Board",25,muted,False,"ra")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
@@ -2346,6 +2354,8 @@ class OnyxSandbox:
   await self.save("contributions",leaderboard.id)
   confirmed=await ch.fetch_message(board.id)
   rank_confirmed=await ch.fetch_message(leaderboard.id)
+  controls={c.custom_id for row in confirmed.components for c in row.children if getattr(c,"custom_id",None)}
+  if controls!={"onyx_test:submit:v1","onyx_test:rules:v1","onyx_test:requirements:v1","onyx_test:review:v1"}:raise RuntimeError("Onyx board control readback mismatch")
   if not (owned(confirmed,"onyx_board") and len(confirmed.attachments)==1 and not confirmed.embeds and confirmed.components and owned(rank_confirmed,"onyx_contributions") and len(rank_confirmed.attachments)==1 and not rank_confirmed.embeds and not rank_confirmed.components and confirmed.id<rank_confirmed.id):raise RuntimeError("Separate panel readback failed")
   if obsolete:
    await obsolete.delete()
@@ -2492,8 +2502,6 @@ class OnyxPanel(ui.View):
     await i.response.send_message("Current draft objectives. Final event rules and scoring are not yet confirmed.",embeds=embeds,ephemeral=True)
    else:
     await i.followup.send("Current draft objectives. Final event rules and scoring are not yet confirmed.",embeds=embeds,ephemeral=True)
- @ui.button(label="Tile Progress",style=discord.ButtonStyle.secondary,custom_id="onyx_test:progress:v1")
- async def progress(self,i,button):await i.response.send_message("Choose a tile range.",view=OnyxTileMenu(self.app,True),ephemeral=True)
  @ui.button(label="Review Queue",style=discord.ButtonStyle.secondary,custom_id="onyx_test:review:v1")
  async def review(self,i,button):
   rows=await store.all("SELECT id,tile,display FROM bingo_test_onyx_claims WHERE status='pending' ORDER BY id LIMIT 25")
