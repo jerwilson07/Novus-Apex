@@ -2039,6 +2039,13 @@ ONYX_CATEGORY="BINGO 2027"
 ONYX_CHAT="team-onyx-chat"
 ONYX_BOARD="team-onyx-board"
 ONYX_REVIEW="bingo-review"
+BINGO_TEAM_ICONS={"Onyx":("bingo_onyx","◆")}
+
+def bingo_team_icon(guild,team):
+ name,fallback=BINGO_TEAM_ICONS.get(team,("","◆"))
+ emoji=discord.utils.get(guild.emojis,name=name) if name else None
+ return str(emoji) if emoji and emoji.available else fallback
+
 ONYX_REVIEW_TOPIC="Novus Apex | Staff-only Team Onyx test proof review"
 ONYX_TOPIC="Novus Apex | Team Onyx test"
 ONYX_EVENT_COORDINATOR_ID=1555579727031435436
@@ -2516,13 +2523,14 @@ class OnyxSandbox:
   if not row:return
   ch=await bot.fetch_channel(self.ids["review"])
   if not self.review_channel_safe(ch):raise RuntimeError("Unsafe Bingo review destination")
-  tag=f"Novus Apex | Onyx test proof #{claim}"
+  legacy_tag=f"Novus Apex | Onyx test proof #{claim}"
+  tag=f"Team Onyx | {row['display']} Proof #{claim:02}"
   key=f"review_claim_{claim}"
   msg=None
   if self.ids.get(key):
    try:msg=await ch.fetch_message(self.ids[key])
    except discord.NotFound:pass
-  def owned(m):return m.author.id==bot.user.id and any(e.footer.text==tag for e in m.embeds)
+  def owned(m):return m.author.id==bot.user.id and any(e.footer.text in (tag,legacy_tag) for e in m.embeds)
   if msg and not owned(msg):raise RuntimeError("Unexpected review message identity")
   if msg is None:
    async for old in ch.history(limit=200):
@@ -2537,7 +2545,7 @@ class OnyxSandbox:
   elif mock:
    if row["tile"]==5:item,source="Voidwaker blade","Calvar'ion"
   else:item=note;source=""
-  e=discord.Embed(title=f"Bingo 2027 | {status_text}",description=f"**Team Onyx | {actor}**\n\n**Tile {row['tile']:02} | {name} · {points} pts**\n*{objective}*\n\n**{discord.utils.escape_markdown(item)}**"+(f"\n{discord.utils.escape_markdown(source)}" if source else ""),color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
+  e=discord.Embed(title=f"Bingo 2027 | {status_text}",description=f"**{bingo_team_icon(ch.guild,'Onyx')} Team Onyx | {actor}**\n\n**Tile {row['tile']:02} | {name} · {points} pts**\n*{objective}*\n\n**{discord.utils.escape_markdown(item)}**"+(f"\n{discord.utils.escape_markdown(source)}" if source else ""),color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
   if mock and len(item)<85 and await self.item_sprite(item):
    from urllib.parse import quote
    e.set_thumbnail(url="https://oldschool.runescape.wiki/images/"+quote(item.replace(" ","_")+".png",safe=""))
