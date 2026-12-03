@@ -2743,7 +2743,7 @@ class OnyxSandbox:
   if not self.review_allowed(i):return await onyx_notice(i,False,"Staff only.")
   await i.response.defer(ephemeral=True,thinking=True)
   async with self.lock:
-   row=await store.one("SELECT tile,status,is_demo FROM bingo_test_onyx_claims WHERE id=?",(claim,))
+   row=await store.one("SELECT tile,status,is_demo,member FROM bingo_test_onyx_claims WHERE id=?",(claim,))
    if not row:return await onyx_notice(i,True,"Claim unavailable.")
    if row["status"]!="pending":
     if self.ids.get("review"):
@@ -2758,9 +2758,19 @@ class OnyxSandbox:
     try:await self.sync_review_card(claim)
     except Exception:logging.exception("Onyx review decision saved; card update failed")
    await self.refresh()
-   if approve and count+1==ONYX_UNITS.get(k,1):
+   if approve:
     ch=await bot.fetch_channel(self.ids["chat"])
-    if self.safe(ch):await ch.send(f"**Tile secured:** {ONYX_TILES[k-1][0]} (+{ONYX_TILES[k-1][2]} test points)",allowed_mentions=discord.AllowedMentions.none())
+    if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.category_id!=self.ids.get("category") or ch.name!=ONYX_CHAT or ch.topic!=ONYX_TOPIC or not self.safe(ch):
+     logging.error("Unsafe Onyx progress announcement destination; claim=%s",claim)
+    else:
+     required=ONYX_UNITS.get(k,1);progress=count+1
+     name,_,points,_=ONYX_TILES[k-1]
+     line=f"{check()} <@{row['member']}> claimed **{progress}/{required}** of **Tile {k:02} | {name}**."
+     if progress==required:line+=f" **Tile secured! +{points} pts**"
+     try:
+      msg=await ch.send(line,allowed_mentions=discord.AllowedMentions.none())
+      logging.info("Onyx team progress announced claim=%s tile=%s progress=%s/%s message=%s",claim,k,progress,required,msg.id)
+     except discord.HTTPException:logging.exception("Onyx team progress announcement failed claim=%s",claim)
   await onyx_notice(i,True,"Test submission approved." if approve else "Test submission rejected.")
 
 def onyx_tile_requirements(start=1,end=36):
