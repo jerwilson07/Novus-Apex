@@ -2283,25 +2283,30 @@ class OnyxSandbox:
    except Exception:logging.exception("Onyx demo announcements failed; sandbox remains available")
    logging.info("Team Onyx sandbox ready category=%s chat=%s board=%s original_art=%s",cat.id,self.ids["chat"],self.ids["board"],bool(self.art))
  async def provision_review(self,guild,cat):
-  channels=await guild.fetch_channels()
-  candidates=[c for c in channels if isinstance(c,discord.TextChannel) and c.category_id==cat.id and c.name==ONYX_REVIEW]
+  async def text_channels():
+   # Discord returns a newer channel type unsupported by this discord.py
+   # release; filter the API response to this category's known text type.
+   data=await guild._state.http.get_all_guild_channels(guild.id)
+   return [c for c in data if c.get("type")==0 and str(c.get("parent_id"))==str(cat.id)]
+  channels=await text_channels()
+  candidates=[c for c in channels if c.get("name")==ONYX_REVIEW]
   if len(candidates)>1:raise RuntimeError("Duplicate Bingo review channels")
   if self.ids.get("review"):
    try:ch=await bot.fetch_channel(self.ids["review"])
    except discord.NotFound:ch=None
   else:ch=None
   if ch is None:
-   if candidates:ch=candidates[0]
+   if candidates:ch=await bot.fetch_channel(int(candidates[0]["id"]))
    else:ch=await guild.create_text_channel(ONYX_REVIEW,category=cat,topic=ONYX_REVIEW_TOPIC,overwrites=self.overwrites(guild,True),reason="Requested staff-only Bingo review queue")
   if not self.review_channel_safe(ch):raise RuntimeError("Unexpected Bingo review channel identity or permissions")
   await self.save("review",ch.id)
   board=await bot.fetch_channel(self.ids["board"])
   def ordered(items):
-   return [c.id for c in sorted((c for c in items if isinstance(c,discord.TextChannel) and c.category_id==cat.id),key=lambda c:(c.position,c.id))]
-  ids=ordered(await guild.fetch_channels())
+   return [int(c["id"]) for c in sorted(items,key=lambda c:(c["position"],int(c["id"])))]
+  ids=ordered(await text_channels())
   if ids.index(ch.id)+1!=ids.index(board.id):
    await ch.move(before=board,reason="Place Bingo review immediately above the board")
-  ids=ordered(await guild.fetch_channels())
+  ids=ordered(await text_channels())
   check_channel=await bot.fetch_channel(ch.id)
   if not self.review_channel_safe(check_channel) or ids.index(ch.id)+1!=ids.index(board.id):raise RuntimeError("Bingo review channel readback failed")
   logging.info("Bingo review channel verified id=%s above_board=%s",ch.id,board.id)
