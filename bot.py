@@ -2033,6 +2033,7 @@ ONYX_CATEGORY="BINGO 2027"
 ONYX_CHAT="team-onyx-chat"
 ONYX_BOARD="team-onyx-board"
 ONYX_TOPIC="Novus Apex | Team Onyx test"
+ONYX_EVENT_COORDINATOR_ID=1555579727031435436
 ONYX_UNITS={2:3,3:2,4:3,5:3,6:3,7:2,8:5,12:4,13:3,15:6,16:3,17:4,18:3,19:3,20:2,21:3,22:5,23:4,24:3,25:5,26:2,27:4,29:2,30:2,31:3,32:5,33:2,34:6,35:2}
 
 # Display-only sandbox roster; never writes registrations or fabricated claims.
@@ -2193,20 +2194,24 @@ class OnyxSandbox:
   from novus_config import STAFF_IDS
   return isinstance(m,discord.Member) and m.guild.id==NOVUS_GUILD_ID and any(r.id in STAFF_IDS for r in m.roles)
  def allowed(self,i):
-  return i.guild_id==NOVUS_GUILD_ID and i.channel_id==self.ids.get("board") and self.staff(i.user)
- def overwrites(self,guild,board=False):
+  event_access=isinstance(i.user,discord.Member) and any(r.id==ONYX_EVENT_COORDINATOR_ID for r in i.user.roles)
+  return i.guild_id==NOVUS_GUILD_ID and i.channel_id==self.ids.get("board") and (self.staff(i.user) or event_access)
+ def overwrites(self,guild,board=None,legacy=False):
   from novus_config import STAFF_IDS
-  roles=[guild.get_role(k) for k in STAFF_IDS]
+  role_ids=STAFF_IDS | ({ONYX_EVENT_COORDINATOR_ID} if board is not None and not legacy else set())
+  roles=[guild.get_role(k) for k in role_ids]
   if any(r is None for r in roles) or guild.me is None:raise RuntimeError("Missing staff roles or bot")
   deny=discord.PermissionOverwrite(view_channel=False,send_messages=False,create_public_threads=False,create_private_threads=False)
   access=discord.PermissionOverwrite(view_channel=True,read_message_history=True,send_messages=not board,create_public_threads=False,create_private_threads=False,send_messages_in_threads=False,add_reactions=not board)
   botaccess=discord.PermissionOverwrite(view_channel=True,send_messages=True,read_message_history=True,attach_files=True,embed_links=True)
   return {guild.default_role:deny,**{r:access for r in roles},guild.me:botaccess}
- def safe(self,ch):
+ def safe(self,ch,legacy=False):
   from novus_config import STAFF_IDS
-  guild=ch.guild;expected=self.overwrites(guild,ch.name==ONYX_BOARD)
+  guild=ch.guild;board=None if isinstance(ch,discord.CategoryChannel) else ch.name==ONYX_BOARD
+  role_ids=STAFF_IDS | ({ONYX_EVENT_COORDINATOR_ID} if board is not None and not legacy else set())
+  expected=self.overwrites(guild,board,legacy)
   if set(ch.overwrites)!=set(expected) or any(ch.overwrites_for(k)!=v for k,v in expected.items()):return False
-  return all(not ch.permissions_for(r).view_channel for r in guild.roles if r.id not in STAFF_IDS and not r.permissions.administrator and not r.is_bot_managed())
+  return all(not ch.permissions_for(r).view_channel for r in guild.roles if r.id not in role_ids and not r.permissions.administrator and not r.is_bot_managed())
  async def provision(self):
   async with self.lock:
    guild=bot.get_guild(NOVUS_GUILD_ID)
@@ -2233,7 +2238,16 @@ class OnyxSandbox:
      else:ch=await guild.create_text_channel(name,category=cat,topic=ONYX_TOPIC,overwrites=self.overwrites(guild,key=="board"),reason="Requested Team Onyx sandbox")
      await self.save(key,ch.id)
     ch=await bot.fetch_channel(ch.id)
-    if ch.category_id!=cat.id or ch.topic!=ONYX_TOPIC or not self.safe(ch):raise RuntimeError("Unexpected sandbox channel permissions")
+    if not isinstance(ch,discord.TextChannel) or ch.guild.id!=guild.id or ch.name!=name or ch.category_id!=cat.id or ch.topic!=ONYX_TOPIC:raise RuntimeError("Unexpected sandbox channel identity")
+    event=guild.get_role(ONYX_EVENT_COORDINATOR_ID)
+    if not event or event.name!="Event Coordinator":raise RuntimeError("Unexpected Event Coordinator role")
+    if not self.safe(ch):
+     if not self.safe(ch,legacy=True):raise RuntimeError("Unexpected sandbox channel permissions")
+     await ch.set_permissions(event,overwrite=self.overwrites(guild,key=="board")[event],reason="Requested Event Coordinator access to Team Onyx sandbox")
+     ch=await bot.fetch_channel(ch.id)
+    effective=ch.permissions_for(event)
+    if not self.safe(ch) or not effective.view_channel or not effective.read_message_history or effective.send_messages!=(key=="chat"):raise RuntimeError("Event Coordinator sandbox permissions readback failed")
+    logging.info("Event Coordinator Onyx access verified channel=%s id=%s send_messages=%s",ch.name,ch.id,effective.send_messages)
    logging.info("Team Onyx private channels verified category=%s chat=%s board=%s",cat.id,self.ids["chat"],self.ids["board"])
    # Use the exact original only if its known checksum is present; never invent artwork.
    try:
