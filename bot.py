@@ -2066,7 +2066,7 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
  from collections import Counter
  from PIL import Image,ImageDraw,ImageFont
  roster=roster if roster is not None else [(None,name) for name in ONYX_MOCK_ROSTER]
- height=max(785,205+58*len(roster))
+ height=max(785,145+62*len(roster))
  im=onyx_cosmic_canvas(1200,height);d=ImageDraw.Draw(im)
  def f(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
  def t(x,y,v,n=24,c="#edf3fb",b=False,anchor=None):d.text((x,y),str(v),font=f(n,b),fill=c,anchor=anchor)
@@ -2086,18 +2086,22 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
   # Visual example only: no claims, approvals, or account points are written.
   secured,example_scores=sample if sample is not None else ({1,8,18,22,28},(35,28,25,20,12,10,8,7,0,0))
   for key,points in zip(order,example_scores):totals[key]=points
- d.rounded_rectangle((24,127,1176,height-54),radius=14,fill="#0b1424",outline="#b78b40",width=2)
- d.text((80,18),"TEAM ONYX  |  CONTRIBUTIONS",font=ImageFont.truetype("DejaVuSerif-Bold.ttf",35),fill="#f5ce84",stroke_width=1,stroke_fill="#573510")
- onyx_gold_rule(d,36,1164,122)
- t(80,95,f"{len(secured)} / 36 secured"+("  |  DEMO" if demo else ""),28,"#79e1b2",True)
- t(1160,95,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",28,"#edf3fc",True,"ra")
+ d.rounded_rectangle((24,88,1176,height-28),radius=14,fill="#0b1424",outline="#b78b40",width=2)
+ # Match the board's three-column heading, scaled to this panel.
+ team_x=80 if demo else 24
+ t(team_x,12,"TEAM ONYX",32,"#f4e4be",True)
+ if demo:t(team_x,46,"DEMO",17,"#aebdd0",True)
+ d.text((600,12),"CONTRIBUTIONS",font=ImageFont.truetype("DejaVuSerif-Bold.ttf",35),fill="#f5ce84",stroke_width=1,stroke_fill="#573510",anchor="ma")
+ t(1176,12,f"{len(secured)} / 36 secured",28,"#79e1b2",True,"ra")
+ t(1176,46,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",20,"#edf3fc",True,"ra")
+ onyx_gold_rule(d,36,1164,80)
  rank=sorted(totals,key=lambda k:(-totals[k],order[k]));maximum=max([1]+list(totals.values()))
  # Standard competition ranking: tied scores share the same rank, and the
  # following rank skips the occupied places. Stable roster order breaks
  # display order only, not the tie itself.
  place=0;previous_score=None
  for ix,m in enumerate(rank):
-  y=148+ix*58;n=totals[m]
+  y=113+ix*62;n=totals[m]
   if previous_score is None or n!=previous_score:place=ix+1
   previous_score=n
   t(40,y,place,30,"#d9ad73" if place<=3 else "#aeb7c7",True)
@@ -2114,7 +2118,6 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
    if xx>472:
     d.rounded_rectangle((463,y+12,xx-3,y+21),radius=4,fill="#f5c95e")
   t(1156,y,n,30,"#edf3fb",True,"ra")
- t(1160,height-45,"Novus Apex - Bingo Contributions",20,"#e9bc78",False,"ra")
  out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
 
 def onyx_bonus_image(items,board_points,demo=True):
@@ -2127,12 +2130,15 @@ def onyx_bonus_image(items,board_points,demo=True):
   font=ImageFont.truetype(("DejaVuSerif" if serif else "DejaVuSans")+("-Bold" if bold else "")+".ttf",size)
   d.text((x,y),str(value),font=font,fill=color,anchor=anchor)
  total=sum(int(item[2]) for item in items)
- text(600,44,"TEAM ONYX | BONUS OBJECTIVES",39,gold,True,"mt",True)
- text(600,97,"DEMO  •  Illustrative event totals" if demo else "EVENT PROGRESS",24,muted,True,"mt")
- onyx_gold_rule(d,36,1164,134)
+ # Keep the same team identity and centered section title as the other panels.
+ team_x=80 if demo else 24
+ text(team_x,12,"TEAM ONYX",32,"#f4e4be",True)
+ if demo:text(team_x,46,"DEMO",17,muted,True)
+ text(600,20,"BONUS OBJECTIVES",35,gold,True,"mt",True)
+ onyx_gold_rule(d,36,1164,80)
  cards=list(items)+[("BONUS TOTAL","Example bonus points" if demo else "Bonus points",total)]
  for i,(name,status,points) in enumerate(cards):
-  row,col=divmod(i,3);x=34+col*383;y=154+row*160
+  row,col=divmod(i,3);x=34+col*383;y=104+row*177
   active=i==5
   edge="#60d6b0" if active else "#bd914d" if points else "#695b43"
   d.rounded_rectangle((x,y,x+366,y+145),radius=14,fill="#102b30" if active else "#0c1a2c",outline=edge,width=3 if active else 2)
@@ -2147,8 +2153,7 @@ def onyx_bonus_image(items,board_points,demo=True):
  text(600,515,"OVERALL TOTAL",29,gold,True,"mt",True)
  text(600,561,f"{board_points} board  +  {total} bonus",34,cream,True,"mt")
  text(600,607,f"{board_points+total} POINTS",60,teal,True,"mt")
- text(36,721,"Demo only • Final scoring rules pending" if demo else "Novus Apex | Event scoring",22,muted)
- text(1164,750,"Novus Apex - Bingo Bonus Objectives",21,gold,False,"ra")
+ if demo:text(36,721,"Demo only • Final scoring rules pending",22,muted)
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
