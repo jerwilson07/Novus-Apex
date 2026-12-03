@@ -2537,9 +2537,7 @@ class OnyxSandbox:
   elif mock:
    if row["tile"]==5:item,source="Voidwaker blade","Calvar'ion"
   else:item=note;source=""
-  e=discord.Embed(title=f"Bingo 2027 | {status_text}",description=f"**Tile {row['tile']:02} | {name} · {points} pts**\n*{objective}*\n\n**{discord.utils.escape_markdown(item)}**"+(f"\n{discord.utils.escape_markdown(source)}" if source else ""),color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
-  member=ch.guild.get_member(row["member"])
-  e.set_author(name=f"Team Onyx | {actor}",icon_url=member.display_avatar.url if member else None)
+  e=discord.Embed(title=f"Bingo 2027 | {status_text}",description=f"**Team Onyx | {actor}**\n\n**Tile {row['tile']:02} | {name} · {points} pts**\n*{objective}*\n\n**{discord.utils.escape_markdown(item)}**"+(f"\n{discord.utils.escape_markdown(source)}" if source else ""),color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
   if mock and len(item)<85 and await self.item_sprite(item):
    from urllib.parse import quote
    e.set_thumbnail(url="https://oldschool.runescape.wiki/images/"+quote(item.replace(" ","_")+".png",safe=""))
@@ -2559,7 +2557,7 @@ class OnyxSandbox:
   verified=await ch.fetch_message(msg.id)
   controls={getattr(c,"custom_id",None) for action_row in verified.components for c in getattr(action_row,"children",[])}
   expected={f"onyx:review:{claim}:approve",f"onyx:review:{claim}:reject"} if status=="pending" else set()
-  image_ok=any(emb.footer.text==tag and bool(emb.image.url) and emb.title==e.title for emb in verified.embeds)
+  image_ok=any(emb.footer.text==tag and bool(emb.image.url) and emb.title==e.title and emb.description==e.description for emb in verified.embeds)
   if not owned(verified) or not image_ok or controls!=expected:
    logging.error("Onyx review readback details claim=%s message=%s owned=%s attachments=%s controls=%s expected=%s footer=%s",claim,msg.id,owned(verified),len(verified.attachments),controls,expected,[e.footer.text for e in verified.embeds])
    raise RuntimeError("Bingo proof review message readback failed")
