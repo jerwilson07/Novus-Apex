@@ -799,6 +799,10 @@ class PB(commands.Bot):
   else:await self.tree.sync()
 
  async def close(self):
+  drop_task=getattr(onyx_sandbox,"drop_task",None)
+  if drop_task:
+   drop_task.cancel()
+   await asyncio.gather(drop_task,return_exceptions=True)
   milestone_task=getattr(self,"_bingo_milestone_task",None)
   if milestone_task:
    milestone_task.cancel()
@@ -2184,7 +2188,7 @@ def onyx_render_demo_panels(roster):
 
 class OnyxSandbox:
  def __init__(self):
-  self.lock=asyncio.Lock();self.ids={};self.art=None;self.roster=[]
+  self.lock=asyncio.Lock();self.ids={};self.art=None;self.roster=[];self.drop_task=None;self.sprite_cache={}
  async def init(self):
   async with store.lock:
    await store.conn.executescript("""CREATE TABLE IF NOT EXISTS bingo_test_onyx_meta (key TEXT PRIMARY KEY,value INTEGER NOT NULL);
@@ -2286,6 +2290,8 @@ class OnyxSandbox:
    try:await self.post_event_examples()
    except Exception:logging.exception("Onyx demo announcements failed; sandbox remains available")
    logging.info("Team Onyx sandbox ready category=%s chat=%s board=%s original_art=%s",cat.id,self.ids["chat"],self.ids["board"],bool(self.art))
+   if self.ids.get("review") and (self.drop_task is None or self.drop_task.done()):
+    self.drop_task=asyncio.create_task(self.daily_drops(),name="onyx-daily-drop-simulation")
  async def provision_review(self,guild,cat):
   async def text_channels():
    # Discord returns a newer channel type unsupported by this discord.py
@@ -2338,6 +2344,136 @@ class OnyxSandbox:
    await store.conn.commit()
   self.ids[key]=1
   logging.info("Onyx sandbox reset verified: all existing test claims pending; mock proofs now count toward sandbox only")
+ async def item_sprite(self,item):
+  if not item:return None
+  if item in self.sprite_cache:return self.sprite_cache[item]
+  from urllib.parse import quote
+  url="https://oldschool.runescape.wiki/images/"+quote(item.replace(" ","_")+".png",safe="")
+  try:
+   async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8),headers={"User-Agent":"NovusApex/1.0 (private Discord event test; OSRS Wiki item art)"}) as session:
+    async with session.get(url) as response:
+     if response.status!=200:return None
+     data=await response.read()
+     if len(data)>300000:return None
+   from PIL import Image
+   with Image.open(BytesIO(data)) as im:
+    im.verify()
+   self.sprite_cache[item]=data
+   return data
+  except Exception:logging.info("Onyx item sprite unavailable item=%s",item);return None
+ def drop_spec(self,tile,unit):
+  # Each proof is one unit in the existing sandbox scoring model.
+  options={
+   1:[("Crystal tool seed","Zalcano")],
+   2:[("100 raid completions","Raid marathon")],
+   3:[("Echo crystal","Colosseum"),("Tonalztics of ralos","Colosseum"),("Sunfire fanatic helm","Colosseum")],
+   4:[("Sub-27:00 Colosseum clear","Sol Heredit")],
+   5:[("Voidwaker blade","Calvar'ion"),("Voidwaker hilt","Artio"),("Voidwaker gem","Spindel")],
+   6:[("Berserker ring","Dagannoth Rex"),("Seers ring","Dagannoth Prime"),("Archers ring","Dagannoth Supreme")],
+   7:[("Left route clear","The Final Awakening"),("Right route clear","The Final Awakening")],
+   8:[("Perfect Maggot King kill","Maggot King")],
+   9:[("Armadyl crossbow","Commander Zilyana")],
+   10:[("Oathplate chest","Yama")],
+   11:[("Broken dragon hook","Sailing")],
+   12:[("Awakener's orb","Vardorvis"),("Awakener's orb","Duke Sucellus"),("Awakener's orb","The Leviathan"),("Awakener's orb","The Whisperer")],
+   13:[("Sub-90:00 Inferno clear","TzKal-Zuk")],
+   14:[("Bandos hilt","General Graardor")],
+   15:[("450+ expert raid completion","Tombs of Amascut")],
+   16:[("Venator shard","Phantom Muspah")],
+   17:[("10 high gambles","Barbarian Assault")],
+   18:[("Deathless team clear","The Final Awakening")],
+   19:[("20 Phosani kills","Phosani's Nightmare")],
+   20:[("Tormented synapse","Tormented demon"),("Burning claw","Tormented demon")],
+   21:[("Solo sigil contract completion","Yama")],
+   22:[("Three kings within 9 seconds","Dagannoth Kings")],
+   23:[("Dexterous prayer scroll","Chambers of Xeric"),("Arcane prayer scroll","Chambers of Xeric"),("Dragon hunter crossbow","Chambers of Xeric"),("Twisted buckler","Chambers of Xeric")],
+   24:[("Blood moon chestplate","Moons of Peril"),("Eclipse moon tassets","Moons of Peril"),("Dual macuahuitl","Moons of Peril")],
+   25:[("10 Wintertodt kills","Wintertodt")],
+   26:[("Awakened Vardorvis clear","Vardorvis"),("Awakened Leviathan clear","The Leviathan")],
+   27:[("Dexterous prayer scroll","Chambers of Xeric"),("Avernic defender hilt","Theatre of Blood"),("Lightbearer","Tombs of Amascut"),("Eye of Ayak","The Final Awakening")],
+   28:[("Eye of Ayak","Doom of Mokhaiotl")],
+   29:[("Torva full helm (damaged)","Nex"),("Zaryte vambraces","Nex")],
+   30:[("Fire crown","Branda"),("Ice crown","Eldric")],
+   31:[("Sub-26:30 Fight Caves clear","TzTok-Jad")],
+   32:[("5 kills at 7 bosses","Boss ladder")],
+   33:[("Tanzanite fang","Zulrah"),("Magic fang","Zulrah")],
+   34:[("Delve 12 completion","Doom of Mokhaiotl")],
+   35:[("Ultor vestige","Vardorvis"),("Bellator vestige","The Whisperer")],
+   36:[("Inquisitor's mace","The Nightmare")]
+  }
+  choices=options[tile];return choices[unit%len(choices)]
+ async def make_drop_proof(self,item,source,actor,sequence):
+  from PIL import Image,ImageDraw,ImageFont
+  art=await self.item_sprite(item)
+  im=Image.new("RGB",(900,430),"#171813");d=ImageDraw.Draw(im)
+  def f(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
+  # RuneLite-inspired inventory and loot notification, not a captured client screenshot.
+  d.rectangle((12,12,888,418),fill="#24251e",outline="#7b6a48",width=3)
+  d.rectangle((25,25,875,75),fill="#3e3424",outline="#8d7953",width=2)
+  d.text((42,38),"Collection log / Loot tracker",font=f(21,True),fill="#e9c78a")
+  d.rounded_rectangle((25,90,285,292),radius=5,fill="#342c21",outline="#806b47",width=2)
+  for y in range(101,275,43):
+   for x in range(39,267,54):d.rectangle((x,y,x+45,y+34),fill="#423729",outline="#5f5139")
+  if art:
+   icon=Image.open(BytesIO(art)).convert("RGBA");icon.thumbnail((36,32),Image.Resampling.NEAREST)
+   im.paste(icon,(43,104),icon)
+   icon=Image.open(BytesIO(art)).convert("RGBA")
+   icon=icon.resize((min(icon.width*3,150),min(icon.height*3,150)),Image.Resampling.NEAREST)
+   im.paste(icon,(310,106),icon)
+  d.text((480,111),item,font=f(25,True),fill="#f9d875")
+  d.text((480,154),source,font=f(19),fill="#dbd2bb")
+  d.text((480,194),actor,font=f(21,True),fill="#b7e6a2")
+  d.rectangle((25,310,875,404),fill="#c6b38b",outline="#89714c",width=2)
+  d.text((41,325),f"{source} | activity #{sequence}",font=f(19),fill="#34291c")
+  d.text((41,358),item,font=f(23,True),fill="#802719")
+  out=BytesIO();im.save(out,format="PNG");return out.getvalue()
+ async def daily_drops(self):
+  from zoneinfo import ZoneInfo
+  from collections import Counter
+  import random
+  logging.info("Onyx daily drop simulation active, staff approval required")
+  while not bot.is_closed():
+   try:
+    async with self.lock:
+     ch=await bot.fetch_channel(self.ids["review"])
+     if not self.review_channel_safe(ch):raise RuntimeError("Unsafe daily drop destination")
+     rows=await store.all("SELECT id,tile,status,sha,display FROM bingo_test_onyx_claims")
+     approved=Counter(r["tile"] for r in rows if r["status"]=="approved")
+     pending=Counter(r["tile"] for r in rows if r["status"]=="pending")
+     if all(approved[k]>=ONYX_UNITS.get(k,1) for k in range(1,37)):
+      logging.info("Onyx daily drops stopped: all 36 tiles secured")
+      return
+     now_et=datetime.now(ZoneInfo("America/New_York"));today=now_et.date().isoformat()
+     # One persistent batch/day, with deterministic claim keys across restarts.
+     daykey="onyx_drop_day_"+today
+     if not self.ids.get(daykey) and now_et.hour>=10:
+      actors=("Novus Apex","Novus Raider","Novus Sync")
+      rng=random.Random("onyx:"+today)
+      made=0
+      for slot in range(6):
+       digest=hashlib.sha256(f"onyx-daily-v1:{today}:{slot}".encode()).hexdigest()
+       old=await store.one("SELECT id FROM bingo_test_onyx_claims WHERE sha=?",(digest,))
+       if old:
+        await self.sync_review_card(old["id"]);continue
+       choices=[k for k in range(1,37) if approved[k]+pending[k]<ONYX_UNITS.get(k,1)]
+       if not choices or sum(pending.values())>=30:break
+       tile=rng.choice(choices);actor=actors[slot%3];unit=approved[tile]+pending[tile]
+       item,source=self.drop_spec(tile,unit)
+       proof=await self.make_drop_proof(item,source,actor,len(rows)+slot+1)
+       note=f"{item} | {source}"
+       async with store.lock:
+        cur=await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof,is_demo) VALUES (?,?,?,?,?,?,1)",(tile,self.test_bot_ids[actor.casefold()],actor,note,digest,proof))
+        claim=cur.lastrowid;inserted=cur.rowcount
+        await store.conn.commit()
+       if inserted:
+        pending[tile]+=1;made+=1
+        await self.sync_review_card(claim)
+      await self.save(daykey,1)
+      if made:await self.refresh()
+      logging.info("Onyx daily batch verified day=%s submissions=%s",today,made)
+   except asyncio.CancelledError:raise
+   except Exception:logging.exception("Onyx daily drop cycle failed; retry scheduled")
+   await asyncio.sleep(300)
  async def seed_demo_proofs(self):
   # Synthetic samples count only toward this isolated interactive sandbox.
   ch=await bot.fetch_channel(self.ids["review"])
@@ -2394,8 +2530,21 @@ class OnyxSandbox:
   status=row["status"];mock=bool(row["is_demo"])
   name,objective,points,_=ONYX_TILES[row["tile"]-1]
   status_text={"pending":"Pending Review","approved":"Approved","rejected":"Rejected"}[status]
-  e=discord.Embed(title=f"{'DEMO | ' if mock else ''}Bingo Proof #{claim} · {status_text}",description=f"**Team Onyx · Tile {row['tile']:02} | {name}**\n{objective}\n\n**Submitted by:** {discord.utils.escape_markdown(row['display'])}\n{discord.utils.escape_markdown(row['note'])}",color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
-  if mock:e.add_field(name="Mock proof",value="Synthetic evidence for staff practice. Approval counts toward the test board only; no real event points.",inline=False)
+  actor=discord.utils.escape_markdown(row["display"])
+  note=row["note"]
+  item,source=self.drop_spec(row["tile"],0)
+  if " | " in note:item,source=note.split(" | ",1)
+  elif mock:
+   if row["tile"]==5:item,source="Voidwaker blade","Calvar'ion"
+  else:item=note;source=""
+  e=discord.Embed(title=f"Tile {row['tile']:02} | {name}",description=f"*{objective}*\n\n**{discord.utils.escape_markdown(item)}**"+(f"\n{discord.utils.escape_markdown(source)}" if source else ""),color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
+  member=ch.guild.get_member(row["member"])
+  e.set_author(name=f"Team Onyx | {actor}",icon_url=member.display_avatar.url if member else None)
+  e.add_field(name="Status",value=status_text,inline=True)
+  e.add_field(name="Tile value",value=f"{points} pts",inline=True)
+  if mock and len(item)<85 and await self.item_sprite(item):
+   from urllib.parse import quote
+   e.set_thumbnail(url="https://oldschool.runescape.wiki/images/"+quote(item.replace(" ","_")+".png",safe=""))
   if row["reviewer"]:e.add_field(name="Reviewed by",value=f"<@{row['reviewer']}>",inline=False)
   e.set_footer(text=tag)
   view=None
