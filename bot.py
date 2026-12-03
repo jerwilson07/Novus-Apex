@@ -2734,6 +2734,52 @@ class OnyxSandbox:
   board_name=f"onyx_board.{ext}";rank_name=f"onyx_contributions.{ext}";bonus_name=f"onyx_bonus_objectives.{ext}"
   def owned(m,name):
    return m.author.id==bot.user.id and any(a.filename in (name+".png",name+".gif") for a in m.attachments)
+  # One-time regrouping: post the three panels consecutively, then retire
+  # only the previous bot-owned graphics after all replacements are verified.
+  regroup="onyx_consecutive_panels_v1"
+  if not self.ids.get(regroup):
+   specs=(("panel","onyx_board",board_name,art),("contributions","onyx_contributions",rank_name,scores),("example_v1_bonus_panel","onyx_bonus_objectives",bonus_name,bonus))
+   anchor_key=regroup+"_anchor"
+   if not self.ids.get(anchor_key):
+    latest=[m async for m in ch.history(limit=1)]
+    await self.save(anchor_key,latest[0].id if latest else ch.id)
+   boundary=self.ids[anchor_key]
+   # Reuse staged posts if a redeployment interrupted the migration.
+   staged=[m async for m in ch.history(limit=None,after=discord.Object(id=boundary),oldest_first=True)]
+   replacements=[]
+   for key,kind,filename,data in specs:
+    matches=[m for m in staged if owned(m,kind)]
+    if len(matches)>1:raise RuntimeError("Ambiguous staged Onyx panel: "+kind)
+    view=OnyxPanel(self) if key=="panel" else None
+    data.seek(0);file=discord.File(data,filename=filename)
+    if matches:
+     msg=matches[0]
+     await msg.edit(content="",embeds=[],attachments=[file],view=view,allowed_mentions=discord.AllowedMentions.none())
+    else:
+     msg=await ch.send(file=file,view=view,allowed_mentions=discord.AllowedMentions.none())
+    replacements.append(await ch.fetch_message(msg.id))
+   expected={"onyx_test:submit:v1","onyx_test:rules:v1","onyx_test:requirements:v1","onyx_test:review:v1"}
+   for (key,kind,filename,_),msg in zip(specs,replacements):
+    controls={c.custom_id for row in msg.components for c in row.children if getattr(c,"custom_id",None)}
+    if not owned(msg,kind) or msg.embeds or len(msg.attachments)!=1 or msg.attachments[0].filename!=filename or controls!=(expected if key=="panel" else set()):
+     raise RuntimeError("Regrouped Onyx panel readback failed: "+kind)
+   ids=[m.id for m in replacements]
+   if ids!=sorted(set(ids)):raise RuntimeError("Regrouped panels out of order")
+   span=[m.id async for m in ch.history(limit=None,after=discord.Object(id=ids[0]),before=discord.Object(id=ids[-1]))]
+   if span!=[ids[1]]:raise RuntimeError("Unexpected message between regrouped Onyx panels")
+   # Save the replacement IDs before deleting the old graphics. A partial
+   # cleanup resumes safely from the persisted boundary on the next refresh.
+   async with store.lock:
+    await store.conn.executemany("INSERT OR REPLACE INTO bingo_test_onyx_meta VALUES (?,?)",[(key,msg.id) for (key,_,_,_),msg in zip(specs,replacements)])
+    await store.conn.commit()
+   self.ids.update({key:msg.id for (key,_,_,_),msg in zip(specs,replacements)})
+   old_panels=[m async for m in ch.history(limit=None,before=discord.Object(id=boundary+1)) if any(owned(m,kind) for _,kind,_,_ in specs)]
+   for old in old_panels:
+    try:await old.delete()
+    except discord.NotFound:pass
+   await self.save(regroup,1)
+   logging.info("Onyx consecutive panels verified channel=%s board=%s contributions=%s bonus=%s",ch.id,*ids)
+   return
   board=None
   if self.ids.get("panel"):
    try:board=await ch.fetch_message(self.ids["panel"])
