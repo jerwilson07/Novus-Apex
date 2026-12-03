@@ -2520,49 +2520,50 @@ class OnyxSandbox:
   from zoneinfo import ZoneInfo
   from collections import Counter
   import random
-  logging.info("Onyx daily drop simulation active, staff approval required")
+  logging.info("Onyx simulated drops active 06:00-23:00 ET; staff approval required")
   while not bot.is_closed():
    try:
-    async with self.lock:
-     ch=await bot.fetch_channel(self.ids["review"])
-     if not self.review_channel_safe(ch):raise RuntimeError("Unsafe daily drop destination")
-     rows=await store.all("SELECT id,tile,status,sha,display FROM bingo_test_onyx_claims")
-     approved=Counter(r["tile"] for r in rows if r["status"]=="approved")
-     pending=Counter(r["tile"] for r in rows if r["status"]=="pending")
-     if all(approved[k]>=ONYX_UNITS.get(k,1) for k in range(1,37)):
-      logging.info("Onyx daily drops stopped: all 36 tiles secured")
-      return
-     now_et=datetime.now(ZoneInfo("America/New_York"));today=now_et.date().isoformat()
-     # One persistent batch/day, with deterministic claim keys across restarts.
-     daykey="onyx_drop_day_"+today
-     if not self.ids.get(daykey) and now_et.hour>=10:
+    now_et=datetime.now(ZoneInfo("America/New_York"));today=now_et.date().isoformat()
+    minute=now_et.hour*60+now_et.minute
+    if 360<=minute<1380 and not self.ids.get("onyx_drop_day_"+today):
+     # Six staggered opportunities, two per bot, using the existing daily
+     # claim keys so redeployments cannot duplicate previously queued proofs.
+     rng=random.Random("onyx-drop-times:"+today)
+     times=[360+slot*170+rng.randrange(0,110) for slot in range(6)]
+     async with self.lock:
+      ch=await bot.fetch_channel(self.ids["review"])
+      if not self.review_channel_safe(ch):raise RuntimeError("Unsafe daily drop destination")
+      rows=await store.all("SELECT id,tile,status,sha,display FROM bingo_test_onyx_claims")
+      approved=Counter(r["tile"] for r in rows if r["status"]=="approved")
+      pending=Counter(r["tile"] for r in rows if r["status"]=="pending")
+      if all(approved[k]>=ONYX_UNITS.get(k,1) for k in range(1,37)):
+       logging.info("Onyx daily drops stopped: all 36 tiles secured")
+       return
       actors=("Novus Apex","Novus Raider","Novus Sync")
-      rng=random.Random("onyx:"+today)
-      made=0
-      for slot in range(6):
+      for slot,scheduled in enumerate(times):
+       if not scheduled<=minute<scheduled+55:continue
        digest=hashlib.sha256(f"onyx-daily-v1:{today}:{slot}".encode()).hexdigest()
-       old=await store.one("SELECT id FROM bingo_test_onyx_claims WHERE sha=?",(digest,))
-       if old:
-        await self.sync_review_card(old["id"]);continue
+       if await store.one("SELECT id FROM bingo_test_onyx_claims WHERE sha=?",(digest,)):continue
        choices=[k for k in range(1,37) if approved[k]+pending[k]<ONYX_UNITS.get(k,1)]
        if not choices or sum(pending.values())>=30:break
-       tile=rng.choice(choices);actor=actors[slot%3];unit=approved[tile]+pending[tile]
+       tile=random.Random(f"onyx:{today}:{slot}").choice(choices);actor=actors[slot%3];unit=approved[tile]+pending[tile]
        item,source=self.drop_spec(tile,unit)
        proof=await self.make_drop_proof(item,source,actor,len(rows)+slot+1)
-       note=f"{item} | {source}"
+       current=datetime.now(ZoneInfo("America/New_York"))
+       if current.date().isoformat()!=today or not 6<=current.hour<23:break
        async with store.lock:
-        cur=await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof,is_demo) VALUES (?,?,?,?,?,?,1)",(tile,self.test_bot_ids[actor.casefold()],actor,note,digest,proof))
+        cur=await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof,is_demo) VALUES (?,?,?,?,?,?,1)",(tile,self.test_bot_ids[actor.casefold()],actor,f"{item} | {source}",digest,proof))
         claim=cur.lastrowid;inserted=cur.rowcount
         await store.conn.commit()
        if inserted:
-        pending[tile]+=1;made+=1
+        pending[tile]+=1
         await self.sync_review_card(claim)
-      await self.save(daykey,1)
-      if made:await self.refresh()
-      logging.info("Onyx daily batch verified day=%s submissions=%s",today,made)
+        await self.refresh()
+        logging.info("Onyx simulated proof queued actor=%s claim=%s tile=%s",actor,claim,tile)
+       break
    except asyncio.CancelledError:raise
    except Exception:logging.exception("Onyx daily drop cycle failed; retry scheduled")
-   await asyncio.sleep(300)
+   await asyncio.sleep(120)
  async def seed_demo_proofs(self):
   # Synthetic samples count only toward this isolated interactive sandbox.
   ch=await bot.fetch_channel(self.ids["review"])
