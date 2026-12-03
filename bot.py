@@ -382,6 +382,15 @@ def pb_boss_thumbnail(activity):
  return ui.Thumbnail(f"https://cdn.discordapp.com/emojis/{match[2]}.{extension}?size=128")
 
 
+def pb_thumbnail_matches(view,activity):
+ expected=pb_boss_thumbnail(activity)
+ thumbnails=[item for item in view.walk_children() if isinstance(item,ui.Thumbnail)]
+ if expected is None:
+  return not thumbnails
+ expected_path=urlparse(expected.media.url).path
+ return any(urlparse(item.media.url).path==expected_path for item in thumbnails)
+
+
 def pb_boss_detail_item(activity,content):
  details=ui.TextDisplay(content)
  thumbnail=pb_boss_thumbnail(activity)
@@ -5413,7 +5422,7 @@ async def refresh_existing_staff_review_cards_once():
  """
  all_complete=True
  for guild in bot.guilds:
-  operation=f"staff_review_hide_default_variant_v2_{guild.id}"
+  operation=f"staff_review_boss_thumbnail_heading_v1_{guild.id}"
   if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(operation,)):
    continue
   rows=await store.all(
@@ -5436,7 +5445,10 @@ async def refresh_existing_staff_review_cards_once():
     if expected_header in old_text and "-# SUBMITTED PB" in old_text and not redundant_default:
      # New layout has no player mention on the Submitted PB time line.
      submitted_section=old_text.split("-# SUBMITTED PB",1)[1].split("-# ",1)[0]
-     if submitted_review_members(r) not in submitted_section:
+     current_view=ui.LayoutView.from_message(msg)
+     if (submitted_review_members(r) not in submitted_section
+         and f"## {fmt(r['ms'])}" in submitted_section.splitlines()
+         and pb_thumbnail_matches(current_view,r["activity"])):
       already+=1
       continue
 
@@ -6371,7 +6383,7 @@ async def remove_existing_first_announcement_galleries():
 FIRST_ANNOUNCEMENT_HEADER=re.compile(r"(?m)^#{1,3} [^\n]*\bNEW NOVUS #1[ \t]*$")
 OLD_FIRST_DETAILS=re.compile(
  r"(?m)^-# PB TIME[ \t]*\n(?:[ \t]*\n)*"
- r"## ([0-9]+(?::[0-9]{2}){0,2}\.[0-9]{2})[ \t]*\n(?:[ \t]*\n)*"
+ r"(?:## |\*\*)([0-9]+(?::[0-9]{2}){0,2}\.[0-9]{2})(?:\*\*)?[ \t]*\n(?:[ \t]*\n)*"
  r"(?=-# PB DATE[ \t]*$)"
 )
 DEFAULT_FIRST_BOSS_TITLES={
@@ -6400,7 +6412,7 @@ def announcement_buttons(view):
 
 async def restyle_previous_first_announcements():
  """Refresh bot-authored Novus #1 posts without reposting or changing controls."""
- op="compact_novus_first_announcements_2026_11"
+ op="public_pb_boss_thumbnail_heading_v1_2026_12"
  if not GENERAL_CHAT_ID or not bot.user:
   return
  try:
@@ -6409,6 +6421,13 @@ async def restyle_previous_first_announcements():
   channel=bot.get_channel(GENERAL_CHAT_ID) or await bot.fetch_channel(GENERAL_CHAT_ID)
   if getattr(getattr(channel,"guild",None),"id",None)!=NOVUS_GUILD_ID:
    return
+  await fetch_activity_emojis(channel.guild)
+  title_activities={}
+  for activities in CATS.values():
+   for activity,variants in activities.items():
+    for variant in variants:
+     for title in (first_announcement_title(activity,variant),f"{clean(activity)} · {clean(variant)}"):
+      title_activities.setdefault(f"**{title}**",set()).add(activity)
   seen=updated=failed=0
   after=datetime(2026,11,6,tzinfo=timezone.utc)
   async for message in channel.history(limit=None,after=after):
@@ -6420,21 +6439,50 @@ async def restyle_previous_first_announcements():
     continue
    seen+=1
    expected=restyle_first_announcement_text(body)
-   if body==expected:
-    continue
+   matched=set().union(*(title_activities.get(line.rstrip(),set()) for line in body.splitlines()))
+   activity=next(iter(matched)) if len(matched)==1 else None
    try:
     mentions=discord.AllowedMentions.none()
     if body==component_text:
      view=ui.LayoutView.from_message(message,timeout=None)
      buttons_before=announcement_buttons(view)
-     for item in view.walk_children():
+     needs_thumbnail=activity is not None and not pb_thumbnail_matches(view,activity)
+     if body==expected and not needs_thumbnail:
+      continue
+     for item in list(view.walk_children()):
       if isinstance(item,ui.TextDisplay):
        item.content=restyle_first_announcement_text(item.content)
+     if needs_thumbnail:
+      for container in list(view.walk_children()):
+       if not isinstance(container,ui.Container):
+        continue
+       children=list(container.children)
+       replacements=[]
+       changed=False
+       for child in children:
+        if isinstance(child,ui.TextDisplay) and child.content.startswith("-# PB TIME"):
+         replacements.append(pb_boss_detail_item(activity,child.content))
+         changed=True
+        else:
+         replacements.append(child)
+       if changed:
+        for child in children:
+         container.remove_item(child)
+        for child in replacements:
+         container.add_item(child)
+     if activity is not None and not pb_thumbnail_matches(view,activity):
+      failed+=1
+      logging.warning("Could not add existing PB boss thumbnail message=%s",message.id)
+      continue
      await message.edit(view=view,allowed_mentions=mentions)
      saved=await channel.fetch_message(message.id)
      saved_text=old_announcement_text(saved)
-     buttons_ok=announcement_buttons(ui.LayoutView.from_message(saved,timeout=None))==buttons_before
+     saved_view=ui.LayoutView.from_message(saved,timeout=None)
+     buttons_ok=announcement_buttons(saved_view)==buttons_before
+     buttons_ok=buttons_ok and (activity is None or pb_thumbnail_matches(saved_view,activity))
     else:
+     if body==expected:
+      continue
      await message.edit(content=expected,allowed_mentions=mentions)
      saved=await channel.fetch_message(message.id)
      saved_text=saved.content
