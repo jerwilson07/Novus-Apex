@@ -782,7 +782,8 @@ class PB(commands.Bot):
   await store.open()
   await onyx_sandbox.init()
   self.add_view(OnyxPanel(onyx_sandbox))
-  self.add_dynamic_items(OnyxReviewButton)
+  for row in await store.all("SELECT id FROM bingo_test_onyx_claims WHERE status='pending'"):
+   self.add_view(OnyxClaimReviewView(row["id"]))
   # Install diary before syncing application commands.
   from diary import install as install_diary
   await install_diary(self,store,fmt,show_record_proof,diary_proof_link,refresh_diary_proofs)
@@ -2374,8 +2375,7 @@ class OnyxSandbox:
   e.set_footer(text=tag)
   view=None
   if status=="pending":
-   view=ui.View(timeout=None)
-   view.add_item(OnyxReviewButton(claim,True));view.add_item(OnyxReviewButton(claim,False))
+   view=OnyxClaimReviewView(claim)
   if msg:
    if not msg.attachments:raise RuntimeError("Missing review proof attachment")
    e.set_image(url="attachment://"+msg.attachments[0].filename)
@@ -2386,7 +2386,11 @@ class OnyxSandbox:
    msg=await ch.send(embed=e,file=discord.File(BytesIO(row["proof"]),filename=filename),view=view,allowed_mentions=discord.AllowedMentions.none())
   await self.save(key,msg.id)
   verified=await ch.fetch_message(msg.id)
-  if not owned(verified) or not verified.attachments or bool(verified.components)!=(status=="pending"):raise RuntimeError("Bingo proof review message readback failed")
+  controls={getattr(c,"custom_id",None) for action_row in verified.components for c in getattr(action_row,"children",[])}
+  expected={f"onyx:review:{claim}:approve",f"onyx:review:{claim}:reject"} if status=="pending" else set()
+  if not owned(verified) or not verified.attachments or controls!=expected:
+   logging.error("Onyx review readback details claim=%s message=%s owned=%s attachments=%s controls=%s expected=%s footer=%s",claim,msg.id,owned(verified),len(verified.attachments),controls,expected,[e.footer.text for e in verified.embeds])
+   raise RuntimeError("Bingo proof review message readback failed")
   logging.info("Onyx review card verified claim=%s status=%s demo=%s message=%s",claim,status,mock,msg.id)
  async def post_event_examples(self):
   """One-time, staff-only examples; never insert claims or update event totals."""
@@ -2621,18 +2625,17 @@ class OnyxTileMenu(ui.View):
    self.stop()
   back.callback=go_back;self.add_item(back)
 
-class OnyxReviewButton(ui.DynamicItem[ui.Button],template=r"onyx:review:(?P<claim>[0-9]+):(?P<action>approve|reject)"):
- def __init__(self,claim,approve):
-  self.claim=int(claim);self.approve=approve
-  super().__init__(ui.Button(label="Approve" if approve else "Reject",style=discord.ButtonStyle.success if approve else discord.ButtonStyle.danger,custom_id=f"onyx:review:{claim}:{'approve' if approve else 'reject'}"))
- @classmethod
- async def from_custom_id(cls,interaction,item,match):
-  return cls(int(match["claim"]),match["action"]=="approve")
- async def callback(self,i):
-  app=onyx_sandbox
-  if not app.review_allowed(i) or i.channel_id!=app.ids.get("review") or not i.message or i.message.id!=app.ids.get(f"review_claim_{self.claim}") or not app.review_channel_safe(i.channel):
-   return await i.response.send_message("Staff-only review card.",ephemeral=True)
-  await app.review(i,self.claim,self.approve)
+class OnyxClaimReviewView(ui.View):
+ def __init__(self,claim):
+  super().__init__(timeout=None);self.claim=int(claim)
+  for approve,label,style in ((True,"Approve",discord.ButtonStyle.success),(False,"Reject",discord.ButtonStyle.danger)):
+   button=ui.Button(label=label,style=style,custom_id=f"onyx:review:{self.claim}:{'approve' if approve else 'reject'}")
+   async def callback(i,approve=approve):
+    app=onyx_sandbox
+    if not app.review_allowed(i) or i.channel_id!=app.ids.get("review") or not i.message or i.message.id!=app.ids.get(f"review_claim_{self.claim}") or not app.review_channel_safe(i.channel):
+     return await i.response.send_message("Staff-only review card.",ephemeral=True)
+    await app.review(i,self.claim,approve)
+   button.callback=callback;self.add_item(button)
 
 class OnyxReviewMenu(ui.View):
  def __init__(self,app,rows):
