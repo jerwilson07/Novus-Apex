@@ -3043,7 +3043,7 @@ class OnyxDirectProofModal(LoggedModal,title="✦ NOVUS | Submit Bingo Proof"):
 class OnyxRulesModal(LoggedModal,title="✦ NOVUS | Bingo Rules"):
  def __init__(self):
   super().__init__(timeout=300)
-  self.add_item(ui.TextDisplay(content="**1. Choose a tile.** Use Flip Board to read its full objective.\n\n**2. Submit proof.** Select exactly one tile, describe your achievement and upload a screenshot.\n\n**3. Staff review.** Approved proofs advance progress; pending or rejected proofs do not. Rejected submissions can be corrected and resubmitted.\n\n**4. Scoring.** The sandbox awards points when a tile is secured. Each approved test proof advances the simulated counter by one.\n\n-# Team Onyx test only. Final live-event rules and scoring are not yet confirmed. Submit simply closes this window."))
+  self.add_item(ui.TextDisplay(content="**1. Tile Objectives**\nSelect **Flip Board** to view the requirements for each tile.\n\n**2. Proof Submission**\nSelect a tile, describe your achievement, and attach a screenshot using **Submit Proof**.\n\n**3. Proof Review**\nOnly approved submissions count toward tile progress. Rejected proofs may be corrected and resubmitted.\n\n**4. Scoring**\nPoints are awarded when all requirements for a tile are met. Each approved test proof counts as one unit of progress.\n\n-# Team Onyx test only. Final event rules are subject to change."))
  async def on_submit(self,i):await i.response.defer(ephemeral=True)
 
 class OnyxProofModal(ui.Modal):
