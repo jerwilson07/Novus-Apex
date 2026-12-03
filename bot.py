@@ -2311,11 +2311,33 @@ class OnyxSandbox:
     for row in await store.all("SELECT id FROM bingo_test_onyx_claims ORDER BY id"):
      try:await self.sync_review_card(row["id"])
      except Exception:logging.exception("Onyx proof review card recovery failed claim=%s",row["id"])
+   try:await self.backfill_first_progress()
+   except Exception:logging.exception("Onyx first proof announcement recovery failed")
    try:await self.post_event_examples()
    except Exception:logging.exception("Onyx demo announcements failed; sandbox remains available")
    logging.info("Team Onyx sandbox ready category=%s chat=%s board=%s original_art=%s",cat.id,self.ids["chat"],self.ids["board"],bool(self.art))
    if self.ids.get("review") and (self.drop_task is None or self.drop_task.done()):
     self.drop_task=asyncio.create_task(self.daily_drops(),name="onyx-daily-drop-simulation")
+ async def backfill_first_progress(self):
+  # One requested announcement for the already approved first sandbox proof.
+  key="onyx_progress_claim_1"
+  if self.ids.get(key):return
+  row=await store.one("SELECT id,tile,member,status FROM bingo_test_onyx_claims WHERE id=1")
+  if not row or row["status"]!="approved" or row["tile"]!=16:return
+  ch=await bot.fetch_channel(self.ids["chat"])
+  if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.category_id!=self.ids.get("category") or ch.name!=ONYX_CHAT or ch.topic!=ONYX_TOPIC or not self.safe(ch):
+   raise RuntimeError("Unsafe Onyx backfill destination")
+  line=f"{check()} <@{row['member']}> claimed **1/3** of **Tile 16 | Muspah's Revenge**."
+  async for old in ch.history(limit=100):
+   if old.author.id==bot.user.id and old.content==line:
+    await self.save(key,old.id)
+    logging.info("Onyx first progress announcement already present message=%s",old.id)
+    return
+  msg=await ch.send(line,allowed_mentions=discord.AllowedMentions.none())
+  await self.save(key,msg.id)
+  confirmed=await ch.fetch_message(msg.id)
+  if confirmed.author.id!=bot.user.id or confirmed.content!=line:raise RuntimeError("Onyx first progress announcement readback failed")
+  logging.info("Onyx first progress announcement verified claim=1 message=%s",msg.id)
  async def provision_review(self,guild,cat):
   async def text_channels():
    # Discord returns a newer channel type unsupported by this discord.py
