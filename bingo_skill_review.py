@@ -11,9 +11,10 @@ from bingo_registration import read_credentials, get_rows, normalize_rsn
 from novus_config import GUILD_ID, STAFF_IDS
 
 log=logging.getLogger(__name__)
-KEY="bingo_skill_crosscheck_20261202_v14"
+KEY="bingo_skill_crosscheck_20261202_v15"
 OLD_FILES={"novus_bingo_skill_crosscheck_20261202.png","novus_bingo_skill_crosscheck_20261202_clean.png","novus_bingo_skill_crosscheck_20261202_milestones.png","novus_bingo_skill_crosscheck_20261202_difficulty.png","novus_bingo_skill_crosscheck_20261202_endgame.png","novus_bingo_skill_crosscheck_20261202_gm_speed.png","novus_bingo_skill_crosscheck_20261202_skill.png","novus_bingo_skill_crosscheck_20261202_overall.png","novus_bingo_skill_crosscheck_20261202_mastery.png","novus_bingo_skill_crosscheck_20261202_calibrated.png","novus_bingo_skill_crosscheck_20261202_final_review.png","novus_bingo_skill_crosscheck_20261202_independent.png","novus_bingo_skill_crosscheck_20261202_breadth.png"}
-FILE="novus_bingo_skill_crosscheck_20261202_staff_review.png"
+OLD_FILES.add("novus_bingo_skill_crosscheck_20261202_staff_review.png")
+FILE="novus_bingo_skill_crosscheck_20261202_blert.png"
 WOM="https://api.wiseoldman.net/v2"
 RP="https://api.runeprofile.com/v1"
 
@@ -31,6 +32,53 @@ async def fetch(session,url,headers=None):
         except (aiohttp.ClientError,asyncio.TimeoutError,ValueError):
             if attempt==0:await asyncio.sleep(3)
     return None
+
+# Full encounter active-time splits, never room splits or entry mode.
+BLERT="https://blert.io/api/v1"
+BLERT_TYPES={1:"ToB",2:"HMT",150:"Colo",220:"Inferno",400:"TFA"}
+async def get_blert(session,entries):
+    profiles={}
+    for e in entries:
+        name=normalize_rsn(e["rsn"])
+        if not re.fullmatch(r"[a-z0-9 _-]{1,12}",name):continue
+        payload=await fetch(session,BLERT+"/players/"+quote(name,safe="")+"/pbs?split=1,2,150,220,400")
+        profiles[name]=[p for p in payload if isinstance(p,dict) and p.get("type") in BLERT_TYPES
+            and type(p.get("scale")) is int and 1<=p["scale"]<=8
+            and type(p.get("ticks")) is int and p["ticks"]>0 and p.get("cid")] if isinstance(payload,list) else []
+        await asyncio.sleep(1)
+    keys={(p["type"],p["scale"]) for ps in profiles.values() for p in ps}
+    records={}
+    for scale in sorted({k[1] for k in keys}):
+        types=sorted(t for t,sc in keys if sc==scale)
+        data=await fetch(session,BLERT+"/leaderboards?splits="+",".join(map(str,types))+"&scale="+str(scale)+"&limit=1&tiedTeamsLimit=0")
+        if isinstance(data,dict):
+            for t in types:
+                rows=data.get(str(t),[])
+                if not isinstance(rows,list) or not rows:continue
+                r=rows[0]
+                if isinstance(r,dict) and r.get("splitType")==t and r.get("scale")==scale and type(r.get("ticks")) is int and r["ticks"]>0:
+                    records[t,scale]=r["ticks"]
+        await asyncio.sleep(1)
+    out={}
+    for name,ps in profiles.items():
+        best={}
+        for p in ps:
+            t,scale=p["type"],p["scale"]
+            record=records.get((t,scale))
+            if not record or p["ticks"]<record:continue
+            ratio=record/p["ticks"]
+            # Conservative nonlinear bonus. Blert leader is a recorded benchmark,
+            # not proof of the absolute global record. Team PBs get less weight.
+            strength=max(0,min(1,(ratio-0.55)/0.45))**2
+            weight=1 if scale==1 else 0.65
+            secs=round(p["ticks"]*0.6)
+            label=f'{BLERT_TYPES[t]} {secs//60}:{secs%60:02d}'+(f' ({scale}p)' if scale>1 else '')
+            candidate=(strength*weight,label)
+            if candidate[0]>best.get(t,(-1,""))[0]:best[t]=candidate
+        out[name]=(min(0.9,sum(v[0] for v in best.values())*0.65),
+                   [v[1] for v in sorted(best.values(),reverse=True) if v[0]>=0.12][:2],bool(ps))
+    log.info("Bingo Blert benchmark coverage players=%d categories=%d",sum(bool(p) for p in profiles.values()),len(records))
+    return out
 
 def latest(records):
     out={}
@@ -69,7 +117,7 @@ def kc(bosses,*keys):
         if isinstance(v,dict) and type(v.get("kills")) is int and v["kills"]>=0:return v["kills"]
     return None
 
-def evaluate(entry,wom,clog,ca):
+def evaluate(entry,wom,clog,ca,blert=(0,[],False)):
     rsn=entry["rsn"].strip()
     m=re.match(r"^\s*(10|[1-9])(?:\D|$)",entry.get("pvm_rating",""))
     claimed=int(m.group(1)) if m else None
@@ -111,7 +159,7 @@ def evaluate(entry,wom,clog,ca):
     }
     gm_speed=sum(len(tasks & names) for names in gm_speed_groups.values())
     gm_breadth=sum(bool(tasks & names) for names in gm_speed_groups.values())
-    evidence=[]
+    evidence=list(blert[1])
     if gm_speed:evidence.append(f"GM Speed x{gm_speed}")
     if blood:evidence.append("Blood kit")
     elif awake_count:evidence.append(f"Awakened {awake_count}/4")
@@ -134,10 +182,10 @@ def evaluate(entry,wom,clog,ca):
     breadth=sum(v>=10 for v in advanced)
     experience=min(8,2+min(3,raid_depth/90)+min(2,breadth*0.35)+min(1,max(0,ehb)/800)) if isinstance(ehb,(int,float)) else min(7,2+min(3,raid_depth/90)+min(2,breadth*0.35))
     direct=max(experience, min(9.5,5+domains*0.75+min(1.5,gm_breadth*0.4)) if domains or gm_speed else 1)
-    meaningful=bool(any(metrics.values()) or domains or gm_speed or tier_bonus or (isinstance(ehb,(int,float)) and ehb>0))
+    meaningful=bool(any(metrics.values()) or domains or gm_speed or blert[0] or tier_bonus or (isinstance(ehb,(int,float)) and ehb>0))
     # Self-report is contextual evidence, never a guaranteed floor.
     observed=direct if claimed is None else 0.7*direct+0.3*claimed
-    observed=min(10,observed+tier_bonus)
+    observed=min(10,observed+tier_bonus+blert[0])
     level=max(1,min(10,round(observed))) if meaningful else claimed
     if rsn.casefold().strip()=="p_p":
         level=max(level or 0,9)
@@ -160,7 +208,7 @@ def evaluate(entry,wom,clog,ca):
     return dict(rsn=rsn,claim=claimed,level=level,status=status,metrics=metrics,
                 evidence=", ".join(evidence) or "No direct milestone confirmed",
                 ehb=round(ehb) if isinstance(ehb,(float,int)) else None,
-                wom=bool(bosses),ca=bool(tasks),clog=bool(items),age=age)
+                wom=bool(bosses),ca=bool(tasks),clog=bool(items),age=age,blert=blert[2])
 
 def render(rows):
     W=1600; row_h=52; H=315+row_h*len(rows)+155
@@ -195,7 +243,7 @@ def render(rows):
     tx(48,y,"Independent estimate; self-rating is context and CA tiers are positive bonuses only.",23,"#b8c4d3")
     tx(48,y+34,"*500+ completion does not prove solo; KC does not prove team size/invocation. Missing or unsynced log ≠ no completion.",20,"#b8c4d3")
     tx(48,y+65,"Ratings are estimates for team balancing; review before assigning teams.",21,"#b8c4d3")
-    tx(48,y+100,"Novus Apex - Bingo Skill Review  |  WOM + RuneProfile  |  "+datetime.now(timezone.utc).strftime("%Y-%m-%d UTC"),21,"#e7bf86",True)
+    tx(48,y+100,"Novus Apex - Bingo Skill Review  |  WOM + RuneProfile + Blert  |  "+datetime.now(timezone.utc).strftime("%Y-%m-%d UTC"),21,"#e7bf86",True)
     b=BytesIO();im.save(b,format="PNG",optimize=True);b.seek(0);return b
 
 async def destination(bot):
@@ -271,12 +319,12 @@ async def run(bot,store):
                     await asyncio.sleep(2.7)
                     out[name]=(cl,ca)
                 return out
-            wom,rp=await asyncio.gather(get_wom(),get_rp())
+            wom,rp,blert=await asyncio.gather(get_wom(),get_rp(),get_blert(session,entries))
         stage="evidence evaluation"
         rows=[]
         for e in entries:
             name=normalize_rsn(e["rsn"]); cl,ca=rp.get(name,(None,None))
-            rows.append(evaluate(e,wom.get(name),cl,ca))
+            rows.append(evaluate(e,wom.get(name),cl,ca,blert.get(name,(0,[],False))))
         if not any(r["wom"] or r["ca"] or r["clog"] for r in rows):raise RuntimeError("No verifiable player data")
         stage="graphic rendering"
         im=await asyncio.to_thread(render,rows)
@@ -290,7 +338,7 @@ async def run(bot,store):
         for original in originals:await original.delete()
         async with store.lock:
             await store.conn.execute("INSERT OR IGNORE INTO bingo_skill_review_delivery VALUES (?,?)",(KEY,msg.id));await store.conn.commit()
-        log.info("Bingo skill crosscheck graphic delivered verified channel=%s message=%s participants=%d WOM=%d CA=%d collection=%d",ch.id,msg.id,len(rows),sum(r["wom"] for r in rows),sum(r["ca"] for r in rows),sum(r["clog"] for r in rows))
+        log.info("Bingo skill crosscheck graphic delivered verified channel=%s message=%s participants=%d WOM=%d CA=%d collection=%d Blert=%d",ch.id,msg.id,len(rows),sum(r["wom"] for r in rows),sum(r["ca"] for r in rows),sum(r["clog"] for r in rows),sum(r["blert"] for r in rows))
     except asyncio.CancelledError:raise
     except Exception as exc:
         log.warning("Bingo skill crosscheck withheld or failed stage=%s (%s): %s",stage,type(exc).__name__,str(exc) if isinstance(exc,(RuntimeError,discord.InvalidData)) else "see diagnostic type")
