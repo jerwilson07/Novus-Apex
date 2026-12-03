@@ -3463,6 +3463,62 @@ async def clean_redundant_role_permissions():
  logging.info("Novus permission cleanup complete; member access preserved and Event Coordinator channels verified")
 
 
+async def correct_wooo_hespori_once(guild):
+ """Council-authorized correction of one historical 32-minute input typo."""
+ key="wooo_hespori_32_seconds_v1"
+ if guild.id!=NOVUS_GUILD_ID:
+  return
+ rows=await store.all("""SELECT * FROM submissions WHERE guild=? AND category='Bosses'
+   AND activity='Hespori' AND variant='Standard' AND status='approved' AND ms=1920000""",(guild.id,))
+ matches=[]
+ for row in rows:
+  ids=stored_member_ids(row)
+  if len(ids)!=1:
+   continue
+  try:
+   member=await guild.fetch_member(int(ids[0]))
+  except discord.HTTPException:
+   continue
+  if any(re.fullmatch(r"wo{3,}",str(name or "").strip(),re.I)
+         for name in (member.name,member.global_name,member.display_name)):
+   matches.append(row)
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):
+  return
+ if len(matches)!=1:
+  logging.warning("Wooo Hespori correction withheld: exact old-time player matches=%s",len(matches))
+  return
+ row=matches[0]
+ async with store.lock:
+  try:
+   await store.conn.execute("BEGIN IMMEDIATE")
+   if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):
+    await store.conn.rollback()
+    return
+   updated=await store.conn.execute("""UPDATE submissions SET ms=? WHERE id=? AND guild=?
+    AND category='Bosses' AND activity='Hespori' AND variant='Standard'
+    AND status='approved' AND ms=? AND member_ids IS ? AND proof IS ?""",
+    (32000,row["id"],guild.id,1920000,row["member_ids"],row["proof"]))
+   if updated.rowcount!=1:
+    await store.conn.rollback()
+    logging.warning("Wooo Hespori correction withheld: record changed")
+    return
+   await store.conn.execute("INSERT OR REPLACE INTO pb_refresh_pending VALUES(?,?,?)",(guild.id,"Hespori",now()))
+   await store.rank_and_save_pb_points(guild.id)
+   await store.conn.execute("INSERT INTO one_time_pb_migrations VALUES(?,?)",(key,now()))
+   await store.conn.commit()
+  except BaseException:
+   await store.conn.rollback()
+   raise
+ fresh=await store.one("SELECT * FROM submissions WHERE id=?",(row["id"],))
+ if not fresh or fresh["ms"]!=32000 or fresh["proof"]!=row["proof"] or fresh["pb_date"]!=row["pb_date"]:
+  logging.error("Wooo Hespori correction failed database readback")
+  return
+ logging.info("Wooo Hespori corrected submission=%s old_ms=1920000 new_ms=32000 proof_and_date_preserved=true",row["id"])
+ await update_review(fresh)
+ refreshed=await refresh_panel(guild.id,"Hespori")
+ logging.info("Wooo Hespori correction board refreshed=%s submission=%s",refreshed,row["id"])
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -3515,6 +3571,8 @@ async def on_ready():
   if 1 in loaded and (guild.id==NOVUS_GUILD_ID or guild.id==GUILD_ID):
    start_logged_task(refresh_public_post_trophy_icons(guild.id),name="pb-public-post-trophies")
   await resolve_royal_titans_35_partner(guild)
+  if guild.id==NOVUS_GUILD_ID:
+   start_logged_task(correct_wooo_hespori_once(guild),name="pb-wooo-hespori-time-correction")
   if guild.id==NOVUS_GUILD_ID:
    start_logged_task(refresh_royal_titans_35_review_once(),name="pb-royal-titans-review")
   if guild.id==NOVUS_GUILD_ID and await store.panel(guild.id) and not await store.raid_panel(guild.id):
