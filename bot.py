@@ -372,6 +372,12 @@ def activity_icon(activity):
   resolved=str(emoji) if emoji else ""
  return f"{resolved} " if resolved else ""
 
+def pb_activity_emoji_revision():
+ """Re-run historical card refresh when a server encounter emoji is replaced."""
+ mapping="|".join(f"{name}:{activity_icon(name).strip()}" for name in sorted(ACTIVITY_EMOJIS))
+ return hashlib.sha256(mapping.encode()).hexdigest()[:12]
+
+
 def pb_boss_thumbnail(activity):
  """Use the same custom Discord emoji as the PB board, or omit the thumbnail."""
  icon=activity_icon(activity).strip()
@@ -5441,7 +5447,7 @@ async def refresh_existing_staff_review_cards_once():
  """
  all_complete=True
  for guild in bot.guilds:
-  operation=f"staff_review_boss_thumbnail_compact_v3_{guild.id}"
+  operation=f"staff_review_boss_thumbnail_compact_v3_{guild.id}_{pb_activity_emoji_revision()}"
   if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(operation,)):
    continue
   rows=await store.all(
@@ -6465,16 +6471,17 @@ def announcement_buttons(view):
 
 async def restyle_previous_first_announcements():
  """Refresh bot-authored Novus #1 posts without reposting or changing controls."""
- op="public_pb_boss_thumbnail_heading_compact_v4_2026_12"
  if not GENERAL_CHAT_ID or not bot.user:
   return
  try:
-  if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
-   return
   channel=bot.get_channel(GENERAL_CHAT_ID) or await bot.fetch_channel(GENERAL_CHAT_ID)
   if getattr(getattr(channel,"guild",None),"id",None)!=NOVUS_GUILD_ID:
    return
   await fetch_activity_emojis(channel.guild)
+  op=f"public_pb_boss_thumbnail_heading_compact_v4_2026_12_{pb_activity_emoji_revision()}"
+  if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
+   return
+  logging.info("Public PB card emoji refresh: TFA=%s",activity_icon("The Fractured Archive").strip())
   title_activities={}
   for activities in CATS.values():
    for activity,variants in activities.items():
