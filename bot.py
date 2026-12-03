@@ -5876,6 +5876,25 @@ def first_announcement_details(record):
  )
 
 
+def public_pb_detail_item(activity,content):
+ """Keep the label above the heading without an inline heading's top margin."""
+ thumbnail=pb_boss_thumbnail(activity)
+ label,sep,details=content.partition("\n")
+ if thumbnail is not None and sep and label=="-# PB TIME":
+  return ui.Section(ui.TextDisplay(label),ui.TextDisplay(details),accessory=thumbnail)
+ return pb_boss_detail_item(activity,content)
+
+
+def public_pb_details_are_split(view):
+ return any(
+  isinstance(item,ui.Section) and len(item.children)==2
+  and all(isinstance(child,ui.TextDisplay) for child in item.children)
+  and item.children[0].content=="-# PB TIME"
+  and item.children[1].content.startswith("## ")
+  for item in view.walk_children()
+ )
+
+
 class FirstPlaceAnnouncementCard(PBLayoutView):
  """Public #1 milestone, styled after the staff review card."""
  def __init__(self,record,previous_leader=None,leaderboard_url=None):
@@ -5897,7 +5916,7 @@ class FirstPlaceAnnouncementCard(PBLayoutView):
    accessory=badge
   ))
   panel.add_item(ui.Separator())
-  panel.add_item(pb_boss_detail_item(record["activity"],first_announcement_details(record)))
+  panel.add_item(public_pb_detail_item(record["activity"],first_announcement_details(record)))
 
   if previous_leader is None:
    comparison="-# First approved PB for this leaderboard."
@@ -6419,7 +6438,7 @@ def announcement_buttons(view):
 
 async def restyle_previous_first_announcements():
  """Refresh bot-authored Novus #1 posts without reposting or changing controls."""
- op="public_pb_boss_thumbnail_heading_compact_v3_2026_12"
+ op="public_pb_boss_thumbnail_heading_compact_v4_2026_12"
  if not GENERAL_CHAT_ID or not bot.user:
   return
  try:
@@ -6455,12 +6474,14 @@ async def restyle_previous_first_announcements():
      view=ui.LayoutView.from_message(message,timeout=None)
      buttons_before=announcement_buttons(view)
      needs_thumbnail=activity is not None and not pb_thumbnail_matches(view,activity)
-     if body==expected and not needs_thumbnail:
+     needs_split=(activity is not None and pb_boss_thumbnail(activity) is not None
+                  and not public_pb_details_are_split(view))
+     if body==expected and not needs_thumbnail and not needs_split:
       continue
      for item in list(view.walk_children()):
       if isinstance(item,ui.TextDisplay):
        item.content=restyle_first_announcement_text(item.content)
-     if needs_thumbnail:
+     if needs_thumbnail or needs_split:
       for container in list(view.walk_children()):
        if not isinstance(container,ui.Container):
         continue
@@ -6468,8 +6489,14 @@ async def restyle_previous_first_announcements():
        replacements=[]
        changed=False
        for child in children:
-        if isinstance(child,ui.TextDisplay) and child.content.startswith("-# PB TIME"):
-         replacements.append(pb_boss_detail_item(activity,child.content))
+        detail_text=None
+        if isinstance(child,ui.TextDisplay):
+         detail_text=child.content
+        elif isinstance(child,ui.Section) and isinstance(child.accessory,ui.Thumbnail):
+         if all(isinstance(part,ui.TextDisplay) for part in child.children):
+          detail_text="\n".join(part.content for part in child.children)
+        if detail_text and detail_text.startswith("-# PB TIME\n"):
+         replacements.append(public_pb_detail_item(activity,detail_text))
          changed=True
         else:
          replacements.append(child)
@@ -6488,6 +6515,7 @@ async def restyle_previous_first_announcements():
      saved_view=ui.LayoutView.from_message(saved,timeout=None)
      buttons_ok=announcement_buttons(saved_view)==buttons_before
      buttons_ok=buttons_ok and (activity is None or pb_thumbnail_matches(saved_view,activity))
+     buttons_ok=buttons_ok and (not needs_split or public_pb_details_are_split(saved_view))
     else:
      if body==expected:
       continue
