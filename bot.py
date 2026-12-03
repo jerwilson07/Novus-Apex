@@ -238,8 +238,8 @@ def proof_link_needs_refresh(url,at):
 def short_record(r,rank,include_variant=False,*,omit=()):
  icon=card_rank_icon(rank+1,r["guild"])
  lines=[f"{icon} **{fmt(r['ms'])}**"]
- if include_variant:
-  lines.append(f"**{clean(r['variant'])}**")
+ if include_variant and (mode:=pb_display_variant(r["activity"],r["variant"])):
+  lines.append(f"**{mode}**")
  players=players_with_proof(r,omit=omit)
  if r["id"] in omit:
   players+=f" · PB #{r['id']}"
@@ -373,6 +373,21 @@ def activity_icon(activity):
  return f"{resolved} " if resolved else ""
 
 def clean(v): return discord.utils.escape_mentions(discord.utils.escape_markdown(str(v)))
+
+def pb_display_variant(activity,variant):
+ """Hide the internal default format for bosses with no alternate modes."""
+ if variant=="Standard" and BOSSES.get(activity)==["Standard"]:
+  return ""
+ return clean(variant) if variant else ""
+
+def pb_activity_label(activity,variant):
+ label=clean(activity)
+ mode=pb_display_variant(activity,variant)
+ return f"{label} · {mode}" if mode else label
+
+def pb_variant_suffix(activity,variant):
+ mode=pb_display_variant(activity,variant)
+ return f" · {mode}" if mode else ""
 def valid_url(v):
  try:
   x=urlparse(v); return x.scheme in ("http","https") and bool(x.netloc)
@@ -1017,8 +1032,7 @@ class PersonalPBProfile(PBLayoutView):
     for rank,r in summary["placements"][:10]:
      icon=card_rank_icon(rank,r["guild"])
      lines.append(
-      f"{icon} **{clean(r['activity'])}** · "
-      f"{clean(r['variant'])} · **{fmt(r['ms'])}**"
+      f"{icon} **{clean(r['activity'])}**{pb_variant_suffix(r['activity'],r['variant'])} · **{fmt(r['ms'])}**"
      )
     panel.add_item(ui.TextDisplay(
      "### CURRENT TOP 5 PLACEMENTS\n"+"\n".join(lines) +
@@ -1046,7 +1060,7 @@ class MyPBsModal(LoggedModal,title="✦ NOVUS | My PBs"):
     f"-# {summary['approved_count']} approved PB submissions")
   self.add_item(ui.TextDisplay(content=content))
   if summary["approved_count"]:
-   lines=[f"{card_rank_icon(rank,r['guild'])} **{clean(r['activity'])}** · {clean(r['variant'])} · **{fmt(r['ms'])}**" for rank,r in summary["placements"]]
+   lines=[f"{card_rank_icon(rank,r['guild'])} **{clean(r['activity'])}**{pb_variant_suffix(r['activity'],r['variant'])} · **{fmt(r['ms'])}**" for rank,r in summary["placements"]]
    # Modal text has bounded component capacity. Keep whole records intact.
    chunks=[];chunk="**CURRENT TOP 5 PLACEMENTS**"
    shown=0
@@ -3942,7 +3956,7 @@ def snapshot_top_results(rows):
 def snapshot_result_line(r,*,omit=()):
  proof=proof_text(r,omit=omit)
  suffix=(f" · {proof}" if proof else f" · PB #{r['id']}" if r["id"] in omit else "")
- return f"{podium_icon(1,r['guild'])} **{fmt(r['ms'])}** · {clean(r['variant'])}{suffix}"
+ return f"{podium_icon(1,r['guild'])} **{fmt(r['ms'])}**{pb_variant_suffix(r['activity'],r['variant'])}{suffix}"
 
 
 def snapshot_team_line(r):
@@ -4207,7 +4221,7 @@ def board_proof_rows(blocks,*,force_menu=False):
  for variant,results in blocks:
   for rank,r in competition_ranked(results):
    if is_private_proof(r["proof"]) and not proof_text(r):
-    title=r["activity"] if variant=="Recent" else variant
+    title=r["activity"] if variant=="Recent" or not pb_display_variant(r["activity"],variant) else variant
     options.setdefault(r["id"],(title,rank,fmt(r["ms"])))
  if not options:
   return []
@@ -5180,7 +5194,7 @@ class Review(PBLayoutView):
    ui.Section(
     ui.TextDisplay(
      f"## ✦ NOVUS | PB REVIEW\n"
-     f"**{clean(r['activity'])}** · {clean(r['variant'])}\n"
+     f"**{clean(r['activity'])}**{pb_variant_suffix(r['activity'],r['variant'])}\n"
      f"-# Submission #{r['id']} · Submitted by {submitted_review_members(r)}"
     ),
     accessory=status_badge
@@ -5379,7 +5393,7 @@ async def refresh_existing_staff_review_cards_once():
  """
  all_complete=True
  for guild in bot.guilds:
-  operation=f"staff_review_full_roster_time_only_v1_{guild.id}"
+  operation=f"staff_review_hide_default_variant_v2_{guild.id}"
   if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(operation,)):
    continue
   rows=await store.all(
@@ -5398,7 +5412,8 @@ async def refresh_existing_staff_review_cards_once():
 
     expected_header=f"Submitted by {submitted_review_members(r)}"
     old_text=old_announcement_text(msg)
-    if expected_header in old_text and "-# SUBMITTED PB" in old_text:
+    redundant_default=not pb_display_variant(r["activity"],r["variant"]) and f"**{clean(r['activity'])}** · Standard" in old_text
+    if expected_header in old_text and "-# SUBMITTED PB" in old_text and not redundant_default:
      # New layout has no player mention on the Submitted PB time line.
      submitted_section=old_text.split("-# SUBMITTED PB",1)[1].split("-# ",1)[0]
      if submitted_review_members(r) not in submitted_section:
@@ -5790,9 +5805,7 @@ def qualifies_for_first_place(new_record, previous_leader, current_ranking):
 
 
 def first_announcement_title(activity,variant):
- if activity in BOSSES and variant=="Standard":
-  return clean(activity)
- return " · ".join(map(clean,(activity,variant))) if variant else clean(activity)
+ return pb_activity_label(activity,variant)
 
 
 def first_place_announcement(r, previous_leader, leaderboard_url=None):
@@ -6935,7 +6948,7 @@ class BossSubmitModal(LoggedModal,title="✦ NOVUS | Submit Boss PB"):
  def __init__(self):
   super().__init__(timeout=300)
   self.boss_select=ui.Select(
-   placeholder="Select a standard boss",
+   placeholder="Select a boss",
    options=standard_boss_submission_options(),
    min_values=0,max_values=1,required=False,
    custom_id="pb:submit:boss-standard"
@@ -6950,8 +6963,8 @@ class BossSubmitModal(LoggedModal,title="✦ NOVUS | Submit Boss PB"):
   self.members_select=pb_party_field()
   self.proof_upload=pb_proof_field()
   self.add_item(ui.Label(
-   text="Standard bosses",
-   description="Choose a standard boss here, OR one option from below.",
+   text="Bosses",
+   description="Choose a boss here, OR one option from below.",
    component=self.boss_select
   ))
   self.add_item(ui.Label(
