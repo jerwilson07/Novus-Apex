@@ -1928,7 +1928,7 @@ def onyx_neon_tile(im,box,fill,edge,active=False,waiting=False):
  return d
 
 def onyx_dashboard_header(im,section,rule_y,demo=False,secured=None,points=None):
- """Shared optical header alignment, based on ink bounds rather than font ascenders."""
+ """Consistent left identity, centered title, and optically centered score block."""
  from PIL import Image,ImageDraw,ImageFont
  W=im.width;scale=W/1200
  def ink(value,font_name,size,color,x,cy,max_width,max_height,align="left"):
@@ -1936,30 +1936,29 @@ def onyx_dashboard_header(im,section,rule_y,demo=False,secured=None,points=None)
   l,t,r,b=font.getbbox(value)
   layer=Image.new("RGBA",(max(1,r-l+2),max(1,b-t+2)))
   ImageDraw.Draw(layer).text((1-l,1-t),value,font=font,fill=color)
-  # Fit the title to its allotted column; preserve generous vertical weight.
-  factor=min(1,max_height/layer.height)
+  # Uniform scaling prevents compressed letters when a heading is long.
+  factor=min(1,max_height/layer.height,max_width/layer.width)
   width=max(1,round(layer.width*factor));height=max(1,round(layer.height*factor))
-  width=min(width,int(max_width))
   if (width,height)!=layer.size:layer=layer.resize((width,height),Image.Resampling.LANCZOS)
   left=x-width/2 if align=="center" else x-width if align=="right" else x
   im.paste(layer,(round(left),round(cy-height/2)),layer)
- left=round(24*scale);right=W-left
- if demo:left=round(80*scale)
- top=round(17*scale);bottom=rule_y-round(10*scale)
- cy=(top+bottom)/2;h=bottom-top
+ # The inner gold frame is at y=16 on all canvases. Center actual ink
+ # between that frame and the divider, not relative to the image edge.
+ left=round((80 if demo else 30)*scale);right=W-round(28*scale)
+ cy=(16+rule_y)/2;h=rule_y-16
  sans="DejaVuSans-Bold.ttf";serif="DejaVuSerif-Bold.ttf"
- title_width=round(550*scale)
- team_width=W/2-title_width/2-left-round(18*scale)
+ title_width=round(500*scale)
+ team_width=W/2-title_width/2-left-round(22*scale)
  if demo:
-  ink("TEAM ONYX",sans,45,"#f4e4be",left,cy-round(7*scale),team_width,h-round(17*scale))
-  ink("DEMO",sans,15,"#aebdd0",left,bottom-round(5*scale),team_width,round(12*scale))
+  ink("TEAM ONYX",sans,36,"#f4e4be",left,cy-round(7*scale),team_width,h*.48)
+  ink("DEMO",sans,15,"#aebdd0",left,cy+round(15*scale),team_width,h*.22)
  else:
-  ink("TEAM ONYX",sans,52,"#f4e4be",left,cy,team_width,h)
- ink(section,serif,54,"#f5ce84",W/2,cy,title_width,h,"center")
+  ink("TEAM ONYX",sans,38,"#f4e4be",left,cy,team_width,h*.68)
+ ink(section,serif,44,"#f5ce84",W/2,cy,title_width,h*.72,"center")
  if secured is not None:
-  available=right-(W/2+title_width/2)-round(16*scale)
-  ink(f"{secured} / 36 secured",sans,28,"#79e1b2",right,top+h*.28,available,h*.52,"right")
-  ink(f"{points} board points",sans,22,"#edf3fc",right,top+h*.80,available,h*.36,"right")
+  available=right-(W/2+title_width/2)-round(20*scale)
+  ink(f"{secured} / 36 secured",sans,28,"#79e1b2",right,cy-h*.20,available,h*.40,"right")
+  ink(f"{points} board points",sans,21,"#edf3fc",right,cy+h*.22,available,h*.30,"right")
  onyx_gold_rule(ImageDraw.Draw(im),round(20*scale),W-round(20*scale),rule_y)
 
 def render_onyx_fallback(completed,pending,counts=None,demo=False):
