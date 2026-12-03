@@ -388,6 +388,112 @@ def pb_boss_thumbnail(activity):
  return ui.Thumbnail(f"https://cdn.discordapp.com/emojis/{match[2]}.{extension}?size=128")
 
 
+# Discord may return a thumbnail before its media proxy has finished unfurling it.
+_PB_ICON_WARMED={}
+_PB_THUMBNAIL_TASKS=set()
+_PB_THUMBNAIL_GATE=asyncio.Semaphore(2)
+
+async def warm_pb_icon(activity):
+ thumbnail=pb_boss_thumbnail(activity)
+ if thumbnail is None:return False
+ url=thumbnail.media.url
+ clock=asyncio.get_running_loop().time()
+ if _PB_ICON_WARMED.get(url,0)>clock:return True
+ try:
+  async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3)) as session:
+   async with session.get(url,allow_redirects=False) as response:
+    if response.status!=200 or not response.headers.get("Content-Type","").startswith("image/"):
+     return False
+    await response.read()
+  _PB_ICON_WARMED[url]=clock+3600
+  return True
+ except (aiohttp.ClientError,TimeoutError):
+  return False
+
+def _pb_thumbnail_media(parts,url):
+ for part in parts:
+  if part.get("type")==11 and part.get("media",{}).get("url")==url:
+   return part["media"]
+  found=_pb_thumbnail_media(part.get("components",[]),url)
+  if found is not None:return found
+  if part.get("accessory"):
+   found=_pb_thumbnail_media([part["accessory"]],url)
+   if found is not None:return found
+ return None
+
+def _pb_media_ready(media):
+ return bool(media and media.get("proxy_url") and media.get("width",0)>0 and media.get("height",0)>0)
+
+def _pb_writable_components(value):
+ # Keep the latest message structure, including buttons and attachment URLs.
+ # Discord only accepts the URL in an unfurled media item.
+ if isinstance(value,list):return [_pb_writable_components(v) for v in value]
+ if isinstance(value,dict):
+  return {k:({"url":v["url"]} if k=="media" and isinstance(v,dict) and "url" in v
+             else _pb_writable_components(v)) for k,v in value.items()}
+ return value
+
+async def verify_pb_thumbnail(channel_id,message_id,activity,*,initial_delay=4):
+ from discord.http import Route
+ thumbnail=pb_boss_thumbnail(activity)
+ if thumbnail is None:return
+ url=thumbnail.media.url
+ route=Route("GET","/channels/{channel_id}/messages/{message_id}",channel_id=channel_id,message_id=message_id)
+ try:
+  await asyncio.sleep(initial_delay)
+  async with _PB_THUMBNAIL_GATE:
+   for attempt in range(3):
+    payload=await bot.http.request(route)
+    if not bot.user or str(payload.get("author",{}).get("id"))!=str(bot.user.id):return
+    parts=payload.get("components",[])
+    media=_pb_thumbnail_media(parts,url)
+    if media is None:return
+    if _pb_media_ready(media):
+     logging.info("PB thumbnail metadata ready message=%s activity=%s retries=%s",message_id,activity,attempt)
+     return
+    if attempt==2:break
+    def active_review(items):
+     return any((str(item.get("custom_id","")).startswith(("pb:approve:","pb:deny:","pb:request:")) and not item.get("disabled",False)) or active_review(item.get("components",[])) or active_review([item["accessory"]] if item.get("accessory") else []) for item in items)
+    if active_review(parts):return
+    if not await warm_pb_icon(activity):break
+    # Re-read after the network warmup to avoid replacing a stale review layout.
+    payload=await bot.http.request(route)
+    if not bot.user or str(payload.get("author",{}).get("id"))!=str(bot.user.id):return
+    parts=payload.get("components",[])
+    media=_pb_thumbnail_media(parts,url)
+    if media is None or _pb_media_ready(media):return
+    await bot.http.request(Route("PATCH","/channels/{channel_id}/messages/{message_id}",channel_id=channel_id,message_id=message_id),
+                           json={"components":_pb_writable_components(parts),"allowed_mentions":{"parse":[]}})
+    await asyncio.sleep(8*(attempt+1))
+   logging.warning("PB thumbnail metadata incomplete message=%s activity=%s",message_id,activity)
+ except discord.NotFound:
+  return
+ except (discord.HTTPException,ValueError,TypeError):
+  logging.exception("PB thumbnail verification failed message=%s",message_id)
+
+def schedule_pb_thumbnail(channel_id,message_id,activity):
+ key=(channel_id,message_id)
+ if key in _PB_THUMBNAIL_TASKS:return
+ _PB_THUMBNAIL_TASKS.add(key)
+ async def run():
+  try:await verify_pb_thumbnail(channel_id,message_id,activity)
+  finally:_PB_THUMBNAIL_TASKS.discard(key)
+ start_logged_task(run(),name=f"pb-thumbnail-{message_id}")
+
+async def audit_pb_thumbnails_once():
+ # A bounded historical audit, with no edits to already-unfurled thumbnails.
+ key="pb_thumbnail_metadata_audit_v1"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):return
+ rows=await store.all("SELECT activity,review_channel,review_message FROM submissions WHERE guild=? AND status IN ('approved','denied') AND review_channel IS NOT NULL AND review_message IS NOT NULL ORDER BY id DESC LIMIT 300",(NOVUS_GUILD_ID,))
+ for row in rows:
+  await verify_pb_thumbnail(row["review_channel"],row["review_message"],row["activity"],initial_delay=0)
+  await asyncio.sleep(0.6)
+ async with store.lock:
+  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations(name,applied) VALUES(?,?)",(key,now()))
+  await store.conn.commit()
+ logging.info("PB thumbnail metadata historical audit finished cards=%s",len(rows))
+
+
 def pb_thumbnail_matches(view,activity):
  expected=pb_boss_thumbnail(activity)
  thumbnails=[item for item in view.walk_children() if isinstance(item,ui.Thumbnail)]
@@ -3395,6 +3501,7 @@ async def on_ready():
   bot._first_no_gallery_retrofit_started=True
   start_logged_task(remove_existing_first_announcement_galleries(),name="pb-announcement-gallery-cleanup")
  start_logged_task(restyle_previous_first_announcements(),name="pb-announcement-style-refresh")
+ start_logged_task(audit_pb_thumbnails_once(),name="pb-thumbnail-history-audit")
  # Retrieve actual emoji IDs, then update existing leaderboard messages in place.
  for guild in bot.guilds:
   cached=await fetch_activity_emojis(guild)
@@ -5547,7 +5654,9 @@ async def update_review(r):
  try:
   ch=bot.get_channel(r["review_channel"]) or await bot.fetch_channel(r["review_channel"])
   msg=await ch.fetch_message(r["review_message"])
+  await warm_pb_icon(r["activity"])
   await msg.edit(view=await Review.make(r),allowed_mentions=discord.AllowedMentions.none())
+  schedule_pb_thumbnail(ch.id,msg.id,r["activity"])
  except discord.HTTPException:
   logging.exception("Unable to update review | guild_id=%s submission_id=%s message_id=%s",
                     r["guild"],r["id"],r["review_message"])
@@ -6604,8 +6713,10 @@ async def ensure_review_delivery(sid):
     await store.attach_review(sid,ch.id,msg.id)
     return True
   await cache_proof_date(r["proof"])
+  await warm_pb_icon(r["activity"])
   msg=await ch.send(view=await Review.make(r),allowed_mentions=discord.AllowedMentions.none())
   await store.attach_review(sid,ch.id,msg.id)
+  schedule_pb_thumbnail(ch.id,msg.id,r["activity"])
   return True
 
 async def deliver_first_place(sid):
@@ -6637,11 +6748,13 @@ async def deliver_first_place(sid):
    return False
   board=await store.boss_board(r["guild"],r["activity"])
   url=f"https://discord.com/channels/{r['guild']}/{board['channel']}/{board['message']}" if board else None
+  await warm_pb_icon(r["activity"])
   msg=await ch.send(view=FirstPlaceAnnouncementCard(r,previous,url),suppress_embeds=True,
                     allowed_mentions=discord.AllowedMentions(users=True,roles=False,everyone=False))
   async with store.lock:
    await store.conn.execute("UPDATE pb_announcement_outbox SET message=? WHERE pb=?",(msg.id,sid))
    await store.conn.commit()
+  schedule_pb_thumbnail(ch.id,msg.id,r["activity"])
   return True
 
 async def retry_pb_deliveries():
@@ -6677,11 +6790,13 @@ async def announce_first_place(r, previous_leader):
   board=await store.boss_board(r["guild"],r["activity"])
   url=(f"https://discord.com/channels/{r['guild']}/{board['channel']}/{board['message']}"
        if board else None)
-  await channel.send(
+  await warm_pb_icon(r["activity"])
+  msg=await channel.send(
    view=FirstPlaceAnnouncementCard(r,previous_leader,url),
    suppress_embeds=True,
    allowed_mentions=discord.AllowedMentions(users=True,roles=False,everyone=False)
   )
+  schedule_pb_thumbnail(channel.id,msg.id,r["activity"])
   logging.info("Announced new Novus #1 submission %s in general chat",r["id"])
   return True
  except (discord.Forbidden,discord.HTTPException):
@@ -6728,6 +6843,7 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None):
   return await notice(i, False, "Another reviewer updated this record.",ephemeral=True)
  updated=await store.one("SELECT * FROM submissions WHERE id=?",(sid,))
  await i.response.edit_message(view=await Review.make(updated),allowed_mentions=discord.AllowedMentions.none())
+ if i.message:schedule_pb_thumbnail(i.channel_id,i.message.id,updated["activity"])
  if choice=="approve":
   await refresh_panel(i.guild_id,updated["activity"])
   try:
