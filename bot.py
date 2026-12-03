@@ -1973,10 +1973,13 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   im.paste(layer,(int(cx-layer.width/2),int(top)),layer)
   return layer.height
  gold="#f5ce84";muted="#edf3fc"
- # Reserve a matching left inset for Discord's GIF overlay on both panels.
+ # Three-column header: team identity left, event title centered,
+ # live board totals right. Leave room for Discord's GIF badge in demo mode.
  header=ImageFont.truetype("DejaVuSerif-Bold.ttf",52)
- d.text((120,12),"NOVUS BINGO 2027",font=header,fill=gold,stroke_width=1,stroke_fill="#573510")
- txt(120,70,"TEAM ONYX"+("  |  DEMO" if demo else ""),30,"#f4e4be",True)
+ d.text((W//2,12),"NOVUS BINGO 2027",font=header,fill=gold,stroke_width=1,stroke_fill="#573510",anchor="ma")
+ team_x=120 if demo else 30
+ txt(team_x,17,"TEAM ONYX",35,"#f4e4be",True)
+ if demo:txt(team_x,68,"DEMO",25,"#aebdd0",True)
  txt(W-28,17,f"{len(completed)} / 36 secured",42,"#79e1b2",True,"ra")
  txt(W-28,68,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",29,muted,True,"ra")
  onyx_gold_rule(d,30,W-30,102)
@@ -2028,10 +2031,10 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   while cue_font.size>23 and (d.textlength(cue,font=cue_font)>cue_width or cue_font.getbbox(cue)[3]-cue_font.getbbox(cue)[1]>25):cue_font=f(cue_font.size-1,True)
   fitted_center(cue,cue_font,(cue_left+cue_right)//2,y+128,cue_width,muted)
  onyx_gold_rule(d,30,W-30,1122)
- txt(28,1130,"✓ 3/3 Secured",26,"#75ff9b",True)
- txt(300,1130,"1/3 In progress / review",26,"#ffe15a",True)
- txt(740,1130,"0/3 Not started",26,"#d5e0ef",True)
- txt(W-28,1130,"Novus Apex - Bingo Board",30,"#e9bc78",False,"ra")
+ # A balanced legend uses color and words; progress fractions belong on tiles.
+ txt(W//6,1130,"✓ Secured",27,"#75ff9b",True,"ma")
+ txt(W//2,1130,"In progress / review",27,"#ffe15a",True,"ma")
+ txt(5*W//6,1130,"Not started",27,"#d5e0ef",True,"ma")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
