@@ -1978,7 +1978,7 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
  header=ImageFont.truetype("DejaVuSerif-Bold.ttf",52)
  d.text((W//2,12),"NOVUS BINGO 2027",font=header,fill=gold,stroke_width=1,stroke_fill="#573510",anchor="ma")
  team_x=120 if demo else 30
- txt(team_x,17,"TEAM ONYX",35,"#f4e4be",True)
+ txt(team_x,15,"TEAM ONYX",48,"#f4e4be",True)
  if demo:txt(team_x,68,"DEMO",25,"#aebdd0",True)
  txt(W-28,17,f"{len(completed)} / 36 secured",42,"#79e1b2",True,"ra")
  txt(W-28,68,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",29,muted,True,"ra")
