@@ -1967,9 +1967,10 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   im.paste(layer,(int(cx-layer.width/2),int(top)),layer)
   return layer.height
  gold="#f5ce84";muted="#edf3fc"
- header=ImageFont.truetype("DejaVuSerif-Bold.ttf",48)
- d.text((28,16),"NOVUS BINGO 2027",font=header,fill=gold,stroke_width=1,stroke_fill="#573510")
- txt(30,70,"TEAM ONYX"+("  |  DEMO" if demo else ""),29,"#f4e4be",True)
+ # Reserve a matching left inset for Discord's GIF overlay on both panels.
+ header=ImageFont.truetype("DejaVuSerif-Bold.ttf",52)
+ d.text((120,12),"NOVUS BINGO 2027",font=header,fill=gold,stroke_width=1,stroke_fill="#573510")
+ txt(120,70,"TEAM ONYX"+("  |  DEMO" if demo else ""),30,"#f4e4be",True)
  txt(W-28,17,f"{len(completed)} / 36 secured",42,"#79e1b2",True,"ra")
  txt(W-28,68,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",29,muted,True,"ra")
  onyx_gold_rule(d,30,W-30,102)
@@ -1981,9 +1982,9 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   if done:fill,border="#084523","#44ff78"
   elif waiting:fill,border="#4b3507","#ffe13d"
   d=onyx_neon_tile(im,(x,y,x+cellw,y+cellh),fill,border,done or waiting,waiting)
-  txt(x+15,y+9,f"{k:02}",26,"#fff8e9" if done or waiting else gold,True)
-  badge=f"{pts} pts";bw=int(d.textlength(badge,font=f(25,True)))+18
-  bx=x+cellw-bw-9
+  txt(x+12,y+8,f"{k:02}",25,"#fff8e9" if done or waiting else gold,True)
+  badge=f"{pts} pts";point_font=f(23,True);bw=int(d.textlength(badge,font=point_font))+14
+  bx=x+cellw-bw-8
   # Every tile shows its approved progress, including untouched and secured tiles.
   # Denominators are the existing sandbox proof units, not invented event totals.
   required=ONYX_UNITS.get(k,1)
@@ -1996,18 +1997,18 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
    display_required={2:300,17:40}[k]
    display_approved=display_required if done else display_required*approved//required
   status=f"✓ {display_approved}/{display_required}" if done else f"{display_approved}/{display_required}"
-  status_font=f(25,True)
-  sx=x+54
-  available=bx-sx-7
-  while status_font.size>14 and d.textlength(status,font=status_font)+14>available:
+  status_font=f(30,True)
+  sx=x+49
+  available=bx-sx-5
+  while status_font.size>18 and d.textlength(status,font=status_font)+10>available:
    status_font=f(status_font.size-1,True)
-  sw=min(available,int(d.textlength(status,font=status_font))+14)
+  sw=min(available,int(d.textlength(status,font=status_font))+10)
   chip="#66ff98" if done else ("#ffe15a" if waiting or approved else "#24364b")
   ink="#082719" if done else ("#322200" if waiting or approved else "#d5e0ef")
-  d.rounded_rectangle((sx,y+7,sx+sw,y+39),radius=8,fill=chip,outline="#53718d" if not done and not waiting and not approved else None,width=1)
+  d.rounded_rectangle((sx,y+6,sx+sw,y+40),radius=7,fill=chip,outline="#53718d" if not done and not waiting and not approved else None,width=1)
   d.text((sx+sw/2,y+23),status,font=status_font,anchor="mm",fill=ink)
-  d.rounded_rectangle((bx,y+7,x+cellw-9,y+38),radius=9,fill="#f1c56c",outline="#ffe8ad",width=1)
-  d.text((bx+bw/2,y+23),badge,font=f(25,True),fill="#291a09",anchor="mm")
+  d.rounded_rectangle((bx,y+7,x+cellw-8,y+39),radius=8,fill="#f1c56c",outline="#ffe8ad",width=1)
+  d.text((bx+bw/2,y+23),badge,font=point_font,fill="#291a09",anchor="mm")
   title,cue=labels[i]
   font,lines=best_title(title,cellw-30)
   heights=[font.getbbox(line)[3]-font.getbbox(line)[1]+4 for line in lines]
@@ -2023,7 +2024,7 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
  txt(28,1130,"✓ 3/3 Secured",26,"#75ff9b",True)
  txt(300,1130,"1/3 In progress / review",26,"#ffe15a",True)
  txt(740,1130,"0/3 Not started",26,"#d5e0ef",True)
- txt(W-28,1130,"Novus Apex - Bingo Board",25,muted,False,"ra")
+ txt(W-28,1130,"Novus Apex - Bingo Board",30,"#e9bc78",False,"ra")
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
@@ -2061,10 +2062,10 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
   secured,example_scores=sample if sample is not None else ({1,8,18,22,28},(35,28,25,20,12,10,8,7,0,0))
   for key,points in zip(order,example_scores):totals[key]=points
  d.rounded_rectangle((24,127,1176,731),radius=14,fill="#0b1424",outline="#b78b40",width=2)
- d.text((38,27),"TEAM ONYX  |  CONTRIBUTIONS",font=ImageFont.truetype("DejaVuSerif-Bold.ttf",37),fill="#f5ce84",stroke_width=1,stroke_fill="#573510")
+ d.text((80,18),"TEAM ONYX  |  CONTRIBUTIONS",font=ImageFont.truetype("DejaVuSerif-Bold.ttf",35),fill="#f5ce84",stroke_width=1,stroke_fill="#573510")
  onyx_gold_rule(d,36,1164,122)
- t(38,95,f"{len(secured)} / 36 secured"+("  |  DEMO" if demo else ""),28,"#e1e8f2",True)
- t(1160,95,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",28,"#69c6a2",True,"ra")
+ t(80,95,f"{len(secured)} / 36 secured"+("  |  DEMO" if demo else ""),28,"#79e1b2",True)
+ t(1160,95,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",28,"#edf3fc",True,"ra")
  rank=sorted(totals,key=lambda k:(-totals[k],order[k]));maximum=max([1]+list(totals.values()))
  # Standard competition ranking: tied scores share the same rank, and the
  # following rank skips the occupied places. Stable roster order breaks
@@ -2088,7 +2089,7 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
    if xx>472:
     d.rounded_rectangle((463,y+12,xx-3,y+21),radius=4,fill="#f5c95e")
   t(1156,y,n,30,"#edf3fb",True,"ra")
- t(38,740,"Novus Apex - Bingo Contributions",21,"#e9bc78")
+ t(1160,740,"Novus Apex - Bingo Contributions",20,"#e9bc78",False,"ra")
  out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
 
 def onyx_bonus_image(items,board_points,demo=True):
