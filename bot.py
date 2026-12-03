@@ -1060,20 +1060,24 @@ class MyPBsModal(LoggedModal,title="✦ NOVUS | My PBs"):
     f"-# {summary['approved_count']} approved PB submissions")
   self.add_item(ui.TextDisplay(content=content))
   if summary["approved_count"]:
-   lines=[f"{card_rank_icon(rank,r['guild'])} **{clean(r['activity'])}**{pb_variant_suffix(r['activity'],r['variant'])} · **{fmt(r['ms'])}**" for rank,r in summary["placements"]]
-   # Modal text has bounded component capacity. Keep whole records intact.
-   chunks=[];chunk="**CURRENT TOP 5 PLACEMENTS**"
+   # Keep the list in one display to avoid Discord's component spacing.
+   # Bold numeric ranks prevent Markdown from renumbering tied placements.
+   lines=[]
+   for rank,r in summary["placements"]:
+    icon=card_rank_icon(rank,r["guild"]) if rank<=3 else f"**{rank}.**"
+    lines.append(f"{icon} **{clean(r['activity'])}**{pb_variant_suffix(r['activity'],r['variant'])} · **{fmt(r['ms'])}**")
+   # Discord limits combined text-display content to 4000 characters.
+   # Reserve space for the summary, footer and an overflow notice.
+   budget=3800-len(content.encode("utf-16-le"))//2
+   listing="**CURRENT TOP 5 PLACEMENTS**"
    shown=0
    for line in lines:
-    if len((chunk+"\n"+line).encode("utf-16-le"))//2>1400:
-     chunks.append(chunk);chunk=""
-     if len(chunks)>=3:break
-    chunk+=("\n" if chunk else "")+line;shown+=1
-   if chunk:chunks.append(chunk)
-   if not lines:chunks=["No current Top 5 placements yet."]
-   for part in chunks:self.add_item(ui.TextDisplay(content=part))
-   if shown<len(lines):footer=f"Showing {shown} of {len(lines)} placements. "
-   else:footer=""
+    candidate=listing+"\n"+line
+    if len(candidate.encode("utf-16-le"))//2>budget:break
+    listing=candidate;shown+=1
+   if not lines:listing="No current Top 5 placements yet."
+   self.add_item(ui.TextDisplay(content=listing))
+   footer=f"Showing {shown} of {len(lines)} placements. " if shown<len(lines) else ""
   else:footer=""
   self.add_item(ui.TextDisplay(content="-# "+footer+"Submit simply closes this window. No PBs or scores are changed."))
  async def on_submit(self,i):
