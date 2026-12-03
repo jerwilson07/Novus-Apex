@@ -5199,6 +5199,34 @@ async def refresh_royal_titans_35_review_once():
   logging.exception("Unexpected Royal Titans #35 review refresh error")
 
 
+def staff_pb_detail_item(record):
+ """Match public announcements: separate the label from the time heading."""
+ label=ui.TextDisplay("-# SUBMITTED PB")
+ details=ui.TextDisplay(
+  f"## {fmt(record['ms'])}\n"
+  "-# PB DATE\n"
+  f"**{clean(record['pb_date'] or 'Staff to verify from dated proof')}**"
+ )
+ thumbnail=pb_boss_thumbnail(record["activity"])
+ if thumbnail is not None:
+  return ui.Section(label,details,accessory=thumbnail)
+ return ui.TextDisplay(label.content+"\n"+details.content)
+
+
+def staff_pb_details_are_split(view,record):
+ expected=staff_pb_detail_item(record)
+ if isinstance(expected,ui.Section):
+  return any(
+   isinstance(item,ui.Section) and isinstance(item.accessory,ui.Thumbnail)
+   and len(item.children)==2
+   and all(isinstance(child,ui.TextDisplay) for child in item.children)
+   and [child.content for child in item.children]==[child.content for child in expected.children]
+   for item in view.walk_children()
+  )
+ return any(isinstance(item,ui.TextDisplay) and item.content==expected.content
+            for item in view.walk_children())
+
+
 class Review(PBLayoutView):
  def __init__(self,r,leader=None,placement=None,*,archived_filename=None):
   active=r["status"] in ("pending","awaiting_proof")
@@ -5231,10 +5259,7 @@ class Review(PBLayoutView):
   )
 
   panel.add_item(ui.Separator())
-  panel.add_item(pb_boss_detail_item(r["activity"],
-   "-# PB DATE\n"
-   f"**{clean(r['pb_date'] or 'Staff to verify from dated proof')}**"
-  ))
+  panel.add_item(staff_pb_detail_item(r))
   if active:
    if not leader:
     difference="First record for this leaderboard"
@@ -5247,9 +5272,7 @@ class Review(PBLayoutView):
    label=(f"NEW #{placement}" if isinstance(placement,int) else
           "NO RANK CHANGE" if placement=="unchanged" else "OUTSIDE TOP 5")
    panel.add_item(ui.Section(
-    ui.TextDisplay("-# SUBMITTED PB\n"
-     f"## {fmt(r['ms'])}\n"
-     f"-# {difference}"),
+    ui.TextDisplay(f"-# {difference}"),
     accessory=ui.Button(label=label,disabled=True,
      style=discord.ButtonStyle.success if placement==1 else discord.ButtonStyle.secondary,
      custom_id=f"pb:placement:{self.sid}")
@@ -5258,10 +5281,6 @@ class Review(PBLayoutView):
    panel.add_item(ui.TextDisplay(
     "-# CURRENT #1\n" +
     (f"**{review_members(leader)}** · **{fmt(leader['ms'])}**" if leader else "No approved record yet.")
-   ))
-  else:
-   panel.add_item(ui.TextDisplay(
-    "-# SUBMITTED PB\n" f"## {fmt(r['ms'])}"
    ))
 
   p=r["proof"]
@@ -5422,7 +5441,7 @@ async def refresh_existing_staff_review_cards_once():
  """
  all_complete=True
  for guild in bot.guilds:
-  operation=f"staff_review_boss_thumbnail_heading_v2_{guild.id}"
+  operation=f"staff_review_boss_thumbnail_compact_v3_{guild.id}"
   if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(operation,)):
    continue
   rows=await store.all(
@@ -5449,7 +5468,8 @@ async def refresh_existing_staff_review_cards_once():
      if (submitted_review_members(r) not in submitted_section
          and f"## {pb_activity_label(r['activity'],r['variant'])}" in old_text.splitlines()
          and f"## {fmt(r['ms'])}" in submitted_section.splitlines()
-         and pb_thumbnail_matches(current_view,r["activity"])):
+         and pb_thumbnail_matches(current_view,r["activity"])
+         and staff_pb_details_are_split(current_view,r)):
       already+=1
       continue
 
@@ -5468,7 +5488,14 @@ async def refresh_existing_staff_review_cards_once():
       continue
     view=await Review.make(r,archived_filename=file_name)
     await msg.edit(view=view,allowed_mentions=discord.AllowedMentions.none())
-    updated+=1
+    saved=await channel.fetch_message(msg.id)
+    saved_view=ui.LayoutView.from_message(saved)
+    if staff_pb_details_are_split(saved_view,r) and pb_thumbnail_matches(saved_view,r["activity"]):
+     updated+=1
+     logging.info("Verified compact staff PB review #%s activity=%s message=%s",r["id"],r["activity"],msg.id)
+    else:
+     failed+=1
+     logging.warning("Compact staff PB review readback mismatch #%s",r["id"])
     await asyncio.sleep(1.4)
    except discord.NotFound:
     missing+=1
