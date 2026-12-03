@@ -1927,6 +1927,41 @@ def onyx_neon_tile(im,box,fill,edge,active=False,waiting=False):
    d.line((x2-7,yy,x2-7,end),fill="#fff1a1",width=2)
  return d
 
+def onyx_dashboard_header(im,section,rule_y,demo=False,secured=None,points=None):
+ """Shared optical header alignment, based on ink bounds rather than font ascenders."""
+ from PIL import Image,ImageDraw,ImageFont
+ W=im.width;scale=W/1200
+ def ink(value,font_name,size,color,x,cy,max_width,max_height,align="left"):
+  font=ImageFont.truetype(font_name,int(size*scale))
+  l,t,r,b=font.getbbox(value)
+  layer=Image.new("RGBA",(max(1,r-l+2),max(1,b-t+2)))
+  ImageDraw.Draw(layer).text((1-l,1-t),value,font=font,fill=color)
+  # Fit the title to its allotted column; preserve generous vertical weight.
+  factor=min(1,max_height/layer.height)
+  width=max(1,round(layer.width*factor));height=max(1,round(layer.height*factor))
+  width=min(width,int(max_width))
+  if (width,height)!=layer.size:layer=layer.resize((width,height),Image.Resampling.LANCZOS)
+  left=x-width/2 if align=="center" else x-width if align=="right" else x
+  im.paste(layer,(round(left),round(cy-height/2)),layer)
+ left=round(24*scale);right=W-left
+ if demo:left=round(80*scale)
+ top=round(17*scale);bottom=rule_y-round(10*scale)
+ cy=(top+bottom)/2;h=bottom-top
+ sans="DejaVuSans-Bold.ttf";serif="DejaVuSerif-Bold.ttf"
+ title_width=round(550*scale)
+ team_width=W/2-title_width/2-left-round(18*scale)
+ if demo:
+  ink("TEAM ONYX",sans,45,"#f4e4be",left,cy-round(7*scale),team_width,h-round(17*scale))
+  ink("DEMO",sans,15,"#aebdd0",left,bottom-round(5*scale),team_width,round(12*scale))
+ else:
+  ink("TEAM ONYX",sans,52,"#f4e4be",left,cy,team_width,h)
+ ink(section,serif,54,"#f5ce84",W/2,cy,title_width,h,"center")
+ if secured is not None:
+  available=right-(W/2+title_width/2)-round(16*scale)
+  ink(f"{secured} / 36 secured",sans,28,"#79e1b2",right,top+h*.28,available,h*.52,"right")
+  ink(f"{points} board points",sans,22,"#edf3fc",right,top+h*.80,available,h*.36,"right")
+ onyx_gold_rule(ImageDraw.Draw(im),round(20*scale),W-round(20*scale),rule_y)
+
 def render_onyx_fallback(completed,pending,counts=None,demo=False):
  """Full-width landscape board, matched to the contributions preview ratio."""
  from PIL import Image,ImageDraw,ImageFont
@@ -1973,16 +2008,7 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   im.paste(layer,(int(cx-layer.width/2),int(top)),layer)
   return layer.height
  gold="#f5ce84";muted="#edf3fc"
- # Three-column header: team identity left, event title centered,
- # live board totals right. Leave room for Discord's GIF badge in demo mode.
- header=ImageFont.truetype("DejaVuSerif-Bold.ttf",52)
- d.text((W//2,12),"NOVUS BINGO 2027",font=header,fill=gold,stroke_width=1,stroke_fill="#573510",anchor="ma")
- team_x=120 if demo else 30
- txt(team_x,15,"TEAM ONYX",48,"#f4e4be",True)
- if demo:txt(team_x,68,"DEMO",25,"#aebdd0",True)
- txt(W-28,17,f"{len(completed)} / 36 secured",42,"#79e1b2",True,"ra")
- txt(W-28,68,f"{sum(ONYX_TILES[k-1][2] for k in completed)} board points",29,muted,True,"ra")
- onyx_gold_rule(d,30,W-30,102)
+ onyx_dashboard_header(im,"NOVUS BINGO 2027",102,demo,len(completed),sum(ONYX_TILES[k-1][2] for k in completed))
  palette={"b":("#091b32","#426a91"),"p":("#21132e","#77578f"),"a":("#2a2016","#8e7040"),"g":("#10271f","#42775f")}
  cellw=284;cellh=163;gap=8;rowgap=6;xstart=28;ystart=108
  for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
@@ -2087,14 +2113,7 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
   secured,example_scores=sample if sample is not None else ({1,8,18,22,28},(35,28,25,20,12,10,8,7,0,0))
   for key,points in zip(order,example_scores):totals[key]=points
  d.rounded_rectangle((24,88,1176,height-28),radius=14,fill="#0b1424",outline="#b78b40",width=2)
- # Match the board's three-column heading, scaled to this panel.
- team_x=80 if demo else 24
- t(team_x,12,"TEAM ONYX",32,"#f4e4be",True)
- if demo:t(team_x,46,"DEMO",17,"#aebdd0",True)
- d.text((600,12),"CONTRIBUTIONS",font=ImageFont.truetype("DejaVuSerif-Bold.ttf",35),fill="#f5ce84",stroke_width=1,stroke_fill="#573510",anchor="ma")
- t(1176,12,f"{len(secured)} / 36 secured",28,"#79e1b2",True,"ra")
- t(1176,46,f"{sum(ONYX_TILES[k-1][2] for k in secured)} board points",20,"#edf3fc",True,"ra")
- onyx_gold_rule(d,36,1164,80)
+ onyx_dashboard_header(im,"CONTRIBUTIONS",80,demo,len(secured),sum(ONYX_TILES[k-1][2] for k in secured))
  rank=sorted(totals,key=lambda k:(-totals[k],order[k]));maximum=max([1]+list(totals.values()))
  # Standard competition ranking: tied scores share the same rank, and the
  # following rank skips the occupied places. Stable roster order breaks
@@ -2130,15 +2149,10 @@ def onyx_bonus_image(items,board_points,demo=True):
   font=ImageFont.truetype(("DejaVuSerif" if serif else "DejaVuSans")+("-Bold" if bold else "")+".ttf",size)
   d.text((x,y),str(value),font=font,fill=color,anchor=anchor)
  total=sum(int(item[2]) for item in items)
- # Keep the same team identity and centered section title as the other panels.
- team_x=80 if demo else 24
- text(team_x,12,"TEAM ONYX",32,"#f4e4be",True)
- if demo:text(team_x,46,"DEMO",17,muted,True)
- text(600,20,"BONUS OBJECTIVES",35,gold,True,"mt",True)
- onyx_gold_rule(d,36,1164,80)
+ onyx_dashboard_header(im,"BONUS OBJECTIVES",80,demo)
  cards=list(items)+[("BONUS TOTAL","Example bonus points" if demo else "Bonus points",total)]
  for i,(name,status,points) in enumerate(cards):
-  row,col=divmod(i,3);x=34+col*383;y=104+row*177
+  row,col=divmod(i,3);x=34+col*383;y=104+row*166
   active=i==5
   edge="#60d6b0" if active else "#bd914d" if points else "#695b43"
   d.rounded_rectangle((x,y,x+366,y+145),radius=14,fill="#102b30" if active else "#0c1a2c",outline=edge,width=3 if active else 2)
@@ -2148,12 +2162,13 @@ def onyx_bonus_image(items,board_points,demo=True):
   text(x+183,y+16,name,font_size,gold,True,"mt",True)
   text(x+183,y+56,status,21,muted,False,"mt")
   text(x+183,y+87,f"{points} pts",38,teal if points else cream,True,"mt")
- onyx_gold_rule(d,36,1164,473)
- d.rounded_rectangle((34,495,1166,699),radius=18,fill="#0b202d",outline="#cc9a4e",width=3)
- text(600,515,"OVERALL TOTAL",29,gold,True,"mt",True)
- text(600,561,f"{board_points} board  +  {total} bonus",34,cream,True,"mt")
- text(600,607,f"{board_points+total} POINTS",60,teal,True,"mt")
- if demo:text(36,721,"Demo only • Final scoring rules pending",22,muted)
+ onyx_gold_rule(d,36,1164,438)
+ bottom=715 if demo else 749
+ d.rounded_rectangle((34,462,1166,bottom),radius=18,fill="#0b202d",outline="#cc9a4e",width=3)
+ text(600,484,"OVERALL TOTAL",32,gold,True,"mt",True)
+ text(600,540,f"{board_points} board  +  {total} bonus",36,cream,True,"mt")
+ text(600,598,f"{board_points+total} POINTS",70,teal,True,"mt")
+ if demo:text(36,737,"Demo only • Final scoring rules pending",22,muted)
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
