@@ -2031,10 +2031,14 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   while cue_font.size>23 and (d.textlength(cue,font=cue_font)>cue_width or cue_font.getbbox(cue)[3]-cue_font.getbbox(cue)[1]>25):cue_font=f(cue_font.size-1,True)
   fitted_center(cue,cue_font,(cue_left+cue_right)//2,y+128,cue_width,muted)
  onyx_gold_rule(d,30,W-30,1122)
- # A balanced legend uses color and words; progress fractions belong on tiles.
- txt(W//6,1130,"✓ Secured",27,"#75ff9b",True,"ma")
- txt(W//2,1130,"In progress / review",27,"#ffe15a",True,"ma")
- txt(5*W//6,1130,"Not started",27,"#d5e0ef",True,"ma")
+ # Compact right-aligned legend, ordered left to right.
+ legend=[("✓ Secured","#75ff9b"),("In progress / review","#ffe15a"),("Not started","#d5e0ef")]
+ legend_font=f(27,True);legend_gap=40
+ widths=[d.textlength(label,font=legend_font) for label,_ in legend]
+ lx=W-30-sum(widths)-legend_gap*(len(legend)-1)
+ for (label,color),width in zip(legend,widths):
+  txt(lx,1130,label,27,color,True)
+  lx+=width+legend_gap
  out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
 
 
