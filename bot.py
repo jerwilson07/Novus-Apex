@@ -2049,9 +2049,9 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   yy=y+83-block/2
   for line in lines:
    yy+=fitted_center(line,font,x+cellw//2,yy,cellw-30,"#fff8e9")+2
-  # Keep the tile ID at bottom left, with its own space separate from the objective cue.
-  txt(x+12,y+153,f"{k:02}",22,"#fff8e9" if done or waiting else gold,True,"lb")
-  cue_left=x+49;cue_right=x+cellw-12;cue_width=cue_right-cue_left
+  # Keep the tile ID at bottom right, with its own space separate from the objective cue.
+  txt(x+cellw-12,y+153,f"{k:02}",22,"#fff8e9" if done or waiting else gold,True,"rb")
+  cue_left=x+12;cue_right=x+cellw-49;cue_width=cue_right-cue_left
   cue_font=f(27,True)
   while cue_font.size>23 and (d.textlength(cue,font=cue_font)>cue_width or cue_font.getbbox(cue)[3]-cue_font.getbbox(cue)[1]>25):cue_font=f(cue_font.size-1,True)
   fitted_center(cue,cue_font,(cue_left+cue_right)//2,y+128,cue_width,muted)
