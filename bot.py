@@ -2198,7 +2198,7 @@ async def onyx_notice(i,followup,content):
  # Short-lived private confirmations only. Preserve all cards and interactive views.
  if not followup:
   return await i.response.send_message(content,ephemeral=True,delete_after=5)
- message=await i.followup.send(content,ephemeral=True,wait=True)
+ message=await i.edit_original_response(content=content,view=None)
  async def dismiss():
   await asyncio.sleep(5)
   try:
@@ -2213,13 +2213,18 @@ async def onyx_notice(i,followup,content):
 
 class OnyxSandbox:
  def __init__(self):
-  self.lock=asyncio.Lock();self.ids={};self.art=None;self.roster=[];self.drop_task=None;self.sprite_cache={}
+  self.lock=asyncio.Lock();self.ids={};self.art=None;self.roster=[];self.drop_task=None;self.sprite_cache={};self.review_delivery_task=None
  async def init(self):
   async with store.lock:
    await store.conn.executescript("""CREATE TABLE IF NOT EXISTS bingo_test_onyx_meta (key TEXT PRIMARY KEY,value INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS bingo_test_onyx_claims (id INTEGER PRIMARY KEY AUTOINCREMENT,tile INTEGER NOT NULL,member INTEGER NOT NULL,display TEXT NOT NULL,note TEXT NOT NULL,sha TEXT NOT NULL,proof BLOB NOT NULL,status TEXT NOT NULL DEFAULT 'pending',reviewer INTEGER,UNIQUE(tile,sha));""")
    cols=await store.all("PRAGMA table_info(bingo_test_onyx_claims)")
    if not any(c["name"]=="is_demo" for c in cols):await store.conn.execute("ALTER TABLE bingo_test_onyx_claims ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0")
+   if not any(c["name"]=="rejection_reason" for c in cols):await store.conn.execute("ALTER TABLE bingo_test_onyx_claims ADD COLUMN rejection_reason TEXT NOT NULL DEFAULT ''")
+   await store.conn.execute("""CREATE TABLE IF NOT EXISTS onyx_review_delivery (
+    claim INTEGER PRIMARY KEY, status TEXT NOT NULL, progress INTEGER NOT NULL,
+    card_done INTEGER NOT NULL DEFAULT 0, board_done INTEGER NOT NULL DEFAULT 0,
+    announcement_id INTEGER)""")
    await store.conn.commit()
   self.ids={r["key"]:r["value"] for r in await store.all("SELECT * FROM bingo_test_onyx_meta")}
  async def save(self,key,value):
@@ -2317,6 +2322,15 @@ class OnyxSandbox:
    try:await self.post_event_examples()
    except Exception:logging.exception("Onyx demo announcements failed; sandbox remains available")
    logging.info("Team Onyx sandbox ready category=%s chat=%s board=%s original_art=%s",cat.id,self.ids["chat"],self.ids["board"],bool(self.art))
+   # Only the most recent pre-feature rejection is backfilled, once.
+   if self.ids.get("review"):
+    if not self.ids.get("onyx_reject_backfill_v1"):
+     async with store.lock:
+      await store.conn.execute("""INSERT OR IGNORE INTO onyx_review_delivery(claim,status,progress,card_done,board_done)
+       SELECT id,'rejected',0,0,0 FROM bingo_test_onyx_claims WHERE status='rejected' ORDER BY id DESC LIMIT 1""")
+      await store.conn.commit()
+     await self.save("onyx_reject_backfill_v1",1)
+    self.start_review_delivery()
    if self.ids.get("review") and (self.drop_task is None or self.drop_task.done()):
     self.drop_task=asyncio.create_task(self.daily_drops(),name="onyx-daily-drop-simulation")
  async def backfill_first_progress(self):
@@ -2586,10 +2600,12 @@ class OnyxSandbox:
    if row["tile"]==5:item,source="Voidwaker blade","Calvar'ion"
   else:item=note;source=""
   e=discord.Embed(title=f"Bingo 2027 | {status_text}",description=f"**{bingo_team_icon(ch.guild,'Onyx')} Team Onyx | {actor}**\n\n**Tile {row['tile']:02} | {name} · {points} pts**\n*{objective}*\n\n**{discord.utils.escape_markdown(item)}**"+(f"\n{discord.utils.escape_markdown(source)}" if source else ""),color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
-  if mock and len(item)<85 and await self.item_sprite(item):
+  if mock and len(item)<85 and (item in self.sprite_cache or (status=="pending" and await self.item_sprite(item))):
    from urllib.parse import quote
    e.set_thumbnail(url="https://oldschool.runescape.wiki/images/"+quote(item.replace(" ","_")+".png",safe=""))
   if row["reviewer"]:e.add_field(name="Reviewed by",value=f"<@{row['reviewer']}>",inline=False)
+  if status=="rejected" and row["rejection_reason"]:
+   e.add_field(name="Reason",value=discord.utils.escape_mentions(row["rejection_reason"])[:900],inline=False)
   e.set_footer(text=tag)
   view=None
   if status=="pending":
@@ -2762,39 +2778,103 @@ class OnyxSandbox:
     except Exception:logging.exception("Onyx proof queued in database; review card delivery failed")
    await self.refresh()
   await onyx_notice(i,True,"Test proof queued. Staff can review it in the Bingo review channel or through the board Review Queue.")
- async def review(self,i,claim,approve):
+ def start_review_delivery(self):
+  if self.review_delivery_task is None or self.review_delivery_task.done():
+   self.review_delivery_task=asyncio.create_task(self.deliver_reviews(),name="onyx-review-delivery")
+
+ async def deliver_reviews(self):
+  # Durable queue: a saved decision is never undone by Discord/image failures.
+  while not bot.is_closed():
+   rows=[]
+   try:
+    async with self.lock:
+     rows=await store.all("SELECT * FROM onyx_review_delivery WHERE card_done=0 OR board_done=0 OR announcement_id IS NULL ORDER BY claim")
+     if rows:
+      for job in rows:
+       claim=job["claim"]
+       row=await store.one("SELECT * FROM bingo_test_onyx_claims WHERE id=?",(claim,))
+       if not row or row["status"]!=job["status"]:
+        logging.warning("Onyx delivery obsolete claim=%s",claim)
+        async with store.lock:
+         await store.conn.execute("DELETE FROM onyx_review_delivery WHERE claim=?",(claim,));await store.conn.commit()
+        continue
+       if not job["card_done"]:
+        try:
+         await asyncio.wait_for(self.sync_review_card(claim),timeout=45)
+         async with store.lock:
+          await store.conn.execute("UPDATE onyx_review_delivery SET card_done=1 WHERE claim=?",(claim,));await store.conn.commit()
+        except Exception:logging.exception("Onyx review card pending retry claim=%s",claim)
+       if job["announcement_id"] is None:
+        try:
+         ch=await bot.fetch_channel(self.ids["chat"])
+         if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.category_id!=self.ids.get("category") or ch.name!=ONYX_CHAT or ch.topic!=ONYX_TOPIC or not self.safe(ch):
+          raise RuntimeError("Unsafe Onyx team notification destination")
+         k=row["tile"];name,_,points,_=ONYX_TILES[k-1];required=ONYX_UNITS.get(k,1)
+         tag=f"-# Proof #{claim:02}"
+         if row["status"]=="approved":
+          progress=job["progress"]
+          line=f"{check()} <@{row['member']}> claimed **{progress}/{required}** of **Tile {k:02} | {name}**."
+          if progress==required:line+=f" **Tile secured! +{points} pts**"
+         else:
+          line=f"❌ <@{row['member']}>'s proof for **Tile {k:02} | {name}** was rejected."
+          if row["rejection_reason"]:line+="\n**Reason:** "+discord.utils.escape_mentions(discord.utils.escape_markdown(row["rejection_reason"]))
+          line+="\nPlease resubmit corrected proof when ready."
+         line+="\n"+tag
+         msg=None
+         async for old in ch.history(limit=None,after=discord.utils.snowflake_time(self.ids.get(f"review_claim_{claim}",ch.id))):
+          if old.author.id==bot.user.id and old.content.endswith("\n"+tag):msg=old;break
+         if msg is None:msg=await ch.send(line,allowed_mentions=discord.AllowedMentions.none())
+         verified=await ch.fetch_message(msg.id)
+         if verified.author.id!=bot.user.id or verified.content!=line:raise RuntimeError("Onyx announcement readback mismatch")
+         async with store.lock:
+          await store.conn.execute("UPDATE onyx_review_delivery SET announcement_id=? WHERE claim=?",(msg.id,claim));await store.conn.commit()
+         logging.info("Onyx review announcement confirmed claim=%s status=%s message=%s",claim,row["status"],msg.id)
+        except Exception:logging.exception("Onyx review announcement pending retry claim=%s",claim)
+      if any(not job["board_done"] for job in rows):
+       try:
+        await asyncio.wait_for(self.refresh(),timeout=90)
+        async with store.lock:
+         await store.conn.executemany("UPDATE onyx_review_delivery SET board_done=1 WHERE claim=?",[(job["claim"],) for job in rows]);await store.conn.commit()
+       except Exception:logging.exception("Onyx board refresh pending retry")
+   except asyncio.CancelledError:raise
+   except Exception:logging.exception("Onyx review delivery retry")
+   await asyncio.sleep(10 if rows else 30)
+
+ async def review(self,i,claim,approve,reason=""):
   if not self.review_allowed(i):return await onyx_notice(i,False,"Staff only.")
   await i.response.defer(ephemeral=True,thinking=True)
-  async with self.lock:
+  saved=False;acquired=False
+  try:
+   # Never strand a deferred interaction behind a slow graphic refresh.
+   try:
+    await asyncio.wait_for(self.lock.acquire(),timeout=8);acquired=True
+   except asyncio.TimeoutError:
+    return await onyx_notice(i,True,"The board is updating. No decision saved; please retry.")
    row=await store.one("SELECT tile,status,is_demo,member FROM bingo_test_onyx_claims WHERE id=?",(claim,))
    if not row:return await onyx_notice(i,True,"Claim unavailable.")
-   if row["status"]!="pending":
-    if self.ids.get("review"):
-     try:await self.sync_review_card(claim)
-     except Exception:logging.exception("Onyx already-reviewed card repair failed")
-    return await onyx_notice(i,True,"Already reviewed.")
+   if row["status"]!="pending":return await onyx_notice(i,True,"Already reviewed.")
    k=row["tile"];count=(await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? AND status='approved'",(k,)))["n"]
    if approve and count>=ONYX_UNITS.get(k,1):return await onyx_notice(i,True,"Tile already secured; reject excess claim.")
+   status="approved" if approve else "rejected"
+   reason="" if approve else (reason or "").strip()[:500]
    async with store.lock:
-    await store.conn.execute("UPDATE bingo_test_onyx_claims SET status=?,reviewer=? WHERE id=? AND status='pending'",("approved" if approve else "rejected",i.user.id,claim));await store.conn.commit()
-   if self.ids.get("review"):
-    try:await self.sync_review_card(claim)
-    except Exception:logging.exception("Onyx review decision saved; card update failed")
-   await self.refresh()
-   if approve:
-    ch=await bot.fetch_channel(self.ids["chat"])
-    if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.category_id!=self.ids.get("category") or ch.name!=ONYX_CHAT or ch.topic!=ONYX_TOPIC or not self.safe(ch):
-     logging.error("Unsafe Onyx progress announcement destination; claim=%s",claim)
-    else:
-     required=ONYX_UNITS.get(k,1);progress=count+1
-     name,_,points,_=ONYX_TILES[k-1]
-     line=f"{check()} <@{row['member']}> claimed **{progress}/{required}** of **Tile {k:02} | {name}**."
-     if progress==required:line+=f" **Tile secured! +{points} pts**"
-     try:
-      msg=await ch.send(line,allowed_mentions=discord.AllowedMentions.none())
-      logging.info("Onyx team progress announced claim=%s tile=%s progress=%s/%s message=%s",claim,k,progress,required,msg.id)
-     except discord.HTTPException:logging.exception("Onyx team progress announcement failed claim=%s",claim)
-  await onyx_notice(i,True,"Test submission approved." if approve else "Test submission rejected.")
+    try:
+     cur=await store.conn.execute("UPDATE bingo_test_onyx_claims SET status=?,reviewer=?,rejection_reason=? WHERE id=? AND status='pending'",(status,i.user.id,reason,claim))
+     if cur.rowcount!=1:
+      await store.conn.rollback()
+      return await onyx_notice(i,True,"Already reviewed.")
+     await store.conn.execute("INSERT OR IGNORE INTO onyx_review_delivery(claim,status,progress) VALUES (?,?,?)",(claim,status,count+int(approve)))
+     await store.conn.commit();saved=True
+    except BaseException:
+     await store.conn.rollback();raise
+  except Exception:
+   logging.exception("Onyx proof decision failed claim=%s",claim)
+   return await onyx_notice(i,True,"Decision could not be confirmed. Check the proof status before retrying.")
+  finally:
+   if acquired:self.lock.release()
+  if saved:
+   self.start_review_delivery()
+   await onyx_notice(i,True,"Test submission approved. Updating board." if approve else "Test submission rejected. Updating board and notifying team.")
 
 def onyx_tile_requirements(start=1,end=36):
  """Canonical objectives shared by the board guide and proof submission."""
@@ -2852,6 +2932,17 @@ class OnyxTileMenu(ui.View):
    self.stop()
   back.callback=go_back;self.add_item(back)
 
+class OnyxRejectModal(ui.Modal):
+ def __init__(self,app,claim,actor_id,channel_id):
+  super().__init__(title=f"Reject proof #{claim:02}",timeout=300)
+  self.app,self.claim,self.actor_id,self.channel_id=app,claim,actor_id,channel_id
+  self.reason=ui.TextInput(placeholder="e.g. Screenshot does not show the required drop",required=False,max_length=500,style=discord.TextStyle.paragraph)
+  self.add_item(ui.Label(text="Reason (optional; visible to the team)",component=self.reason))
+ async def on_submit(self,i):
+  if i.user.id!=self.actor_id or i.channel_id!=self.channel_id or not self.app.review_allowed(i):
+   return await onyx_notice(i,False,"Staff only.")
+  await self.app.review(i,self.claim,False,self.reason.value)
+
 class OnyxClaimReviewView(ui.View):
  def __init__(self,claim):
   super().__init__(timeout=None);self.claim=int(claim)
@@ -2861,7 +2952,8 @@ class OnyxClaimReviewView(ui.View):
     app=onyx_sandbox
     if not app.review_allowed(i) or i.channel_id!=app.ids.get("review") or not i.message or i.message.id!=app.ids.get(f"review_claim_{self.claim}") or not app.review_channel_safe(i.channel):
      return await onyx_notice(i,False,"Staff-only review card.")
-    await app.review(i,self.claim,approve)
+    if not approve:return await i.response.send_modal(OnyxRejectModal(app,self.claim,i.user.id,i.channel_id))
+    await app.review(i,self.claim,True)
    button.callback=callback;self.add_item(button)
 
 class OnyxReviewMenu(ui.View):
@@ -2875,7 +2967,10 @@ class OnyxReviewMenu(ui.View):
    view=ui.View(timeout=180)
    for label,style,approve in (("Approve",discord.ButtonStyle.success,True),("Reject",discord.ButtonStyle.danger,False)):
     button=ui.Button(label=label,style=style)
-    async def cb(i,approve=approve):await app.review(i,claim,approve)
+    async def cb(i,approve=approve):
+     if not app.review_allowed(i):return await onyx_notice(i,False,"Staff only.")
+     if not approve:return await i.response.send_modal(OnyxRejectModal(app,claim,i.user.id,i.channel_id))
+     await app.review(i,claim,True)
     button.callback=cb;view.add_item(button)
    await i.response.send_message(f"**Test claim #{claim} | {ONYX_TILES[r['tile']-1][0]}**\n{r['display']}: {r['note']}",file=discord.File(BytesIO(r["proof"]),filename="test-proof.png"),view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
   select.callback=choose;self.add_item(select)
