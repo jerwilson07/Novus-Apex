@@ -1988,7 +1988,6 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   if done:fill,border="#084523","#44ff78"
   elif waiting:fill,border="#4b3507","#ffe13d"
   d=onyx_neon_tile(im,(x,y,x+cellw,y+cellh),fill,border,done or waiting,waiting)
-  txt(x+12,y+8,f"{k:02}",25,"#fff8e9" if done or waiting else gold,True)
   badge=f"{pts} pts";point_font=f(23,True);bw=int(d.textlength(badge,font=point_font))+14
   bx=x+cellw-bw-8
   # Every tile shows its approved progress, including untouched and secured tiles.
@@ -2004,7 +2003,7 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
    display_approved=display_required if done else display_required*approved//required
   status=f"✓ {display_approved}/{display_required}" if done else f"{display_approved}/{display_required}"
   status_font=f(30,True)
-  sx=x+49
+  sx=x+10
   available=bx-sx-5
   while status_font.size>18 and d.textlength(status,font=status_font)+10>available:
    status_font=f(status_font.size-1,True)
@@ -2022,10 +2021,12 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   yy=y+83-block/2
   for line in lines:
    yy+=fitted_center(line,font,x+cellw//2,yy,cellw-30,"#fff8e9")+2
-  # Bold requirement cues and consistent lower baseline keep goals visible.
+  # Keep the tile ID at bottom left, with its own space separate from the objective cue.
+  txt(x+12,y+153,f"{k:02}",22,"#fff8e9" if done or waiting else gold,True,"lb")
+  cue_left=x+49;cue_right=x+cellw-12;cue_width=cue_right-cue_left
   cue_font=f(27,True)
-  while cue_font.size>23 and (d.textlength(cue,font=cue_font)>cellw-30 or cue_font.getbbox(cue)[3]-cue_font.getbbox(cue)[1]>25):cue_font=f(cue_font.size-1,True)
-  fitted_center(cue,cue_font,x+cellw//2,y+128,cellw-34,muted)
+  while cue_font.size>23 and (d.textlength(cue,font=cue_font)>cue_width or cue_font.getbbox(cue)[3]-cue_font.getbbox(cue)[1]>25):cue_font=f(cue_font.size-1,True)
+  fitted_center(cue,cue_font,(cue_left+cue_right)//2,y+128,cue_width,muted)
  onyx_gold_rule(d,30,W-30,1122)
  txt(28,1130,"✓ 3/3 Secured",26,"#75ff9b",True)
  txt(300,1130,"1/3 In progress / review",26,"#ffe15a",True)
