@@ -2046,10 +2046,11 @@ ONYX_MOCK_ROSTER=("Milk on Ice","Regera","xAffluence","5weeneys","AeroByte","Cox
 def onyx_rank_image(rows, roster=None, demo=False, sample=None):
  from collections import Counter
  from PIL import Image,ImageDraw,ImageFont
- im=onyx_cosmic_canvas(1200,785);d=ImageDraw.Draw(im)
+ roster=roster if roster is not None else [(None,name) for name in ONYX_MOCK_ROSTER]
+ height=max(785,205+58*len(roster))
+ im=onyx_cosmic_canvas(1200,height);d=ImageDraw.Draw(im)
  def f(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
  def t(x,y,v,n=24,c="#edf3fb",b=False,anchor=None):d.text((x,y),str(v),font=f(n,b),fill=c,anchor=anchor)
- roster=roster if roster is not None else [(None,name) for name in ONYX_MOCK_ROSTER]
  totals=Counter();names={};bytile={};order={}
  for ix,(member_id,name) in enumerate(roster):
   key=member_id if member_id is not None else -(ix+1)
@@ -2066,7 +2067,7 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
   # Visual example only: no claims, approvals, or account points are written.
   secured,example_scores=sample if sample is not None else ({1,8,18,22,28},(35,28,25,20,12,10,8,7,0,0))
   for key,points in zip(order,example_scores):totals[key]=points
- d.rounded_rectangle((24,127,1176,731),radius=14,fill="#0b1424",outline="#b78b40",width=2)
+ d.rounded_rectangle((24,127,1176,height-54),radius=14,fill="#0b1424",outline="#b78b40",width=2)
  d.text((80,18),"TEAM ONYX  |  CONTRIBUTIONS",font=ImageFont.truetype("DejaVuSerif-Bold.ttf",35),fill="#f5ce84",stroke_width=1,stroke_fill="#573510")
  onyx_gold_rule(d,36,1164,122)
  t(80,95,f"{len(secured)} / 36 secured"+("  |  DEMO" if demo else ""),28,"#79e1b2",True)
@@ -2094,7 +2095,7 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
    if xx>472:
     d.rounded_rectangle((463,y+12,xx-3,y+21),radius=4,fill="#f5c95e")
   t(1156,y,n,30,"#edf3fb",True,"ra")
- t(1160,740,"Novus Apex - Bingo Contributions",20,"#e9bc78",False,"ra")
+ t(1160,height-45,"Novus Apex - Bingo Contributions",20,"#e9bc78",False,"ra")
  out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
 
 def onyx_bonus_image(items,board_points,demo=True):
@@ -2183,7 +2184,7 @@ def onyx_render_demo_panels(roster):
 
 class OnyxSandbox:
  def __init__(self):
-  self.lock=asyncio.Lock();self.ids={};self.art=None
+  self.lock=asyncio.Lock();self.ids={};self.art=None;self.roster=[]
  async def init(self):
   async with store.lock:
    await store.conn.executescript("""CREATE TABLE IF NOT EXISTS bingo_test_onyx_meta (key TEXT PRIMARY KEY,value INTEGER NOT NULL);
@@ -2273,10 +2274,12 @@ class OnyxSandbox:
       if hashlib.sha256(data).hexdigest()=="8d5de91231f06811cde80c1d1142772ce87b25f8ec2089b01b10ce3c8db94a27":self.art=data;break
      if self.art:break
    except discord.HTTPException:pass
+   await self.load_team_roster(guild)
+   if self.ids.get("review"):
+    await self.seed_demo_proofs()
+    await self.reset_test_round()
    await self.refresh()
    if self.ids.get("review"):
-    try:await self.seed_demo_proofs()
-    except Exception:logging.exception("Onyx mock proof seed failed")
     for row in await store.all("SELECT id FROM bingo_test_onyx_claims ORDER BY id"):
      try:await self.sync_review_card(row["id"])
      except Exception:logging.exception("Onyx proof review card recovery failed claim=%s",row["id"])
@@ -2313,8 +2316,30 @@ class OnyxSandbox:
   logging.info("Bingo review channel verified id=%s above_board=%s",ch.id,board.id)
  def review_channel_safe(self,ch):
   return isinstance(ch,discord.TextChannel) and ch.guild.id==NOVUS_GUILD_ID and ch.category_id==self.ids.get("category") and ch.name==ONYX_REVIEW and ch.topic==ONYX_REVIEW_TOPIC and self.safe(ch)
+ async def load_team_roster(self,guild):
+  from novus_config import STAFF_IDS
+  members=[m async for m in guild.fetch_members(limit=None)]
+  bot_names={"novus apex","novus raider","novus sync"}
+  bots={m.name.casefold():m for m in members if m.bot and m.name.casefold() in bot_names}
+  if set(bots)!=bot_names:raise RuntimeError("Missing Novus test team bot account")
+  human=[m for m in members if not m.bot and (m.id==guild.owner_id or any(r.id in STAFF_IDS or r.id==ONYX_EVENT_COORDINATOR_ID for r in m.roles))]
+  human.sort(key=lambda m:(-m.top_role.position,m.display_name.casefold(),m.id))
+  self.roster=[(m.id,m.display_name) for m in human]+[(bots[n].id,bots[n].name) for n in ("novus apex","novus raider","novus sync")]
+  self.test_bot_ids={m.name.casefold():m.id for m in bots.values()}
+  logging.info("Onyx test roster verified staff=%s bots=%s total=%s",len(human),len(bots),len(self.roster))
+ async def reset_test_round(self):
+  key="onyx_interactive_test_round_v1"
+  if self.ids.get(key):return
+  async with store.lock:
+   await store.conn.execute("UPDATE bingo_test_onyx_claims SET status='pending',reviewer=NULL")
+   for name,member in self.test_bot_ids.items():
+    await store.conn.execute("UPDATE bingo_test_onyx_claims SET member=? WHERE is_demo=1 AND lower(display)=?",(member,name))
+   await store.conn.execute("INSERT OR REPLACE INTO bingo_test_onyx_meta VALUES (?,?)",(key,1))
+   await store.conn.commit()
+  self.ids[key]=1
+  logging.info("Onyx sandbox reset verified: all existing test claims pending; mock proofs now count toward sandbox only")
  async def seed_demo_proofs(self):
-  # The samples are deliberately separate from actual sandbox progress.
+  # Synthetic samples count only toward this isolated interactive sandbox.
   ch=await bot.fetch_channel(self.ids["review"])
   if not self.review_channel_safe(ch):raise RuntimeError("Unsafe demo review destination")
   examples=((16,"Novus Apex","Venator shard","Phantom Muspah",512,True),(28,"Novus Raider","Eye of Ayak","Doom of Mokhaiotl",87,True),(5,"Novus Sync","Voidwaker blade","Calvar'ion",124,False))
@@ -2347,9 +2372,9 @@ class OnyxSandbox:
    out=BytesIO();im.save(out,format="PNG")
    note=f"Mock submission: {item} from {boss}." if clear else f"Mock submission: alleged {item}; intentionally incomplete evidence."
    async with store.lock:
-    await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof,is_demo) VALUES (?,?,?,?,?,?,1)",(tile,bot.user.id,actor,note,digest,out.getvalue()))
+    await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof,is_demo) VALUES (?,?,?,?,?,?,1)",(tile,self.test_bot_ids[actor.casefold()],actor,note,digest,out.getvalue()))
     await store.conn.commit()
-  logging.info("Onyx mock proofs seeded separately from sandbox board progress")
+  logging.info("Onyx mock proofs seeded for interactive sandbox progress")
  async def sync_review_card(self,claim):
   row=await store.one("SELECT * FROM bingo_test_onyx_claims WHERE id=?",(claim,))
   if not row:return
@@ -2370,25 +2395,25 @@ class OnyxSandbox:
   name,objective,points,_=ONYX_TILES[row["tile"]-1]
   status_text={"pending":"Pending Review","approved":"Approved","rejected":"Rejected"}[status]
   e=discord.Embed(title=f"{'DEMO | ' if mock else ''}Bingo Proof #{claim} · {status_text}",description=f"**Team Onyx · Tile {row['tile']:02} | {name}**\n{objective}\n\n**Submitted by:** {discord.utils.escape_markdown(row['display'])}\n{discord.utils.escape_markdown(row['note'])}",color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
-  if mock:e.add_field(name="Mock proof",value="Synthetic evidence for staff practice only. No board progress or event points.",inline=False)
+  if mock:e.add_field(name="Mock proof",value="Synthetic evidence for staff practice. Approval counts toward the test board only; no real event points.",inline=False)
   if row["reviewer"]:e.add_field(name="Reviewed by",value=f"<@{row['reviewer']}>",inline=False)
   e.set_footer(text=tag)
   view=None
   if status=="pending":
    view=OnyxClaimReviewView(claim)
+  filename="mock-proof.png" if mock else "test-proof.png"
+  e.set_image(url="attachment://"+filename)
+  proof_file=discord.File(BytesIO(row["proof"]),filename=filename)
   if msg:
-   if not msg.attachments:raise RuntimeError("Missing review proof attachment")
-   e.set_image(url="attachment://"+msg.attachments[0].filename)
-   await msg.edit(embed=e,view=view,allowed_mentions=discord.AllowedMentions.none())
+   await msg.edit(embed=e,attachments=[proof_file],view=view,allowed_mentions=discord.AllowedMentions.none())
   else:
-   filename="mock-proof.png" if mock else "test-proof.png"
-   e.set_image(url="attachment://"+filename)
-   msg=await ch.send(embed=e,file=discord.File(BytesIO(row["proof"]),filename=filename),view=view,allowed_mentions=discord.AllowedMentions.none())
+   msg=await ch.send(embed=e,file=proof_file,view=view,allowed_mentions=discord.AllowedMentions.none())
   await self.save(key,msg.id)
   verified=await ch.fetch_message(msg.id)
   controls={getattr(c,"custom_id",None) for action_row in verified.components for c in getattr(action_row,"children",[])}
   expected={f"onyx:review:{claim}:approve",f"onyx:review:{claim}:reject"} if status=="pending" else set()
-  if not owned(verified) or not verified.attachments or controls!=expected:
+  image_ok=any(emb.footer.text==tag and bool(emb.image.url) and emb.title==e.title for emb in verified.embeds)
+  if not owned(verified) or not image_ok or controls!=expected:
    logging.error("Onyx review readback details claim=%s message=%s owned=%s attachments=%s controls=%s expected=%s footer=%s",claim,msg.id,owned(verified),len(verified.attachments),controls,expected,[e.footer.text for e in verified.embeds])
    raise RuntimeError("Bingo proof review message readback failed")
   logging.info("Onyx review card verified claim=%s status=%s demo=%s message=%s",claim,status,mock,msg.id)
@@ -2452,19 +2477,13 @@ class OnyxSandbox:
   from collections import Counter
   ch=await bot.fetch_channel(self.ids["board"])
   if not isinstance(ch,discord.TextChannel) or not self.safe(ch):raise RuntimeError("Unsafe board")
-  rows=await store.all("SELECT id,tile,member,display,status FROM bingo_test_onyx_claims WHERE is_demo=0 ORDER BY id")
+  rows=await store.all("SELECT id,tile,member,display,status FROM bingo_test_onyx_claims ORDER BY id")
   counts=Counter(r["tile"] for r in rows if r["status"]=="approved")
   complete={k for k,v in counts.items() if v>=ONYX_UNITS.get(k,1)}
   pending=({r["tile"] for r in rows if r["status"]=="pending"}|set(counts))-complete
-  demo=not rows
-  # Resolve exact unique server nicknames only; unresolved mock slots stay
-  # display-only, and actual proof submissions retain their real author IDs.
-  roster=[];used=set()
-  for name in ONYX_MOCK_ROSTER:
-   matches=[m for m in ch.guild.members if m.display_name.casefold()==name.casefold() and not m.bot and m.id not in used]
-   member_id=matches[0].id if len(matches)==1 else None
-   if member_id is not None:used.add(member_id)
-   roster.append((member_id,name))
+  demo=not rows and not self.ids.get("onyx_interactive_test_round_v1")
+  if not self.roster:await self.load_team_roster(ch.guild)
+  roster=self.roster
   if demo:
    art,scores,bonus=await asyncio.to_thread(onyx_render_demo_panels,roster)
    ext="gif"
@@ -2538,9 +2557,9 @@ class OnyxSandbox:
   if len(data)>2_000_000:return await i.followup.send("Image too large.",ephemeral=True)
   sha=hashlib.sha256(data).hexdigest()
   async with self.lock:
-   count=(await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE is_demo=0 AND tile=? AND status='approved'",(k,)))["n"]
+   count=(await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? AND status='approved'",(k,)))["n"]
    if count>=ONYX_UNITS.get(k,1):return await i.followup.send("Tile already secured.",ephemeral=True)
-   if (await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE is_demo=0 AND status='pending'"))["n"]>=100:return await i.followup.send("Review pending test claims first.",ephemeral=True)
+   if (await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE status='pending'"))["n"]>=100:return await i.followup.send("Review pending test claims first.",ephemeral=True)
    async with store.lock:
     cur=await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof) VALUES (?,?,?,?,?,?)",(k,i.user.id,i.user.display_name[:50],note,sha,data))
     inserted=cur.rowcount;await store.conn.commit()
@@ -2555,16 +2574,21 @@ class OnyxSandbox:
   await i.response.defer(ephemeral=True,thinking=True)
   async with self.lock:
    row=await store.one("SELECT tile,status,is_demo FROM bingo_test_onyx_claims WHERE id=?",(claim,))
-   if not row or row["status"]!="pending":return await i.followup.send("Already reviewed.",ephemeral=True)
-   k=row["tile"];count=(await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE is_demo=0 AND tile=? AND status='approved'",(k,)))["n"]
-   if approve and not row["is_demo"] and count>=ONYX_UNITS.get(k,1):return await i.followup.send("Tile already secured; reject excess claim.",ephemeral=True)
+   if not row:return await i.followup.send("Claim unavailable.",ephemeral=True)
+   if row["status"]!="pending":
+    if self.ids.get("review"):
+     try:await self.sync_review_card(claim)
+     except Exception:logging.exception("Onyx already-reviewed card repair failed")
+    return await i.followup.send("Already reviewed.",ephemeral=True)
+   k=row["tile"];count=(await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? AND status='approved'",(k,)))["n"]
+   if approve and count>=ONYX_UNITS.get(k,1):return await i.followup.send("Tile already secured; reject excess claim.",ephemeral=True)
    async with store.lock:
     await store.conn.execute("UPDATE bingo_test_onyx_claims SET status=?,reviewer=? WHERE id=? AND status='pending'",("approved" if approve else "rejected",i.user.id,claim));await store.conn.commit()
    if self.ids.get("review"):
     try:await self.sync_review_card(claim)
     except Exception:logging.exception("Onyx review decision saved; card update failed")
-   if not row["is_demo"]:await self.refresh()
-   if not row["is_demo"] and approve and count+1==ONYX_UNITS.get(k,1):
+   await self.refresh()
+   if approve and count+1==ONYX_UNITS.get(k,1):
     ch=await bot.fetch_channel(self.ids["chat"])
     if self.safe(ch):await ch.send(f"**Tile secured:** {ONYX_TILES[k-1][0]} (+{ONYX_TILES[k-1][2]} test points)",allowed_mentions=discord.AllowedMentions.none())
   await i.followup.send("Test submission approved." if approve else "Test submission rejected.",ephemeral=True)
@@ -2614,7 +2638,7 @@ class OnyxTileMenu(ui.View):
    if not app.allowed(i):return await i.response.send_message("Staff only.",ephemeral=True)
    k=int(select.values[0])
    if not progress:return await i.response.send_modal(OnyxProofModal(app,k))
-   rows=await store.all("SELECT status,COUNT(*) AS n FROM bingo_test_onyx_claims WHERE is_demo=0 AND tile=? GROUP BY status",(k,))
+   rows=await store.all("SELECT status,COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? GROUP BY status",(k,))
    counts={r["status"]:r["n"] for r in rows};title,desc,pts,_=ONYX_TILES[k-1]
    await i.response.send_message(f"**{k:02} | {title}** • {pts} pts\n{desc}\n\nApproved test proofs: **{counts.get('approved',0)}/{ONYX_UNITS.get(k,1)}** • Pending review: **{counts.get('pending',0)}**\n-# Simulated progress only.",ephemeral=True)
   select.callback=choose;self.add_item(select)
