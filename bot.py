@@ -5446,7 +5446,7 @@ async def refresh_existing_staff_review_cards_once():
    continue
   rows=await store.all(
    "SELECT * FROM submissions WHERE guild=? AND review_channel IS NOT NULL "
-   "AND review_message IS NOT NULL ORDER BY id",(guild.id,)
+   "AND review_message IS NOT NULL ORDER BY review_message DESC, id DESC",(guild.id,)
   )
   updated=already=missing=failed=0
   for r in rows:
