@@ -2259,7 +2259,8 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
 
 
 # Isolated staff-only Team Onyx sandbox. No production Bingo scoring or signup writes.
-BINGO_ONLINE=False  # Temporary event pause; no data or channel deletion.
+BINGO_ONLINE=False  # Offline removes temporary Discord category; enabling recreates from template.
+BINGO_DEMO_ACTIVITY=False  # Reopen with a blank board, no mock proofs or simulated drops.
 ONYX_CATEGORY="BINGO 2027"
 ONYX_CHAT="team-onyx-chat"
 ONYX_BOARD="team-onyx-board"
@@ -2477,75 +2478,67 @@ class OnyxSandbox:
   expected=self.overwrites(guild,board,legacy)
   if set(ch.overwrites)!=set(expected) or any(ch.overwrites_for(k)!=v for k,v in expected.items()):return False
   return all(not ch.permissions_for(r).view_channel for r in guild.roles if r.id not in role_ids and not r.permissions.administrator and not r.is_bot_managed())
- async def set_category_visibility(self,hidden):
-  # Preserve the exact original overwrites so re-opening the event restores
-  # access, including Event Coordinator, without deleting channels or proof.
-  guild=bot.get_guild(NOVUS_GUILD_ID)
-  if not guild or not guild.me or not guild.me.guild_permissions.manage_channels:
-   raise RuntimeError("Bingo visibility requires Manage Channels")
-  cid=self.ids.get("category")
-  if not cid:
-   logging.info("Bingo 2027 visibility: no saved category");return
-  cat=await bot.fetch_channel(cid)
-  if not isinstance(cat,discord.CategoryChannel) or cat.guild.id!=NOVUS_GUILD_ID or cat.name!=ONYX_CATEGORY:
-   raise RuntimeError("Unexpected Bingo category identity")
-  async with store.lock:
-   await store.conn.execute("CREATE TABLE IF NOT EXISTS bingo_category_hidden_permissions (channel_id INTEGER PRIMARY KEY, overwrites TEXT NOT NULL)")
-   await store.conn.commit()
-  # The full REST channel list can contain new Discord types unsupported by
-  # discord.py. Use cached category children and fetch only known IDs.
-  child_ids={ch.id for ch in cat.channels}
-  child_ids.update(self.ids[k] for k in ("chat","board","review") if self.ids.get(k))
-  channels=[cat]
-  for child_id in sorted(child_ids):
-   ch=await bot.fetch_channel(child_id)
-   if ch.guild.id!=NOVUS_GUILD_ID or ch.category_id!=cat.id:
-    raise RuntimeError("Unexpected Bingo child channel identity")
-   channels.append(ch)
-  if hidden:
-   # Snapshot all channels before modifying any; retain the original on retry.
-   async with store.lock:
-    for ch in channels:
-     rows=[["role" if isinstance(target,discord.Role) else "member",target.id,*[p.value for p in ow.pair()]] for target,ow in ch.overwrites.items()]
-     await store.conn.execute("INSERT OR IGNORE INTO bingo_category_hidden_permissions VALUES (?,?)",(ch.id,json.dumps(rows)))
-    await store.conn.commit()
-   for ch in channels:
-    overwrites={target:discord.PermissionOverwrite.from_pair(*ow.pair()) for target,ow in ch.overwrites.items()}
-    for target,ow in overwrites.items():
-     if target.id!=guild.me.id:
-      ow.view_channel=False
-    overwrites.setdefault(guild.default_role,discord.PermissionOverwrite()).view_channel=False
-    overwrites.setdefault(guild.me,discord.PermissionOverwrite()).view_channel=True
-    if ch.overwrites!=overwrites:
-     await ch.edit(overwrites=overwrites,reason="Temporarily hide Bingo 2027")
-    fresh=await bot.fetch_channel(ch.id)
-    if any(ow.view_channel is True for target,ow in fresh.overwrites.items() if target.id!=guild.me.id) or fresh.overwrites_for(guild.default_role).view_channel is not False:
-     raise RuntimeError("Bingo visibility readback failed")
-   logging.info("Bingo 2027 category hidden and verified category=%s channels=%s; administrator access cannot be denied",cid,len(channels)-1)
-  else:
-   for ch in channels:
-    rows=await store.all("SELECT overwrites FROM bingo_category_hidden_permissions WHERE channel_id=?",(ch.id,))
-    if not rows:continue
-    restored={}
-    for kind,ident,allow,deny in json.loads(rows[0]["overwrites"]):
-     target=guild.get_role(ident) if kind=="role" else guild.get_member(ident)
-     if target is None and kind=="member":
-      try:target=await guild.fetch_member(ident)
-      except discord.NotFound:continue
-     if target is None:continue
-     restored[target]=discord.PermissionOverwrite.from_pair(discord.Permissions(allow),discord.Permissions(deny))
-    await ch.edit(overwrites=restored,reason="Restore Bingo 2027 original access")
-    fresh=await bot.fetch_channel(ch.id)
-    if fresh.overwrites!=restored:raise RuntimeError("Bingo restored permissions readback failed")
-    async with store.lock:
-     await store.conn.execute("DELETE FROM bingo_category_hidden_permissions WHERE channel_id=?",(ch.id,));await store.conn.commit()
  async def mark_offline(self):
+  """Remove only the identified temporary Bingo sandbox; retain its code template."""
   async with self.lock:
-   await self.set_category_visibility(True)
+   guild=bot.get_guild(NOVUS_GUILD_ID)
+   if not guild or not guild.me or not guild.me.guild_permissions.manage_channels:
+    raise RuntimeError("Bingo removal requires Manage Channels")
+   def category_rows(data):
+    return [row for row in data if row.get("type")==4 and row.get("name")==ONYX_CATEGORY]
+   data=await guild._state.http.get_all_guild_channels(guild.id)
+   matches=category_rows(data)
+   if len(matches)>1:raise RuntimeError("Ambiguous Bingo category; nothing deleted")
+   cid=self.ids.get("category")
+   if matches and (not cid or int(matches[0]["id"])!=cid):
+    raise RuntimeError("Bingo category ID not confirmed; nothing deleted")
+   if cid and not matches and any(int(row["id"])==cid for row in data):
+    raise RuntimeError("Saved Bingo category changed identity; nothing deleted")
+   if matches:
+    expected={"chat":(ONYX_CHAT,ONYX_TOPIC),"board":(ONYX_BOARD,ONYX_TOPIC),"review":(ONYX_REVIEW,ONYX_REVIEW_TOPIC)}
+    children=[row for row in data if str(row.get("parent_id"))==str(cid)]
+    known={self.ids[k]:identity for k,identity in expected.items() if self.ids.get(k)}
+    for row in children:
+     identity=known.get(int(row["id"]))
+     if not identity or row.get("type")!=0 or (row.get("name"),row.get("topic"))!=identity:
+      raise RuntimeError("Unexpected Bingo child; nothing deleted")
+    for row in data:
+     ident=int(row["id"])
+     if ident in known and str(row.get("parent_id"))!=str(cid):
+      raise RuntimeError("Saved Bingo channel moved; nothing deleted")
+    targets=[]
+    for row in children:
+     ch=await bot.fetch_channel(int(row["id"]))
+     if not isinstance(ch,discord.TextChannel) or ch.guild.id!=guild.id or ch.category_id!=cid or not ch.permissions_for(guild.me).manage_channels:
+      raise RuntimeError("Bingo child identity or permission mismatch")
+     targets.append(ch)
+    cat=await bot.fetch_channel(cid)
+    if not isinstance(cat,discord.CategoryChannel) or cat.guild.id!=guild.id or cat.name!=ONYX_CATEGORY or not cat.permissions_for(guild.me).manage_channels:
+     raise RuntimeError("Bingo category identity or permission mismatch")
+    for ch in targets:
+     await ch.delete(reason="Requested temporary removal of Bingo 2027 demo")
+    remaining=await guild._state.http.get_all_guild_channels(guild.id)
+    if any(str(row.get("parent_id"))==str(cid) for row in remaining):
+     raise RuntimeError("Bingo still has child channels; category retained")
+    await cat.delete(reason="Requested temporary removal of Bingo 2027 demo")
+   final=await guild._state.http.get_all_guild_channels(guild.id)
+   saved={self.ids[k] for k in ("category","chat","board","review") if self.ids.get(k)}
+   if category_rows(final) or any(int(row["id"]) in saved for row in final):
+    raise RuntimeError("Bingo category removal not verified")
+   if self.ids.get("onyx_offline_clean_v2") and not saved:return
+   async with store.lock:
+    await store.conn.execute("DELETE FROM onyx_review_delivery")
+    await store.conn.execute("DELETE FROM bingo_test_onyx_claims")
+    await store.conn.execute("DELETE FROM bingo_test_onyx_meta")
+    await store.conn.execute("CREATE TABLE IF NOT EXISTS bingo_category_hidden_permissions (channel_id INTEGER PRIMARY KEY, overwrites TEXT NOT NULL)")
+    await store.conn.execute("DELETE FROM bingo_category_hidden_permissions")
+    await store.conn.executemany("INSERT INTO bingo_test_onyx_meta VALUES (?,?)",[("onyx_offline_clean_v2",1),("onyx_interactive_test_round_v1",1)])
+    await store.conn.commit()
+   self.ids={"onyx_offline_clean_v2":1,"onyx_interactive_test_round_v1":1}
+   logging.info("Bingo 2027 category deleted and verified; demo claims reset; template and registrations retained")
  async def provision(self):
   if not BINGO_ONLINE:return
   async with self.lock:
-   await self.set_category_visibility(False)
    guild=bot.get_guild(NOVUS_GUILD_ID)
    if not guild or not guild.me or not guild.me.guild_permissions.manage_channels:
     logging.warning("Team Onyx sandbox blocked: Manage Channels unavailable");return
@@ -2596,18 +2589,21 @@ class OnyxSandbox:
      if self.art:break
    except discord.HTTPException:pass
    await self.load_team_roster(guild)
-   if self.ids.get("review"):
+   if BINGO_DEMO_ACTIVITY and self.ids.get("review"):
     await self.seed_demo_proofs()
     await self.reset_test_round()
+   elif not self.ids.get("onyx_interactive_test_round_v1"):
+    await self.save("onyx_interactive_test_round_v1",1)
    await self.refresh()
    if self.ids.get("review"):
     for row in await store.all("SELECT id FROM bingo_test_onyx_claims ORDER BY id"):
      try:await self.sync_review_card(row["id"])
      except Exception:logging.exception("Onyx proof review card recovery failed claim=%s",row["id"])
-   try:await self.backfill_first_progress()
-   except Exception:logging.exception("Onyx first proof announcement recovery failed")
-   try:await self.post_event_examples()
-   except Exception:logging.exception("Onyx demo announcements failed; sandbox remains available")
+   if BINGO_DEMO_ACTIVITY:
+    try:await self.backfill_first_progress()
+    except Exception:logging.exception("Onyx first proof announcement recovery failed")
+    try:await self.post_event_examples()
+    except Exception:logging.exception("Onyx demo announcements failed; sandbox remains available")
    logging.info("Team Onyx sandbox ready category=%s chat=%s board=%s original_art=%s",cat.id,self.ids["chat"],self.ids["board"],bool(self.art))
    # Only the most recent pre-feature rejection is backfilled, once.
    if self.ids.get("review"):
@@ -2618,7 +2614,7 @@ class OnyxSandbox:
       await store.conn.commit()
      await self.save("onyx_reject_backfill_v1",1)
     self.start_review_delivery()
-   if self.ids.get("review") and (self.drop_task is None or self.drop_task.done()):
+   if BINGO_DEMO_ACTIVITY and self.ids.get("review") and (self.drop_task is None or self.drop_task.done()):
     self.drop_task=asyncio.create_task(self.daily_drops(),name="onyx-daily-drop-simulation")
  async def backfill_first_progress(self):
   # One requested announcement for the already approved first sandbox proof.
@@ -2978,7 +2974,7 @@ class OnyxSandbox:
   counts=Counter(r["tile"] for r in rows if r["status"]=="approved")
   complete={k for k,v in counts.items() if v>=ONYX_UNITS.get(k,1)}
   pending=({r["tile"] for r in rows if r["status"]=="pending"}|set(counts))-complete
-  demo=not rows and not self.ids.get("onyx_interactive_test_round_v1")
+  demo=BINGO_DEMO_ACTIVITY and not rows and not self.ids.get("onyx_interactive_test_round_v1")
   if not self.roster:await self.load_team_roster(ch.guild)
   roster=self.roster
   if demo:
@@ -3611,7 +3607,7 @@ async def on_ready():
  start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
  start_logged_task(clean_redundant_role_permissions(),name="cosmetic-role-permission-cleanup")
  start_logged_task(remove_cosmetic_cleanup_alert(),name="cosmetic-cleanup-alert-removal")
- if BINGO_ONLINE:
+ if BINGO_ONLINE and BINGO_DEMO_ACTIVITY:
   from onyx_strategy_demo import run_demo
   start_logged_task(run_demo(bot,"Apex"),name="onyx-strategy-demo")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
