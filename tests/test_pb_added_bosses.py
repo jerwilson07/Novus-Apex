@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from PIL import Image
 
 import bot
@@ -197,12 +197,25 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
                 i = SimpleNamespace(guild_id=123, user=SimpleNamespace(id=999),
                                     response=SimpleNamespace(send_message=AsyncMock(), defer=AsyncMock()),
                                     followup=SimpleNamespace(send=AsyncMock()))
-                db = SimpleNamespace(add_once=AsyncMock(return_value=(7,True)), attach_review=AsyncMock(),
-                                     one=AsyncMock(return_value=record()))
-                channel = SimpleNamespace(id=1, send=AsyncMock(return_value=SimpleNamespace(id=2)))
+                row = record(id=7, guild=i.guild_id, review_message=None,
+                             created="2026-11-12T12:00:00+00:00")
+                db = SimpleNamespace(add_once=AsyncMock(return_value=(7, True)),
+                                     attach_review=AsyncMock(), one=AsyncMock(return_value=row))
+
+                async def empty_history(**kwargs):
+                    for message in ():
+                        yield message
+
+                guild = SimpleNamespace(id=i.guild_id, default_role=object())
+                channel = SimpleNamespace(id=1, guild=guild, history=empty_history,
+                                          permissions_for=Mock(return_value=SimpleNamespace(view_channel=False)),
+                                          send=AsyncMock(return_value=SimpleNamespace(id=2)))
                 players = [SimpleNamespace(id=100+k, display_name=f"Player {k}") for k in range(size+1)]
                 with (patch.object(bot, "store", db), patch.object(bot.bot, "get_channel", return_value=channel),
                       patch.object(bot.Review, "make", new_callable=AsyncMock),
+                      patch.object(bot, "cache_proof_date", new_callable=AsyncMock),
+                      patch.object(bot, "warm_pb_icon", new_callable=AsyncMock),
+                      patch.object(bot, "schedule_pb_thumbnail"),
                       patch.object(bot, "datetime", wraps=datetime) as clock):
                     clock.now.return_value = datetime(2026, 11, 19, tzinfo=timezone.utc)
                     await bot.submit(i, "Bosses", name, variant, "46.80", "11/11/2026",
@@ -212,6 +225,8 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
                     await bot.submit(i, "Bosses", name, variant, "46.80", "11/11/2026",
                                      players[:size], proof="https://example.com/proof.png")
                     db.add_once.assert_awaited_once()
+                    channel.send.assert_awaited_once()
+                    db.attach_review.assert_awaited_once_with(7, 1, 2)
                     self.assertEqual(db.add_once.await_args.args[3:6], ("Bosses", name, variant))
                     self.assertEqual(db.add_once.await_args.args[7],
                                      ",".join(str(p.id) for p in players[:size]))

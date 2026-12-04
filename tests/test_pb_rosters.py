@@ -61,7 +61,8 @@ class StaffReviewBackfillTests(unittest.IsolatedAsyncioTestCase):
         )
         channel = SimpleNamespace(fetch_message=AsyncMock(return_value=existing))
         fake_bot = SimpleNamespace(
-            guilds=[SimpleNamespace(id=123)],
+            guilds=[SimpleNamespace(id=123, emojis=[])],
+            get_guild=lambda guild_id: None,
             user=SimpleNamespace(id=444),
             get_channel=lambda channel_id: channel
         )
@@ -71,19 +72,25 @@ class StaffReviewBackfillTests(unittest.IsolatedAsyncioTestCase):
             lock=asyncio.Lock(),
             conn=SimpleNamespace(execute=AsyncMock(), commit=AsyncMock()),
         )
-        old_card = "Submitted by <@999>\\n-# SUBMITTED PB\\n**<@101> · <@202>** · **14:32.60**"
+        old_card = "Submitted by <@999>\n-# SUBMITTED PB\n**<@101> · <@202>** · **14:32.60**"
         new_card = bot.Review(row)
         with (
             patch.object(bot, "bot", fake_bot),
             patch.object(bot, "store", fake_db),
             patch.object(bot, "old_announcement_text", return_value=old_card),
-            patch.object(bot.ui.LayoutView, "from_message", return_value=SimpleNamespace(
-                walk_children=lambda: iter(())
-            )),
+            patch.object(bot, "GUILD_ID", 0),
+            patch.dict(bot.ACTIVITY_EMOJI_CACHE, clear=True),
+            patch.object(bot.ui.LayoutView, "from_message", side_effect=[
+                SimpleNamespace(walk_children=lambda: iter(())),
+                new_card,
+            ]),
             patch.object(bot.Review, "make", new_callable=AsyncMock, return_value=new_card),
             patch.object(bot.asyncio, "sleep", new_callable=AsyncMock),
         ):
-            await bot.refresh_existing_staff_review_cards_once()
+            self.assertTrue(await bot.refresh_existing_staff_review_cards_once())
+
+        self.assertIn("ORDER BY review_message DESC, id DESC", fake_db.all.await_args.args[0])
+        self.assertEqual(channel.fetch_message.await_count, 2)
 
         existing.edit.assert_awaited_once()
         view = existing.edit.await_args.kwargs["view"]
@@ -91,11 +98,13 @@ class StaffReviewBackfillTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Submitted by <@101> · <@202> · <@303> · <@404> · <@505> · <@606>", text)
         self.assertNotIn("Submitted by <@999>", text)
         submitted = text.split("-# SUBMITTED PB", 1)[1].split("-# ", 1)[0]
-        self.assertIn("14:32.60", submitted)
+        self.assertIn("## 14:32.60", submitted.splitlines())
         self.assertNotIn("<@101>", submitted)
         self.assertFalse(existing.edit.await_args.kwargs.get("attachments"))
         fake_db.conn.execute.assert_awaited_once()
-        self.assertIn("staff_review_full_roster_time_only_v1", fake_db.conn.execute.await_args.args[1][0])
+        self.assertTrue(fake_db.conn.execute.await_args.args[1][0].startswith(
+            "staff_review_boss_thumbnail_compact_v3_123_"
+        ))
         fake_db.conn.commit.assert_awaited_once()
 
 
@@ -125,11 +134,27 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                 one = SimpleNamespace(id=111, display_name="One")
                 two = SimpleNamespace(id=222, display_name="Two")
                 three = SimpleNamespace(id=333, display_name="Three")
-                db = SimpleNamespace(add_once=AsyncMock(return_value=(7,True)), attach_review=AsyncMock(),
-                                     one=AsyncMock(return_value=record()))
-                channel = SimpleNamespace(id=1, send=AsyncMock(return_value=SimpleNamespace(id=2)))
+                def read_pb(_query, parameters):
+                    return record(id=parameters[0], guild=i.guild_id, review_message=None,
+                                  created="2026-11-12T12:00:00+00:00")
+
+                db = SimpleNamespace(add_once=AsyncMock(side_effect=[(7, True), (8, True)]),
+                                     attach_review=AsyncMock(), one=AsyncMock(side_effect=read_pb))
+
+                async def empty_history(**kwargs):
+                    for message in ():
+                        yield message
+
+                guild = SimpleNamespace(id=i.guild_id, default_role=object())
+                channel = SimpleNamespace(id=1, guild=guild, history=empty_history,
+                                          permissions_for=Mock(return_value=SimpleNamespace(view_channel=False)),
+                                          send=AsyncMock(side_effect=[SimpleNamespace(id=2),
+                                                                      SimpleNamespace(id=3)]))
                 with (patch.object(bot, "store", db), patch.object(bot.bot, "get_channel", return_value=channel),
                       patch.object(bot.Review, "make", new_callable=AsyncMock),
+                      patch.object(bot, "cache_proof_date", new_callable=AsyncMock),
+                      patch.object(bot, "warm_pb_icon", new_callable=AsyncMock),
+                      patch.object(bot, "schedule_pb_thumbnail"),
                       patch.object(bot, "datetime", wraps=datetime) as clock):
                     clock.now.return_value = datetime(2026, 11, 13, tzinfo=timezone.utc)
                     for players in ([one, two, three], [one], [one, two]):
@@ -139,6 +164,9 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("no more than two",
                                   i.response.send_message.await_args.args[0])
                     self.assertEqual(db.add_once.await_count, 2)
+                    self.assertEqual(channel.send.await_count, 2)
+                    self.assertEqual([call.args for call in db.attach_review.await_args_list],
+                                     [(7, 1, 2), (8, 1, 3)])
                     self.assertEqual([call.args[3:8] for call in db.add_once.await_args_list], [
                         ("Bosses", activity, "Standard", "One", "111"),
                         ("Bosses", activity, "Standard", "One, Two", "111,222"),
