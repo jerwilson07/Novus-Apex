@@ -2477,27 +2477,66 @@ class OnyxSandbox:
   expected=self.overwrites(guild,board,legacy)
   if set(ch.overwrites)!=set(expected) or any(ch.overwrites_for(k)!=v for k,v in expected.items()):return False
   return all(not ch.permissions_for(r).view_channel for r in guild.roles if r.id not in role_ids and not r.permissions.administrator and not r.is_bot_managed())
+ async def set_category_visibility(self,hidden):
+  # Preserve the exact original overwrites so re-opening the event restores
+  # access, including Event Coordinator, without deleting channels or proof.
+  guild=bot.get_guild(NOVUS_GUILD_ID)
+  if not guild or not guild.me or not guild.me.guild_permissions.manage_channels:
+   raise RuntimeError("Bingo visibility requires Manage Channels")
+  cid=self.ids.get("category")
+  if not cid:
+   logging.info("Bingo 2027 visibility: no saved category");return
+  cat=await bot.fetch_channel(cid)
+  if not isinstance(cat,discord.CategoryChannel) or cat.guild.id!=NOVUS_GUILD_ID or cat.name!=ONYX_CATEGORY:
+   raise RuntimeError("Unexpected Bingo category identity")
+  async with store.lock:
+   await store.conn.execute("CREATE TABLE IF NOT EXISTS bingo_category_hidden_permissions (channel_id INTEGER PRIMARY KEY, overwrites TEXT NOT NULL)")
+   await store.conn.commit()
+  channels=[cat]+[ch for ch in await guild.fetch_channels() if ch.category_id==cat.id]
+  if hidden:
+   # Snapshot all channels before modifying any; retain the original on retry.
+   async with store.lock:
+    for ch in channels:
+     rows=[["role" if isinstance(target,discord.Role) else "member",target.id,*[p.value for p in ow.pair()]] for target,ow in ch.overwrites.items()]
+     await store.conn.execute("INSERT OR IGNORE INTO bingo_category_hidden_permissions VALUES (?,?)",(ch.id,json.dumps(rows)))
+    await store.conn.commit()
+   for ch in channels:
+    overwrites={target:discord.PermissionOverwrite.from_pair(*ow.pair()) for target,ow in ch.overwrites.items()}
+    for target,ow in overwrites.items():
+     if target.id!=guild.me.id:
+      ow.view_channel=False
+    overwrites.setdefault(guild.default_role,discord.PermissionOverwrite()).view_channel=False
+    overwrites.setdefault(guild.me,discord.PermissionOverwrite()).view_channel=True
+    if ch.overwrites!=overwrites:
+     await ch.edit(overwrites=overwrites,reason="Temporarily hide Bingo 2027")
+    fresh=await bot.fetch_channel(ch.id)
+    if any(ow.view_channel is True for target,ow in fresh.overwrites.items() if target.id!=guild.me.id) or fresh.overwrites_for(guild.default_role).view_channel is not False:
+     raise RuntimeError("Bingo visibility readback failed")
+   logging.info("Bingo 2027 category hidden and verified category=%s channels=%s; administrator access cannot be denied",cid,len(channels)-1)
+  else:
+   for ch in channels:
+    rows=await store.all("SELECT overwrites FROM bingo_category_hidden_permissions WHERE channel_id=?",(ch.id,))
+    if not rows:continue
+    restored={}
+    for kind,ident,allow,deny in json.loads(rows[0]["overwrites"]):
+     target=guild.get_role(ident) if kind=="role" else guild.get_member(ident)
+     if target is None and kind=="member":
+      try:target=await guild.fetch_member(ident)
+      except discord.NotFound:continue
+     if target is None:continue
+     restored[target]=discord.PermissionOverwrite.from_pair(discord.Permissions(allow),discord.Permissions(deny))
+    await ch.edit(overwrites=restored,reason="Restore Bingo 2027 original access")
+    fresh=await bot.fetch_channel(ch.id)
+    if fresh.overwrites!=restored:raise RuntimeError("Bingo restored permissions readback failed")
+    async with store.lock:
+     await store.conn.execute("DELETE FROM bingo_category_hidden_permissions WHERE channel_id=?",(ch.id,));await store.conn.commit()
  async def mark_offline(self):
-  board_id=self.ids.get("board");panel_id=self.ids.get("panel")
-  if not board_id or not panel_id:
-   logging.info("Bingo 2027 offline; no existing board to mark");return
-  ch=await bot.fetch_channel(board_id)
-  if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.name!=ONYX_BOARD or ch.category_id!=self.ids.get("category") or not self.safe(ch):
-   raise RuntimeError("Unsafe Bingo board identity")
-  message=await ch.fetch_message(panel_id)
-  if message.author.id!=bot.user.id or not any(a.filename in ("onyx_board.png","onyx_board.gif") for a in message.attachments):
-   raise RuntimeError("Unexpected Bingo board message")
-  view=OnyxPanel(self)
-  for child in view.children:child.disabled=True
-  content="**Bingo 2027 is temporarily offline.** Board progress and proofs are preserved."
-  await message.edit(content=content,view=view,allowed_mentions=discord.AllowedMentions.none())
-  fresh=await ch.fetch_message(panel_id)
-  if fresh.content!=content or not all(c.disabled for row in fresh.components for c in row.children):
-   raise RuntimeError("Bingo offline board readback failed")
-  logging.info("Bingo 2027 offline board verified; channel=%s panel=%s",ch.id,panel_id)
+  async with self.lock:
+   await self.set_category_visibility(True)
  async def provision(self):
   if not BINGO_ONLINE:return
   async with self.lock:
+   await self.set_category_visibility(False)
    guild=bot.get_guild(NOVUS_GUILD_ID)
    if not guild or not guild.me or not guild.me.guild_permissions.manage_channels:
     logging.warning("Team Onyx sandbox blocked: Manage Channels unavailable");return
