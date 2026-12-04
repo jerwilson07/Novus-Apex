@@ -2259,6 +2259,7 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
 
 
 # Isolated staff-only Team Onyx sandbox. No production Bingo scoring or signup writes.
+BINGO_ONLINE=False  # Temporary event pause; no data or channel deletion.
 ONYX_CATEGORY="BINGO 2027"
 ONYX_CHAT="team-onyx-chat"
 ONYX_BOARD="team-onyx-board"
@@ -2457,9 +2458,9 @@ class OnyxSandbox:
   event_access=isinstance(i.user,discord.Member) and any(r.id==ONYX_EVENT_COORDINATOR_ID for r in i.user.roles)
   return i.guild_id==NOVUS_GUILD_ID and (self.staff(i.user) or event_access)
  def allowed(self,i):
-  return self.reviewer(i) and i.channel_id==self.ids.get("board")
+  return BINGO_ONLINE and self.reviewer(i) and i.channel_id==self.ids.get("board")
  def review_allowed(self,i):
-  return self.reviewer(i) and i.channel_id in (self.ids.get("board"),self.ids.get("review"))
+  return BINGO_ONLINE and self.reviewer(i) and i.channel_id in (self.ids.get("board"),self.ids.get("review"))
  def overwrites(self,guild,board=None,legacy=False):
   from novus_config import STAFF_IDS
   role_ids=STAFF_IDS | ({ONYX_EVENT_COORDINATOR_ID} if board is not None and not legacy else set())
@@ -2476,7 +2477,26 @@ class OnyxSandbox:
   expected=self.overwrites(guild,board,legacy)
   if set(ch.overwrites)!=set(expected) or any(ch.overwrites_for(k)!=v for k,v in expected.items()):return False
   return all(not ch.permissions_for(r).view_channel for r in guild.roles if r.id not in role_ids and not r.permissions.administrator and not r.is_bot_managed())
+ async def mark_offline(self):
+  board_id=self.ids.get("board");panel_id=self.ids.get("panel")
+  if not board_id or not panel_id:
+   logging.info("Bingo 2027 offline; no existing board to mark");return
+  ch=await bot.fetch_channel(board_id)
+  if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.name!=ONYX_BOARD or ch.category_id!=self.ids.get("category") or not self.safe(ch):
+   raise RuntimeError("Unsafe Bingo board identity")
+  message=await ch.fetch_message(panel_id)
+  if message.author.id!=bot.user.id or not any(a.filename in ("onyx_board.png","onyx_board.gif") for a in message.attachments):
+   raise RuntimeError("Unexpected Bingo board message")
+  view=OnyxPanel(self)
+  for child in view.children:child.disabled=True
+  content="**Bingo 2027 is temporarily offline.** Board progress and proofs are preserved."
+  await message.edit(content=content,view=view,allowed_mentions=discord.AllowedMentions.none())
+  fresh=await ch.fetch_message(panel_id)
+  if fresh.content!=content or not all(c.disabled for row in fresh.components for c in row.children):
+   raise RuntimeError("Bingo offline board readback failed")
+  logging.info("Bingo 2027 offline board verified; channel=%s panel=%s",ch.id,panel_id)
  async def provision(self):
+  if not BINGO_ONLINE:return
   async with self.lock:
    guild=bot.get_guild(NOVUS_GUILD_ID)
    if not guild or not guild.me or not guild.me.guild_permissions.manage_channels:
@@ -3300,6 +3320,8 @@ class OnyxReviewMenu(ui.View):
 class OnyxPanel(ui.View):
  def __init__(self,app):super().__init__(timeout=None);self.app=app
  async def interaction_check(self,i):
+  if not BINGO_ONLINE:
+   await onyx_notice(i,False,"Bingo 2027 is temporarily offline.");return False
   if self.app.allowed(i):return True
   await onyx_notice(i,False,"Staff only.");return False
  @ui.button(label="Submit Proof",style=discord.ButtonStyle.success,custom_id="onyx_test:submit:v1")
@@ -3526,19 +3548,24 @@ async def on_ready():
  bot._startup_panels_refreshed=True
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
  start_check_migration(bot)
- # Private Bingo registration only; no preview posts or event activation.
+ # Preserve passive signup import, but pause all visible event activity.
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
- bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
- from bingo_skill_review import run as run_bingo_skill_review
- start_logged_task(run_bingo_skill_review(bot,store),name="bingo-skill-review-one-time")
- start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
- start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
+ if BINGO_ONLINE:
+  bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
+  from bingo_skill_review import run as run_bingo_skill_review
+  start_logged_task(run_bingo_skill_review(bot,store),name="bingo-skill-review-one-time")
+  start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
+  start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
+ else:
+  logging.info("Bingo 2027 paused; registration import only, no demo activity or staff reports")
+  start_logged_task(onyx_sandbox.mark_offline(),name="team-onyx-offline")
  start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
  start_logged_task(clean_redundant_role_permissions(),name="cosmetic-role-permission-cleanup")
  start_logged_task(remove_cosmetic_cleanup_alert(),name="cosmetic-cleanup-alert-removal")
- from onyx_strategy_demo import run_demo
- start_logged_task(run_demo(bot,"Apex"),name="onyx-strategy-demo")
+ if BINGO_ONLINE:
+  from onyx_strategy_demo import run_demo
+  start_logged_task(run_demo(bot,"Apex"),name="onyx-strategy-demo")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
