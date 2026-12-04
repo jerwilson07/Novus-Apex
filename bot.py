@@ -2492,7 +2492,16 @@ class OnyxSandbox:
   async with store.lock:
    await store.conn.execute("CREATE TABLE IF NOT EXISTS bingo_category_hidden_permissions (channel_id INTEGER PRIMARY KEY, overwrites TEXT NOT NULL)")
    await store.conn.commit()
-  channels=[cat]+[ch for ch in await guild.fetch_channels() if ch.category_id==cat.id]
+  # The full REST channel list can contain new Discord types unsupported by
+  # discord.py. Use cached category children and fetch only known IDs.
+  child_ids={ch.id for ch in cat.channels}
+  child_ids.update(self.ids[k] for k in ("chat","board","review") if self.ids.get(k))
+  channels=[cat]
+  for child_id in sorted(child_ids):
+   ch=await bot.fetch_channel(child_id)
+   if ch.guild.id!=NOVUS_GUILD_ID or ch.category_id!=cat.id:
+    raise RuntimeError("Unexpected Bingo child channel identity")
+   channels.append(ch)
   if hidden:
    # Snapshot all channels before modifying any; retain the original on retry.
    async with store.lock:
