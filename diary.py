@@ -526,9 +526,7 @@ class DiaryCog(commands.Cog):
             eligible=membership.get("tenure_eligible")
             today=datetime.now(ZoneInfo("America/New_York")).date()
             tenure_met=bool(eligible and today>=date.fromisoformat(eligible))
-            effective=membership.get("effective_joined")
-            tenure_start=(f"{check()} Clan tenure since: {date.fromisoformat(effective).strftime('%b %d, %Y').replace(' 0', ' ')}" if effective else "▫️ Clan tenure start unavailable")
-            checks=[time_status,tenure_start,
+            checks=[time_status,
                     f"{check()} 3-month tenure met" if tenure_met else (f"▫️ Tenure eligible: {date.fromisoformat(eligible).strftime('%b %d, %Y').replace(' 0', ' ')}" if eligible else "⚠️ Tenure date unavailable")]
             if any(name not in best.verified for name in best if name!="ToA 300 Solo"):
                 checks.append("⚠️ Review flagged team dates")
