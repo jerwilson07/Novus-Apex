@@ -1332,7 +1332,7 @@ async def post_bingo_council_preview():
    return
  def card(title,description,color=GOLD):
   e=discord.Embed(title=title,description=description,color=color)
-  e.set_footer(text="Novus Apex - Bingo Concept")
+  e.remove_footer()
   return e
  overview=card(title,
   "**Proposal only.** Google Forms stays as registration; Discord handles the event if Council approves. "
@@ -1570,7 +1570,7 @@ async def update_bingo_council_board_preview():
   board.set_image(url="attachment://novus_bingo_team_preview.png")
   standings=card("LIVE STANDINGS  |  Example","🥇 **Team A** · 262 pts · 6/36\n🥈 **Team B** · 175 pts · 5/36\n🥉 **Team C** · 120 pts · 3/36\n\n🔒 Daily bounty locked until reveal.",GOLD)
   workflow=card("STAFF WORKFLOW","**Proof example:** Tile 08 · King's Ransom · 4/5 verified\nSubmit → Review → Award on completion\n\nWOM / Dink assist with evidence; staff verify special objectives.\n\n*Before launch: final rules, dates, bonus exclusions and linked response Sheet.*",BLUE)
-  workflow.set_footer(text="Novus Apex - Bingo Concept")
+  workflow.remove_footer()
   view=discord.ui.View(timeout=None)
   for label,style in (("Team board",discord.ButtonStyle.primary),("Submit proof",discord.ButtonStyle.success),("Staff review",discord.ButtonStyle.secondary)):
    view.add_item(discord.ui.Button(label=label,style=style,disabled=True,custom_id="bingo:concept:v2:"+label.split()[0].lower()))
@@ -3585,6 +3585,42 @@ async def correct_wooo_hespori_once(guild):
  logging.info("Wooo Hespori correction board refreshed=%s submission=%s",refreshed,row["id"])
 
 
+async def clean_cosmetic_apex_footers():
+ """Remove redundant labels from existing bot-owned cards only."""
+ guild=bot.get_guild(NOVUS_GUILD_ID)
+ if not guild or not guild.me:return
+ op="apex_cosmetic_footer_cleanup_20261205"
+ if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):return
+ edited=verified=failed=0
+ for channel in guild.text_channels:
+  perms=channel.permissions_for(guild.me)
+  if not (perms.view_channel and perms.read_message_history):continue
+  try:
+   async for msg in channel.history(limit=100):
+    if msg.author.id!=bot.user.id or not msg.embeds:continue
+    cards=[e.copy() for e in msg.embeds]
+    changed=False
+    for e in cards:
+     if e.footer.text=="Novus Apex - PvM Diary" and e.title=="✦ Novus PvM Diary":
+      e.remove_footer();changed=True
+     elif e.footer.text=="Novus Apex - Bingo Concept" and e.title:
+      e.remove_footer();changed=True
+    if not changed:continue
+    try:
+     result=await msg.edit(embeds=cards,allowed_mentions=discord.AllowedMentions.none())
+     edited+=1
+     if [e.footer.text for e in result.embeds]==[e.footer.text for e in cards]:verified+=1
+     else:failed+=1
+    except discord.HTTPException:failed+=1
+    await asyncio.sleep(.25)
+  except discord.HTTPException:failed+=1
+ if not failed:
+  async with store.lock:
+   await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
+   await store.conn.commit()
+ logging.info("Apex cosmetic footer cleanup edited=%s verified=%s failed=%s",edited,verified,failed)
+
+
 @bot.event
 async def on_ready():
  # Refresh persisted views only once per process, not after every reconnect.
@@ -3592,6 +3628,7 @@ async def on_ready():
  bot._startup_panels_refreshed=True
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
  start_check_migration(bot)
+ start_logged_task(clean_cosmetic_apex_footers(),name="apex-cosmetic-footer-cleanup")
  # Preserve passive signup import, but pause all visible event activity.
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")

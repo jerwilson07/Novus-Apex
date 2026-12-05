@@ -543,7 +543,7 @@ class DiaryCog(commands.Cog):
         e.add_field(name="Diary Status",value="\n".join(checks),inline=False)
         if ticket:
             e.add_field(name="Useful Commands",value="`/diary` Personal progress • `/mypbs` Approved PBs\n`/pbproof` Replacement proof • `!pbrules` PB rules",inline=False)
-        e.set_footer(text="Novus Apex - PvM Diary")
+        e.remove_footer()
         e.timestamp = datetime.now(timezone.utc)
         return e
 
@@ -622,7 +622,7 @@ class DiaryCog(commands.Cog):
             return False
         return any(
             e.footer.text==f"Novus Apex • Diary preview • {member}"
-            or (e.footer.text in ("Novus Apex","Novus Apex • Diary Preview","Novus Apex • PvM Diary","Novus Apex - PvM Diary") and (e.description or "").split("\n",1)[0]==f"**Applicant:** <@{member}>")
+            or ((e.footer.text in ("Novus Apex","Novus Apex • Diary Preview","Novus Apex • PvM Diary","Novus Apex - PvM Diary") or (not e.footer.text and e.title=="✦ Novus PvM Diary")) and (e.description or "").split("\n",1)[0]==f"**Applicant:** <@{member}>")
             for e in msg.embeds
         )
 
