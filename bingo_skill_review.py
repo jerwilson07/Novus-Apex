@@ -1,5 +1,5 @@
 """One-time staff-only Bingo skill evidence report. Read-only APIs; no role changes."""
-import asyncio, json, logging, re, os
+import asyncio, json, logging, re
 from io import BytesIO
 from datetime import datetime, timezone
 from urllib.parse import quote
