@@ -1839,15 +1839,15 @@ async def edit_bingo_registration_council_dashboard():
 
 
 async def post_bingo_registration_milestones():
- """Only post aggregate dashboards to Council at newly crossed 10-unique-registration thresholds, starting at 40."""
- from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
+ """Only post aggregate dashboards to private bingo-planning at newly crossed 10-unique-registration thresholds, starting at 40."""
+ from bingo_skill_review import destination as planning_destination
  from zoneinfo import ZoneInfo
  async with store.lock:
   await store.conn.execute("""CREATE TABLE IF NOT EXISTS bingo_registration_milestone_posts (
    threshold INTEGER PRIMARY KEY, message_id INTEGER NOT NULL,
    reported_at TEXT NOT NULL)""")
   await store.conn.commit()
- logging.info("Bingo Council milestone reporting active; first threshold=40; step=10; unique registrations")
+ logging.info("Bingo planning milestone reporting active; first threshold=40; step=10; unique registrations")
  while not bot.is_closed():
   try:
    async with store.lock:
@@ -1860,20 +1860,7 @@ async def post_bingo_registration_milestones():
     if unique!=meta["unique_count"]:raise ValueError("Inconsistent unique count")
     due=[k for k in range(40,unique+1,10) if k not in done]
     if due:
-     channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
-     guild=getattr(channel,"guild",None)
-     if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:
-      raise ValueError("Council channel identity")
-     if channel.permissions_for(guild.default_role).view_channel or any(r.id not in STAFF_IDS and not r.is_bot_managed() and channel.permissions_for(r).view_channel for r in guild.roles):
-      raise ValueError("Council channel visibility")
-     for target,overwrite in channel.overwrites.items():
-      if overwrite.view_channel is True and not isinstance(target,discord.Role):
-       if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):
-        raise ValueError("Council member visibility")
-     if not guild.me:raise ValueError("Bot member unavailable")
-     perms=channel.permissions_for(guild.me)
-     if not (perms.send_messages and perms.embed_links and perms.attach_files and perms.read_message_history):
-      raise ValueError("Council report permissions")
+     channel=await planning_destination(bot)
      # Report current verified values; if several milestones pass during one polling
      # interval, send one dashboard identifying all newly crossed thresholds.
      title="✦ NOVUS BINGO 2027 | Registration milestone"
@@ -1919,16 +1906,16 @@ async def post_bingo_registration_milestones():
       async with store.lock:
        await store.conn.executemany("INSERT OR IGNORE INTO bingo_registration_milestone_posts VALUES(?,?,?)",[(k,sent.id,now()) for k in due])
        await store.conn.commit()
-      logging.info("Bingo Council milestone sent thresholds=%s responses=%s unique=%s message=%s",label,total,len(entries),sent.id)
+      logging.info("Bingo planning milestone sent thresholds=%s responses=%s unique=%s message=%s",label,total,len(entries),sent.id)
       try:
        confirmed=await channel.fetch_message(sent.id)
        if confirmed.author.id==bot.user.id and not confirmed.embeds and any(a.filename==milestone_filename for a in confirmed.attachments):
-        logging.info("Bingo Council milestone delivery verified message=%s",sent.id)
-       else:logging.warning("Bingo Council milestone readback incomplete; sent message ID retained")
-      except discord.HTTPException:logging.warning("Bingo Council milestone readback unavailable; sent message ID retained")
+        logging.info("Bingo planning milestone delivery verified message=%s",sent.id)
+       else:logging.warning("Bingo planning milestone readback incomplete; sent message ID retained")
+      except discord.HTTPException:logging.warning("Bingo planning milestone readback unavailable; sent message ID retained")
   except asyncio.CancelledError:raise
   except Exception as exc:
-   logging.warning("Bingo Council milestone check failed (%s)",type(exc).__name__)
+   logging.warning("Bingo planning milestone check failed (%s)",type(exc).__name__)
   await asyncio.sleep(60)
 
 
@@ -3631,17 +3618,17 @@ async def on_ready():
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
  start_check_migration(bot)
  start_logged_task(clean_cosmetic_apex_footers(),name="apex-cosmetic-footer-cleanup")
- # Preserve signup import and Council milestones independently of event activity.
+ # Preserve signup import and bingo-planning milestones independently of event activity.
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
- bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
+ bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-planning-milestones")
  if BINGO_ONLINE:
   from bingo_skill_review import run as run_bingo_skill_review
   start_logged_task(run_bingo_skill_review(bot,store),name="bingo-skill-review-one-time")
   start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
   start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
  else:
-  logging.info("Bingo 2027 paused; registration import and Council unique milestones only, no demo activity or other staff reports")
+  logging.info("Bingo 2027 paused; registration import and bingo-planning unique milestones only, no demo activity or other staff reports")
   start_logged_task(onyx_sandbox.mark_offline(),name="team-onyx-offline")
  start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
  start_logged_task(clean_redundant_role_permissions(),name="cosmetic-role-permission-cleanup")
