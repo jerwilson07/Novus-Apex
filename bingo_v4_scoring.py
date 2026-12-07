@@ -6,7 +6,7 @@ The best single collection path counts; alternative paths never stack.
 """
 from collections import Counter, defaultdict
 from datetime import timedelta
-from bingo_v4 import TILES, ELIGIBLE_PETS, BOUNTIES, BOUNTY_POINTS
+from bingo_v4 import TILES, ELIGIBLE_PETS, EVENT_DAYS, BOUNTY_POINTS
 
 def norm(value):
     return " ".join(str(value).casefold().replace("’", "'").split())
@@ -179,7 +179,7 @@ def bounty_winners(event_start, evidence):
     winners={}
     for e in sorted(evidence,key=lambda x:(x["completed_at"],str(x["proof_id"]))):
         day=e["day"];kind=e["kind"]
-        if not e["verified"] or not 1<=day<=len(BOUNTIES) or kind not in ("challenge","loot"):continue
+        if not e["verified"] or not 1<=day<=EVENT_DAYS or kind not in ("challenge","loot"):continue
         start=event_start+timedelta(days=day-1)
         if start<=e["completed_at"]<start+timedelta(hours=24):
             winners.setdefault((day,kind),e["team"])
