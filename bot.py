@@ -2003,6 +2003,7 @@ async def remove_duplicate_bingo_snapshot_embed():
 
 # V4 staff reference is canonical. The sandbox remains offline.
 from bingo_v4 import TILES as V4_TILES, BOARD_ORDER as V4_BOARD_ORDER, SCORING_RULE as V4_SCORING_RULE, STAFF_REVIEW as V4_STAFF_REVIEW
+from bingo_v4_scoring import board_snapshot as v4_board_snapshot, parse_claim as v4_parse_claim, tile_score as v4_tile_score, bonus_scores as v4_bonus_scores, eligible_keys as v4_eligible_keys
 ONYX_TILES = [(t[0], t[2], t[5], {20:"g",30:"b",40:"a",50:"p",60:"r"}[t[5]]) for t in V4_TILES]
 
 def onyx_v4_credit(k):
@@ -2112,7 +2113,7 @@ def onyx_dashboard_header(im,section,rule_y,demo=False,secured=None,points=None)
   ink(f"{points} board points",sans,21,"#edf3fc",right,cy+h*.22,available,h*.30,"right")
  onyx_gold_rule(ImageDraw.Draw(im),round(20*scale),W-round(20*scale),rule_y)
 
-def render_onyx_fallback(completed,pending,counts=None,demo=False):
+def render_onyx_fallback(completed,pending,counts=None,demo=False,scoring=None):
  """Full-width landscape board, matched to the contributions preview ratio."""
  from PIL import Image,ImageDraw,ImageFont
  W,H=1800,1178
@@ -2152,7 +2153,7 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   im.paste(layer,(int(cx-layer.width/2),int(top)),layer)
   return layer.height
  gold="#f5ce84";muted="#edf3fc"
- onyx_dashboard_header(im,"NOVUS BINGO 2027",102,demo,len(completed),sum(ONYX_TILES[k-1][2] for k in completed))
+ onyx_dashboard_header(im,"NOVUS BINGO 2027",102,demo,len(completed),sum(v[0] for v in scoring.values()) if scoring is not None else sum(ONYX_TILES[k-1][2] for k in completed))
  palette={"b":("#091b32","#426a91"),"p":("#21132e","#77578f"),"a":("#2a2016","#8e7040"),"g":("#10271f","#42775f"),"r":("#39151c","#b94e5a")}
  cellw=284;cellh=163;gap=8;rowgap=6;xstart=28;ystart=108
  for i,k in enumerate(V4_BOARD_ORDER):
@@ -2162,13 +2163,13 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   if done:fill,border="#084523","#44ff78"
   elif waiting:fill,border="#4b3507","#ffe13d"
   d=onyx_neon_tile(im,(x,y,x+cellw,y+cellh),fill,border,done or waiting,waiting)
-  badge=f"{pts} pts";point_font=f(23,True);bw=int(d.textlength(badge,font=point_font))+14
+  badge=f"{scoring[k][0]}/{pts} pts" if scoring is not None else f"{pts} pts";point_font=f(23,True);bw=int(d.textlength(badge,font=point_font))+14
   bx=x+cellw-bw-8
   # Every tile shows its approved progress, including untouched and secured tiles.
   # Denominators are the existing sandbox proof units, not invented event totals.
   required=ONYX_UNITS.get(k,1)
   approved=required if done else min(required,max(0,counts.get(k,0)))
-  display_approved,display_required=approved,required
+  display_approved,display_required=(scoring[k][2],scoring[k][3]) if scoring is not None else (approved,required)
   status=f"✓ {display_approved}/{display_required}" if done else f"{display_approved}/{display_required}"
   status_font=f(30,True)
   sx=x+10
@@ -2243,20 +2244,17 @@ def onyx_rank_image(rows, roster=None, demo=False, sample=None):
  for ix,(member_id,name) in enumerate(roster):
   key=member_id if member_id is not None else -(ix+1)
   totals[key]=0;names[key]=name;order[key]=ix
- for row in rows:
-  if row["status"]=="approved":
-   bytile.setdefault(row["tile"],[]).append(row)
- secured={k for k,v in bytile.items() if len(v)>=ONYX_UNITS.get(k,1)}
- for k in secured:
-  claims=bytile[k][:ONYX_UNITS.get(k,1)];q,r=divmod(ONYX_TILES[k-1][2],len(claims))
-  for ix,row in enumerate(claims):
-   if row["member"] in names:totals[row["member"]]+=q+int(ix<r)
+ scoring,earned=v4_board_snapshot(rows)
+ secured={k for k,v in scoring.items() if v[1]}
+ for member,points in earned.items():
+  if member in names:totals[member]+=points
+  else:totals[member]+=points;names[member]=str(member);order[member]=len(order)
  if demo:
   # Visual example only: no claims, approvals, or account points are written.
   secured,example_scores=sample if sample is not None else ({1,8,18,22,28},(35,28,25,20,12,10,8,7,0,0))
   for key,points in zip(order,example_scores):totals[key]=points
  d.rounded_rectangle((24,88,1176,height-28),radius=14,fill="#0b1424",outline="#b78b40",width=2)
- onyx_dashboard_header(im,"CONTRIBUTIONS",80,demo,len(secured),sum(ONYX_TILES[k-1][2] for k in secured))
+ onyx_dashboard_header(im,"CONTRIBUTIONS",80,demo,len(secured),sum(totals.values()))
  rank=sorted(totals,key=lambda k:(-totals[k],order[k]));maximum=max([1]+list(totals.values()))
  # Standard competition ranking: tied scores share the same rank, and the
  # following rank skips the occupied places. Stable roster order breaks
@@ -2902,9 +2900,10 @@ class OnyxSandbox:
   from collections import Counter
   ch=await bot.fetch_channel(self.ids["board"])
   if not isinstance(ch,discord.TextChannel) or not self.safe(ch):raise RuntimeError("Unsafe board")
-  rows=await store.all("SELECT id,tile,member,display,status FROM bingo_test_onyx_claims ORDER BY id")
-  counts=Counter(r["tile"] for r in rows if r["status"]=="approved")
-  complete={k for k,v in counts.items() if v>=ONYX_UNITS.get(k,1)}
+  rows=await store.all("SELECT id,tile,member,display,status,note FROM bingo_test_onyx_claims WHERE is_demo=0 ORDER BY id")
+  scoring,_=v4_board_snapshot(rows)
+  counts=Counter({k:v[2] for k,v in scoring.items() if v[2]})
+  complete={k for k,v in scoring.items() if v[1]}
   pending=({r["tile"] for r in rows if r["status"]=="pending"}|set(counts))-complete
   demo=BINGO_DEMO_ACTIVITY and not rows and not self.ids.get("onyx_interactive_test_round_v1")
   if not self.roster:await self.load_team_roster(ch.guild)
@@ -2913,10 +2912,11 @@ class OnyxSandbox:
    art,scores,bonus=await asyncio.to_thread(onyx_render_demo_panels,roster)
    ext="gif"
   else:
-   art=await asyncio.to_thread(render_onyx_fallback,complete,pending,counts,False)
+   art=await asyncio.to_thread(render_onyx_fallback,complete,pending,counts,False,scoring)
    scores=await asyncio.to_thread(onyx_rank_image,rows,roster,False)
-   items=[("Daily Bounties","Not tracked in test",0),("Megarare Jackpot","Not tracked in test",0),("Novus Menagerie","Not tracked in test",0),("Novus Milestone","Not tracked in test",0),("Roclave's Hell","Not tracked in test",0)]
-   bonus=await asyncio.to_thread(onyx_bonus_image,items,sum(ONYX_TILES[k-1][2] for k in complete),False)
+   bonus_values=v4_bonus_scores(len(complete))
+   items=[(name,f"{len(complete)} secured tiles" if name=="Novus Milestone" else "Awaiting event evidence",points) for name,points in bonus_values.items()]
+   bonus=await asyncio.to_thread(onyx_bonus_image,items,sum(v[0] for v in scoring.values()),False)
    ext="png"
   board_name=f"onyx_board.{ext}";rank_name=f"onyx_contributions.{ext}";bonus_name=f"onyx_bonus_objectives.{ext}"
   def owned(m,name):
@@ -3026,10 +3026,13 @@ class OnyxSandbox:
   if att.size>2_000_000 or not (att.content_type or "").startswith("image/"):return await onyx_notice(i,True,"Use a test image under 2 MB.")
   data=await att.read()
   if len(data)>2_000_000:return await onyx_notice(i,True,"Image too large.")
+  try:v4_parse_claim(k,note)
+  except (ValueError,KeyError) as exc:return await onyx_notice(i,True,str(exc)+" See Flip Board for requirements.")
   sha=hashlib.sha256(data).hexdigest()
   async with self.lock:
-   count=(await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? AND status='approved'",(k,)))["n"]
-   if count>=ONYX_UNITS.get(k,1):return await onyx_notice(i,True,"Tile already secured.")
+   existing=await store.all("SELECT id,tile,member,display,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
+   scores,_=v4_board_snapshot(existing)
+   if scores[k][1]:return await onyx_notice(i,True,"Tile already secured.")
    if (await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE status='pending'"))["n"]>=100:return await onyx_notice(i,True,"Review pending test claims first.")
    async with store.lock:
     cur=await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof) VALUES (?,?,?,?,?,?)",(k,i.user.id,i.user.display_name[:50],note,sha,data))
@@ -3074,9 +3077,10 @@ class OnyxSandbox:
          k=row["tile"];name,_,points,_=ONYX_TILES[k-1];required=ONYX_UNITS.get(k,1)
          tag=f"-# Proof #{claim:02}"
          if row["status"]=="approved":
-          progress=job["progress"]
-          line=f"{check()} <@{row['member']}> claimed **{progress}/{required}** of **Tile {k:02} | {name}**."
-          if progress==required:line+=f" **Tile secured! +{points} pts**"
+          scored_rows=await store.all("SELECT id,tile,member,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
+          scored=v4_board_snapshot(scored_rows)[0][k]
+          line=f"{check()} <@{row['member']}>'s proof approved for **Tile {k:02} | {name}**. Current score: **{scored[0]}/{points} pts**."
+          if scored[1]:line+=" **Tile secured!**"
          else:
           line=f"❌ <@{row['member']}>'s proof for **Tile {k:02} | {name}** was rejected."
           if row["rejection_reason"]:line+="\n**Reason:** "+discord.utils.escape_mentions(discord.utils.escape_markdown(row["rejection_reason"]))
@@ -3112,11 +3116,19 @@ class OnyxSandbox:
     await asyncio.wait_for(self.lock.acquire(),timeout=8);acquired=True
    except asyncio.TimeoutError:
     return await onyx_notice(i,True,"The board is updating. No decision saved; please retry.")
-   row=await store.one("SELECT tile,status,is_demo,member FROM bingo_test_onyx_claims WHERE id=?",(claim,))
+   row=await store.one("SELECT id,tile,status,is_demo,member,note FROM bingo_test_onyx_claims WHERE id=?",(claim,))
    if not row:return await onyx_notice(i,True,"Claim unavailable.")
    if row["status"]!="pending":return await onyx_notice(i,True,"Already reviewed.")
-   k=row["tile"];count=(await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? AND status='approved'",(k,)))["n"]
-   if approve and count>=ONYX_UNITS.get(k,1):return await onyx_notice(i,True,"Tile already secured; reject excess claim.")
+   k=row["tile"]
+   existing=await store.all("SELECT id,tile,member,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
+   before=v4_board_snapshot(existing)[0][k]
+   if approve:
+    if row["is_demo"]:return await onyx_notice(i,True,"Legacy mock proof cannot score on V4.")
+    if before[1]:return await onyx_notice(i,True,"Tile already secured; reject excess claim.")
+    try:v4_parse_claim(k,row["note"])
+    except ValueError as exc:return await onyx_notice(i,True,str(exc))
+    after=v4_board_snapshot([dict(x) if x["id"]!=claim else {**dict(x),"status":"approved"} for x in existing])[0][k]
+   else:after=before
    status="approved" if approve else "rejected"
    reason="" if approve else (reason or "").strip()[:500]
    async with store.lock:
@@ -3125,7 +3137,7 @@ class OnyxSandbox:
      if cur.rowcount!=1:
       await store.conn.rollback()
       return await onyx_notice(i,True,"Already reviewed.")
-     await store.conn.execute("INSERT OR IGNORE INTO onyx_review_delivery(claim,status,progress) VALUES (?,?,?)",(claim,status,count+int(approve)))
+     await store.conn.execute("INSERT OR IGNORE INTO onyx_review_delivery(claim,status,progress) VALUES (?,?,?)",(claim,status,after[2]))
      await store.conn.commit();saved=True
     except BaseException:
      await store.conn.rollback();raise
@@ -3162,7 +3174,7 @@ class OnyxDirectProofModal(LoggedModal,title="✦ NOVUS | Submit Bingo Proof"):
     options=[discord.SelectOption(label=f"{k:02} | {ONYX_TILES[k-1][0]}"[:100],description=ONYX_TILES[k-1][1][:100],value=str(k)) for k in range(lo,hi+1)])
    self.selects.append(select)
    self.add_item(ui.Label(text=f"Tiles {lo:02}–{hi:02}",description="Choose exactly one tile across both lists.",component=select))
-  self.note=ui.TextInput(placeholder="Describe the drop, KC, time or achievement",max_length=200,required=True)
+  self.note=ui.TextInput(placeholder="Exact item | source (or Hueycoatl hide x3)",max_length=200,required=True)
   self.upload=ui.FileUpload(required=True,min_values=1,max_values=1)
   self.add_item(ui.Label(text="What did you complete?",component=self.note))
   self.add_item(ui.Label(text="Proof screenshot",description="One image under 2 MB. Sandbox proofs only.",component=self.upload))
@@ -3176,15 +3188,15 @@ class OnyxDirectProofModal(LoggedModal,title="✦ NOVUS | Submit Bingo Proof"):
 class OnyxRulesModal(LoggedModal,title="✦ NOVUS | Bingo Rules"):
  def __init__(self):
   super().__init__(timeout=300)
-  self.add_item(ui.TextDisplay(content="**1. Tile Objectives**\nSelect **Flip Board** to view the requirements for each tile.\n\n**2. Proof Submission**\nSelect a tile, describe your achievement, and attach a screenshot using **Submit Proof**.\n\n**3. Proof Review**\nOnly approved submissions count toward tile progress. Rejected proofs may be corrected and resubmitted.\n\n**4. Scoring**\nV4 awards partial credit per qualifying drop and a one-time completion award. No cross-set stacking; eligible drops may advance multiple objectives. The sandbox still simulates proof counts, not live V4 scoring.\n\n-# Staff review only. Final eligibility and scoring validation are pending."))
+  self.add_item(ui.TextDisplay(content="**1. Tile Objectives**\nSelect **Flip Board** to view the requirements for each tile.\n\n**2. Proof Submission**\nSelect a tile, describe your achievement, and attach a screenshot using **Submit Proof**.\n\n**3. Proof Review**\nOnly approved submissions count toward tile progress. Rejected proofs may be corrected and resubmitted.\n\n**4. Scoring**\nV4 awards workbook partial credit and a one-time completion award. Only the best single matching set counts; eligible drops may advance multiple objectives. Staff must verify item, source, event date and eligibility before approval.\n\n-# Staff review only. Final eligibility and scoring validation are pending."))
  async def on_submit(self,i):await i.response.defer(ephemeral=True)
 
 class OnyxProofModal(ui.Modal):
  def __init__(self,app,k):
   title,objective,pts,_=ONYX_TILES[k-1]
   super().__init__(title=f"{k:02} | {title}"[:45],timeout=300);self.app=app;self.k=k
-  self.add_item(ui.TextDisplay(content=f"**Tile objective**\n{objective}\n\n**{pts} points maximum**\n{onyx_v4_credit(k)}\n-# Sandbox only: each approved proof advances the simulated progress counter by one; live V4 scoring is not enabled."))
-  self.note=ui.TextInput(placeholder="What drop, kill, or achievement does this screenshot show?",max_length=200,required=True)
+  self.add_item(ui.TextDisplay(content=f"**Tile objective**\n{objective}\n\n**{pts} points maximum**\n{onyx_v4_credit(k)}\n-# V4 staff test. Enter exact item name; for DT2 orbs use Awakener's orb | boss. Staff validates the evidence."))
+  self.note=ui.TextInput(placeholder="Exact item | source (or Hueycoatl hide x3)",max_length=200,required=True)
   self.upload=ui.FileUpload(required=True,min_values=1,max_values=1)
   self.add_item(ui.Label(text="What did you complete?",component=self.note))
   self.add_item(ui.Label(text="Proof screenshot",description="Upload one image under 2 MB.",component=self.upload))
@@ -3209,9 +3221,9 @@ class OnyxTileMenu(ui.View):
    if not app.allowed(i):return await onyx_notice(i,False,"Staff only.")
    k=int(select.values[0])
    if not progress:return await i.response.send_modal(OnyxProofModal(app,k))
-   rows=await store.all("SELECT status,COUNT(*) AS n FROM bingo_test_onyx_claims WHERE tile=? GROUP BY status",(k,))
-   counts={r["status"]:r["n"] for r in rows};title,desc,pts,_=ONYX_TILES[k-1]
-   await i.response.send_message(f"**{k:02} | {title}** • {pts} pts\n{desc}\n\nApproved test proofs: **{counts.get('approved',0)}/{ONYX_UNITS.get(k,1)}** • Pending review: **{counts.get('pending',0)}**\n-# Simulated progress only.",ephemeral=True)
+   rows=await store.all("SELECT id,tile,member,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
+   scored=v4_board_snapshot(rows)[0][k];title,desc,pts,_=ONYX_TILES[k-1]
+   await i.response.send_message(f"**{k:02} | {title}** • {scored[0]}/{pts} pts\n{desc}\n{onyx_v4_credit(k)}\n\nScoring milestones: **{scored[2]}/{scored[3]}** • Pending review: **{sum(r['status']=='pending' for r in rows)}**",ephemeral=True)
   select.callback=choose;self.add_item(select)
   back=ui.Button(label="Back",style=discord.ButtonStyle.secondary,row=1)
   async def go_back(i):
