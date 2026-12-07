@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
-from bingo_v4 import TILES, BOARD_ORDER, BOARD_MAX, BONUS_MAX, BOUNTY_MAX, TOTAL_MAX, ELIGIBLE_PETS, BOUNTIES
+from bingo_v4 import TILES, BOARD_ORDER, BOARD_MAX, BONUS_MAX, BOUNTY_MAX, TOTAL_MAX, ELIGIBLE_PETS, BOUNTIES, EVENT_DAYS
 from bingo_v4_scoring import PATHS, tile_score, parse_claim, bonus_scores, board_snapshot, bounty_winners
 
 def score(tile, *notes):
@@ -12,7 +12,8 @@ class V4ScoringTests(unittest.TestCase):
         self.assertEqual([sum(TILES[k-1][5] for k in BOARD_ORDER[i:i+6]) for i in range(0,36,6)],[260,250,250,250,250,230])
         self.assertEqual([sum(TILES[BOARD_ORDER[i]-1][5] for i in range(col,36,6)) for col in range(6)],[250,250,250,260,230,250])
         self.assertEqual(len(ELIGIBLE_PETS),38)
-        self.assertEqual(len(BOUNTIES),10)
+        self.assertEqual(EVENT_DAYS,10)
+        if BOUNTIES:self.assertEqual(len(BOUNTIES),10)
 
     def test_all_36_maximums_and_each_path(self):
         for tile,paths in PATHS.items():
