@@ -1839,7 +1839,7 @@ async def edit_bingo_registration_council_dashboard():
 
 
 async def post_bingo_registration_milestones():
- """Only post aggregate dashboards to Council at newly crossed 10-response thresholds."""
+ """Only post aggregate dashboards to Council at newly crossed 10-unique-registration thresholds, starting at 40."""
  from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
  from zoneinfo import ZoneInfo
  async with store.lock:
@@ -1847,7 +1847,7 @@ async def post_bingo_registration_milestones():
    threshold INTEGER PRIMARY KEY, message_id INTEGER NOT NULL,
    reported_at TEXT NOT NULL)""")
   await store.conn.commit()
- logging.info("Bingo Council milestone reporting active; first threshold=30; step=10; raw responses")
+ logging.info("Bingo Council milestone reporting active; first threshold=40; step=10; unique registrations")
  while not bot.is_closed():
   try:
    async with store.lock:
@@ -1856,7 +1856,9 @@ async def post_bingo_registration_milestones():
     done={int(row["threshold"]) for row in await store.all("SELECT threshold FROM bingo_registration_milestone_posts")}
    if meta and len(rows)==meta["response_count"] and 0<=(datetime.now(timezone.utc)-datetime.fromisoformat(meta["last_success"])).total_seconds()<=1200:
     total=len(rows)
-    due=[k for k in range(30,total+1,10) if k not in done]
+    unique=len({row["normalized_rsn"] for row in rows})
+    if unique!=meta["unique_count"]:raise ValueError("Inconsistent unique count")
+    due=[k for k in range(40,unique+1,10) if k not in done]
     if due:
      channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
      guild=getattr(channel,"guild",None)
@@ -3629,17 +3631,17 @@ async def on_ready():
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
  start_check_migration(bot)
  start_logged_task(clean_cosmetic_apex_footers(),name="apex-cosmetic-footer-cleanup")
- # Preserve passive signup import, but pause all visible event activity.
+ # Preserve signup import and Council milestones independently of event activity.
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
+ bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
  if BINGO_ONLINE:
-  bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-council-milestones")
   from bingo_skill_review import run as run_bingo_skill_review
   start_logged_task(run_bingo_skill_review(bot,store),name="bingo-skill-review-one-time")
   start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
   start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
  else:
-  logging.info("Bingo 2027 paused; registration import only, no demo activity or staff reports")
+  logging.info("Bingo 2027 paused; registration import and Council unique milestones only, no demo activity or other staff reports")
   start_logged_task(onyx_sandbox.mark_offline(),name="team-onyx-offline")
  start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
  start_logged_task(clean_redundant_role_permissions(),name="cosmetic-role-permission-cleanup")
