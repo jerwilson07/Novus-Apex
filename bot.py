@@ -5545,7 +5545,10 @@ class Review(PBLayoutView):
     hint=await store.one("SELECT suggested_date FROM pb_proof_dates WHERE proof=?",(latest["proof"],))
     suggested=hint["suggested_date"] if hint else None
     return await i.response.send_modal(ApprovePBDateModal(self.sid,suggested,latest["proof"]))
-   async def deny_clicked(i):await decide(i,self.sid,"deny")
+   async def deny_clicked(i):
+    if not is_staff(i):
+     return await notice(i,False,"Staff only.",ephemeral=True)
+    return await i.response.send_modal(DenyPBModal(self.sid))
    approve.callback=approve_clicked
    deny.callback=deny_clicked
    request=ui.Button(
@@ -6050,7 +6053,7 @@ async def save_interaction_proof(i,record,proof):
    async with aiohttp.ClientSession() as session:
     saved=await archive_discord_proof(DBPATH,session,proof)
   except (ProofUnavailable,aiohttp.ClientError,TimeoutError,EOFError,OSError):
-   return await notice(i, True, 
+   return await pb_submission_error(i, True, 
     "Couldn’t archive that upload. Reattach a PNG, JPG, GIF, WebP, MP4, MOV or WebM "
     "file up to 20 MiB, or use a lasting video link.",ephemeral=True,
    )
@@ -6063,11 +6066,11 @@ async def save_interaction_proof(i,record,proof):
   if saved!=proof:
    archive_path(DBPATH,saved).unlink(missing_ok=True)
   logging.exception("Could not save proof for PB #%s",record["id"])
-  return await notice(i, True, "Couldn’t save that proof. Try again in a moment.",ephemeral=True)
+  return await pb_submission_error(i, True, "Couldn’t save that proof. Try again in a moment.",ephemeral=True)
  if not changed:
   if saved!=proof:
    archive_path(DBPATH,saved).unlink(missing_ok=True)
-  return await notice(i, True, "This PB changed while proof was uploading. Try again.",ephemeral=True)
+  return await pb_submission_error(i, True, "This PB changed while proof was uploading. Try again.",ephemeral=True)
  updated=await store.one("SELECT * FROM submissions WHERE id=? AND guild=?",(record["id"],record["guild"]))
  await notice(i, True, 
   f"Proof saved for PB #{record['id']}."
@@ -6914,7 +6917,7 @@ async def announce_first_place(r, previous_leader):
   return False
 
 
-async def decide(i,sid,choice,verified_date=None,expected_proof=None):
+async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None):
  if not is_staff(i):return await notice(i, False, "Staff only.",ephemeral=True)
  r=await store.one("SELECT * FROM submissions WHERE id=?",(sid,))
  if not r or r["guild"]!=i.guild_id:return await notice(i, False, "Record not found.",ephemeral=True)
@@ -6960,11 +6963,56 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None):
    await deliver_first_place(sid)
   except Exception:
    logging.exception("Unexpected failure announcing Novus Apex submission #%s",sid)
- if choice=="request":
+ if choice in ("request","deny"):
+  title="PB Denied" if choice=="deny" else "PB Proof Required"
+  explanation=reason or ("Staff could not approve this PB." if choice=="deny" else "Staff requested a new screenshot or clip showing the run date.")
+  next_step=("Submit a corrected PB using the leaderboard." if choice=="deny" else f"Use `/pbproof` with submission ID {sid} in Novus.")
+  embed=discord.Embed(title=f"✦ NOVUS | {title}",description=f"**{pb_activity_label(r['activity'],r['variant'])}** · **{fmt(r['ms'])}**\n-# Submission #{sid}\n\n**Reason**\n{explanation}\n\n{next_step}",colour=RED if choice=="deny" else GOLD)
   try:
    user=await bot.fetch_user(r["submitter"])
-   await user.send(f"Your Novus Apex submission #{sid} needs proof. Use /pbproof with submission_id {sid} in the Novus server.")
-  except discord.HTTPException:logging.warning("Unable to DM submission owner")
+   await user.send(embed=embed,allowed_mentions=discord.AllowedMentions.none())
+   logging.info("PB #%s %s DM delivered to submitter %s",sid,choice,r["submitter"])
+  except discord.HTTPException:
+   logging.warning("PB #%s %s DM could not be delivered to submitter %s",sid,choice,r["submitter"])
+   await i.followup.send(f"PB #{sid} updated, but the member could not receive a DM. Please contact them directly.",ephemeral=True)
+
+class DenyPBModal(LoggedModal,title="✦ NOVUS | Deny PB"):
+ def __init__(self,sid):
+  super().__init__(timeout=300)
+  self.sid=sid
+  self.reason=ui.TextInput(label="Reason for denial",style=discord.TextStyle.paragraph,required=True,max_length=500,placeholder="Explain what the member needs to correct.")
+  self.add_item(self.reason)
+ async def on_submit(self,i):
+  reason=self.reason.value.strip()
+  if not reason:
+   return await pb_submission_error(i,False,"Enter a reason before denying this PB.",ephemeral=True)
+  await decide(i,self.sid,"deny",reason=reason)
+
+
+class PBSubmissionIssueModal(LoggedModal,title="✦ NOVUS | PB Submission Issue"):
+ def __init__(self,detail):
+  super().__init__(timeout=300)
+  self.add_item(ui.TextDisplay(content="**Action required**\n"+detail))
+ async def on_submit(self,i):
+  await i.response.defer(ephemeral=True)
+
+
+class PBSubmissionIssueView(LoggedView):
+ def __init__(self,detail):
+  super().__init__(timeout=900)
+  self.detail=detail
+  button=ui.Button(label="View Details",style=discord.ButtonStyle.danger)
+  async def open_details(i):
+   await i.response.send_modal(PBSubmissionIssueModal(self.detail))
+  button.callback=open_details
+  self.add_item(button)
+
+
+async def pb_submission_error(i,followup,detail,**kwargs):
+ logging.info("PB submission validation failed | user=%s | action=%s | reason=%s",i.user.id,i.id,detail)
+ embed=discord.Embed(title="✦ NOVUS | PB Submission Issue",description=f"**Action required**\n{detail}",colour=RED)
+ return await notice(i,followup,embed=embed,view=PBSubmissionIssueView(detail),ephemeral=True)
+
 
 class ApprovePBDateModal(LoggedModal,title="✦ NOVUS | Verify PB Date"):
  def __init__(self,sid,suggested=None,expected_proof=None):
@@ -7010,16 +7058,16 @@ class ProofUploadModal(LoggedModal,title="✦ NOVUS | PB Proof"):
    (self.sid,i.guild_id)
   )
   if not r or (r["submitter"]!=i.user.id and not is_staff(i)):
-   return await notice(i, False, "PB not found or not yours.",ephemeral=True)
+   return await pb_submission_error(i, False, "PB not found or not yours.",ephemeral=True)
   if r["status"] not in ("pending","awaiting_proof"):
-   return await notice(i, False, "PB is already resolved.",ephemeral=True)
+   return await pb_submission_error(i, False, "PB is already resolved.",ephemeral=True)
 
   attachment=self.proof_upload.values[0]
   if not (attachment.content_type or "").startswith(("image/","video/")):
-   return await notice(i, False, "Only image/video files accepted.",ephemeral=True)
+   return await pb_submission_error(i, False, "Only image/video files accepted.",ephemeral=True)
 
   if not discord_attachment_key(attachment.url):
-   return await notice(i, False, "Discord did not return a valid proof attachment URL.",ephemeral=True)
+   return await pb_submission_error(i, False, "Discord did not return a valid proof attachment URL.",ephemeral=True)
 
   await save_interaction_proof(i,r,attachment.url)
 
@@ -7049,42 +7097,42 @@ def proof_digest(path):
 
 async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
  try:ms=parse_ms(t)
- except ValueError as e:return await notice(i, False, str(e),ephemeral=True)
+ except ValueError as e:return await pb_submission_error(i, False, str(e),ephemeral=True)
  if not valid_tick_time(ms):
-  return await notice(i,False,PB_TICK_HELP+" Recheck the original proof before submitting.",ephemeral=True)
+  return await pb_submission_error(i,False,PB_TICK_HELP+" Recheck the original proof before submitting.",ephemeral=True)
 
  # The member enters the time only; staff verifies the run date from the proof.
  # Retain optional legacy dates for previously opened submission forms.
  parsed_date=parse_pb_date(pb_date) if pb_date else None
  if pb_date and parsed_date is None:
-  return await notice(i, False, "Invalid PB date format.",ephemeral=True)
+  return await pb_submission_error(i, False, "Invalid PB date format.",ephemeral=True)
  if parsed_date and not pb_date_eligible(parsed_date):
-  return await notice(i, False, 
+  return await pb_submission_error(i, False, 
    "Only PBs achieved on or after **November 7, 2026** are eligible.",ephemeral=True
   )
  if parsed_date and parsed_date>datetime.now(timezone.utc).date():
-  return await notice(i, False, "The PB date cannot be in the future.",ephemeral=True)
+  return await pb_submission_error(i, False, "The PB date cannot be in the future.",ephemeral=True)
  normalized_date=parsed_date.isoformat() if parsed_date else None
 
  if variant not in CATS.get(cat,{}).get(act,()):
-  return await notice(i, False, "Choose a listed format for this activity.",ephemeral=True)
+  return await pb_submission_error(i, False, "Choose a listed format for this activity.",ephemeral=True)
  required=team_size(cat,variant,act)
  if not members:
-  return await notice(i, False, "Select at least one party member.",ephemeral=True)
+  return await pb_submission_error(i, False, "Select at least one party member.",ephemeral=True)
  if cat=="Bosses" and act in NON_SOLO_BOSSES and len(members)>2:
-  return await notice(i, False, 
+  return await pb_submission_error(i, False, 
    f"Select no more than two Discord members for **{act}**.",
    ephemeral=True
   )
  if required is not None and len(members)!=required:
-  return await notice(i, False, f"Expected {required} Discord member(s) for this category.",ephemeral=True)
+  return await pb_submission_error(i, False, f"Expected {required} Discord member(s) for this category.",ephemeral=True)
  if len({m.id for m in members})!=len(members):
-  return await notice(i, False, "Each party member can only be selected once.",ephemeral=True)
+  return await pb_submission_error(i, False, "Each party member can only be selected once.",ephemeral=True)
  if proof and not valid_url(proof):
-  return await notice(i, False, "Provide an HTTP(S) proof link, or add proof later with /pbproof.",ephemeral=True)
+  return await pb_submission_error(i, False, "Provide an HTTP(S) proof link, or add proof later with /pbproof.",ephemeral=True)
 
  try:ch=bot.get_channel(REVIEW_ID) or await bot.fetch_channel(REVIEW_ID)
- except discord.HTTPException:return await notice(i, False, "Staff review channel not available.",ephemeral=True)
+ except discord.HTTPException:return await pb_submission_error(i, False, "Staff review channel not available.",ephemeral=True)
 
  await i.response.defer(thinking=True,ephemeral=True)
  if discord_attachment_key(proof):
@@ -7092,31 +7140,27 @@ async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
    async with aiohttp.ClientSession() as session:
     proof=await archive_discord_proof(DBPATH,session,proof)
   except (ProofUnavailable,aiohttp.ClientError,TimeoutError,EOFError,OSError):
-   return await notice(i, True, "Couldn’t archive that upload. Reattach the original proof.",ephemeral=True)
+   return await pb_submission_error(i, True, "Couldn’t archive that upload. Reattach the original proof.",ephemeral=True)
  names=", ".join(m.display_name for m in members)
  member_ids=",".join(str(m.id) for m in members)
  path=archive_path(DBPATH,proof)
  identity=await asyncio.to_thread(proof_digest,path) if path else (proof or f"interaction:{i.id}")
  key=submission_key(i.guild_id,i.user.id,cat,act,variant,member_ids,ms,normalized_date,identity)
  sid,created=await store.add_once(key,i.guild_id,i.user.id,cat,act,variant,names,member_ids,ms,normalized_date,proof)
+ logging.info("PB submission saved | user=%s | id=%s | created=%s | activity=%s | format=%s",i.user.id,sid,created,act,variant)
  r=await store.one("SELECT * FROM submissions WHERE id=?",(sid,))
  if not created:
   if path and proof!=r["proof"]:
    try:path.unlink(missing_ok=True)
    except OSError:logging.warning("Could not remove redundant proof upload")
-  return await notice(i,True,f"PB #{sid} already exists ({r['status']}). No duplicate created."
-   + ("" if r["review_message"] else " Staff delivery not yet confirmed."),ephemeral=True)
+  return await notice(i,True,embed=discord.Embed(title="✦ NOVUS | PB Already Submitted",description=f"PB #{sid} already exists ({r['status']}). No duplicate created." + ("" if r["review_message"] else " Staff delivery not yet confirmed."),colour=GOLD),ephemeral=True)
  try:
   if not await ensure_review_delivery(sid):
-   return await notice(i,True,f"PB #{sid} saved; staff review delivery pending. No need to resubmit.",ephemeral=True)
+   return await notice(i,True,embed=discord.Embed(title="✦ NOVUS | PB Saved",description=f"PB #{sid} saved; staff review delivery pending. No need to resubmit.",colour=GOLD),ephemeral=True)
  except (discord.HTTPException,aiosqlite.Error):
   logging.exception("Staff review message failed")
-  return await notice(i, True, f"PB #{sid} saved; staff review delivery will be retried. No need to resubmit.",ephemeral=True)
- await notice(i, True, 
-  f"PB #{sid} submitted for staff review. "
-  "The proof must visibly show the run date (November 7, 2026 or later). "
-  "All listed players must have been Novus members when the PB was achieved. "
-  + ("Proof received." if proof else "Attach dated proof below, or use /pbproof later."),
+  return await notice(i, True, embed=discord.Embed(title="✦ NOVUS | PB Saved",description=f"PB #{sid} saved; staff review delivery will be retried. No need to resubmit.",colour=GOLD),ephemeral=True)
+ await notice(i, True, embed=discord.Embed(title="✦ NOVUS | PB Submitted",description=f"{check()} **{pb_activity_label(act,variant)}** · **{fmt(ms)}**\n-# Submission #{sid}\n\nSaved and delivered for staff review. " + ("Proof received." if proof else "Attach dated proof below, or use `/pbproof` later.")+"\n-# Run date must be visible and all players must have been Novus members at the time.",colour=0x57B96C),
   ephemeral=True,
   view=None if proof else ProofUploadView(sid)
  )
@@ -7136,22 +7180,22 @@ def parse_submission_details(raw):
 async def submit_modal_details(i,category,activity,variant,details_input,members_select,proof_upload):
  parsed=parse_submission_details(details_input.value)
  if not parsed:
-  return await notice(i, False, 
+  return await pb_submission_error(i, False, 
    "Use **MM:SS.ss or SS.ss**. The run date must be visible in your proof.",
    ephemeral=True
   )
  attachment=next(iter(proof_upload.values),None)
  if attachment is None:
-  return await notice(i, False, 
+  return await pb_submission_error(i, False, 
    "Upload a dated screenshot or video clip before submitting your PB.",
    ephemeral=True
   )
  if not (attachment.content_type or "").startswith(("image/","video/")):
-  return await notice(i, False, "Only image/video proof files are accepted.",ephemeral=True)
+  return await pb_submission_error(i, False, "Only image/video proof files are accepted.",ephemeral=True)
  if attachment.size>20*1024*1024:
-  return await notice(i, False, "Proof must be 20 MiB or smaller.",ephemeral=True)
+  return await pb_submission_error(i, False, "Proof must be 20 MiB or smaller.",ephemeral=True)
  if not discord_attachment_key(attachment.url):
-  return await notice(i, False, 
+  return await pb_submission_error(i, False, 
    "Discord did not return a valid proof attachment. Try another file.",ephemeral=True
   )
  pb_date,time_value=parsed
@@ -7218,7 +7262,7 @@ class RaidSubmitModal(LoggedModal,title="✦ NOVUS | Raid PB Submission"):
  async def on_submit(self,i):
   selected=self.format_select.values[0]
   if selected not in RAIDS[self.activity]:
-   return await notice(i, False, 
+   return await pb_submission_error(i, False, 
     "Choose a valid format for this raid.",ephemeral=True
    )
   await submit_modal_details(i,"Raids",self.activity,selected,
@@ -7274,9 +7318,9 @@ class AllRaidSubmitModal(LoggedModal,title="✦ NOVUS | Submit Raid PB"):
   try:
    activity,variant=self.raid_select.values[0].split("|||",1)
   except (IndexError,ValueError):
-   return await notice(i, False, "Choose a raid and format.",ephemeral=True)
+   return await pb_submission_error(i, False, "Choose a raid and format.",ephemeral=True)
   if activity not in RAIDS or variant not in RAIDS[activity]:
-   return await notice(i, False, "Choose a valid raid format.",ephemeral=True)
+   return await pb_submission_error(i, False, "Choose a valid raid format.",ephemeral=True)
   await submit_modal_details(i,"Raids",activity,variant,
                              self.details_input,self.members_select,self.proof_upload)
 
@@ -7354,25 +7398,25 @@ class BossSubmitModal(LoggedModal,title="✦ NOVUS | Submit Boss PB"):
   standard=next(iter(self.boss_select.values),None)
   special=next(iter(self.special_boss_select.values),None)
   if bool(standard)==bool(special):
-   return await notice(i, False, 
+   return await pb_submission_error(i, False, 
     "Select exactly one boss from either dropdown, not both.",ephemeral=True
    )
   if standard:
    if standard not in BOSSES or BOSSES[standard]!=["Standard"]:
-    return await notice(i, False, "Choose a valid standard boss.",ephemeral=True)
+    return await pb_submission_error(i, False, "Choose a valid standard boss.",ephemeral=True)
    activity,variant=standard,"Standard"
   else:
    try:
     activity,variant=special.split("|||",1)
    except ValueError:
-    return await notice(i, False, "Choose a boss and its format.",ephemeral=True)
+    return await pb_submission_error(i, False, "Choose a boss and its format.",ephemeral=True)
    if activity in TEAM_BOSS_SIZES:
     if variant not in TEAM_BOSS_SIZES[activity]:
-     return await notice(i, False, 
+     return await pb_submission_error(i, False, 
       "Choose a valid Nex or Hueycoatl team size.",ephemeral=True
      )
    elif activity not in BOSSES or set(BOSSES[activity])!={"Normal","Awakened"} or variant not in BOSSES[activity]:
-    return await notice(i, False, 
+    return await pb_submission_error(i, False, 
      "Choose a valid DT2 boss and Normal or Awakened mode.",ephemeral=True
     )
   await submit_modal_details(i,"Bosses",activity,variant,
@@ -7390,17 +7434,17 @@ async def mypbs(i:discord.Interaction):
 async def pbproof(i:discord.Interaction,submission_id:int,url:str="",attachment:discord.Attachment=None):
  r=await store.one("SELECT * FROM submissions WHERE id=? AND guild=?",(submission_id,i.guild_id))
  if not r or (r["submitter"]!=i.user.id and not is_staff(i)):
-  return await notice(i, False, "PB not found or not yours.",ephemeral=True)
+  return await pb_submission_error(i, False, "PB not found or not yours.",ephemeral=True)
  if r["status"]=="approved" and not is_staff(i):
-  return await notice(i, False, "Ask staff to replace proof for an approved PB.",ephemeral=True)
+  return await pb_submission_error(i, False, "Ask staff to replace proof for an approved PB.",ephemeral=True)
  if r["status"] not in ("pending","awaiting_proof","approved"):
-  return await notice(i, False, "PB is already resolved.",ephemeral=True)
+  return await pb_submission_error(i, False, "PB is already resolved.",ephemeral=True)
  proof=attachment.url if attachment else url.strip()
- if not valid_url(proof):return await notice(i, False, "Provide a valid URL or attach an image/video.",ephemeral=True)
+ if not valid_url(proof):return await pb_submission_error(i, False, "Provide a valid URL or attach an image/video.",ephemeral=True)
  if attachment and not (attachment.content_type or "").startswith(("image/","video/")):
-  return await notice(i, False, "Only image/video files accepted.",ephemeral=True)
+  return await pb_submission_error(i, False, "Only image/video files accepted.",ephemeral=True)
  if attachment and not discord_attachment_key(proof):
-  return await notice(i, False, "Discord did not return a valid proof attachment URL.",ephemeral=True)
+  return await pb_submission_error(i, False, "Discord did not return a valid proof attachment URL.",ephemeral=True)
  await save_interaction_proof(i,r,proof)
 
 @bot.tree.command(name="pbclear",description="Clear all Novus Apex PB submissions and leaderboard records")
