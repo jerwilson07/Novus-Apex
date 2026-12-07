@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - 'bot.py'
+      - 'bingo_v4.py'
+      - 'bingo_v4_scoring.py'
       - 'diary.py'
       - 'bingo_v4*.py'
       - 'Dockerfile'
@@ -13,6 +15,8 @@ on:
   pull_request:
     paths:
       - 'bot.py'
+      - 'bingo_v4.py'
+      - 'bingo_v4_scoring.py'
       - 'diary.py'
       - 'bingo_v4*.py'
       - 'Dockerfile'
@@ -32,4 +36,6 @@ jobs:
       - run: python -c "import bot; print('Bot import verified')"
       - name: Validate V4 Bingo scoring independently
         run: python -m unittest discover -s tests -p test_bingo_v4_scoring.py -v
+      - name: Validate V4 bingo scoring and offline submission flow
+        run: python -m unittest discover -s tests -p 'test_bingo_v4*.py' -v
       - run: python -m unittest discover -s tests -v
