@@ -2001,43 +2001,14 @@ async def remove_duplicate_bingo_snapshot_embed():
  logging.warning("Bingo snapshot clean footer readback incomplete message=%s",msg.id)
 
 
-ONYX_TILES=[
- ("Crystal Clear","Crystal tool seed from Zalcano",20,"b"),
- ("Novus Raid Marathon","300 individual raid KC; 25 per raid",45,"p"),
- ("Spoils of the Colosseum","Two Colosseum uniques: Echo, Sunfire armor or Tonalztics",35,"a"),
- ("The Glory of Sol","3 sub-27:00 OR 6 sub-30:00",50,"p"),
- ("The Voidwaker Hunt","Collect blade + hilt + gem",35,"a"),
- ("Three Kings, Three Rings","Qualifying ring from each of Rex, Prime and Supreme",30,"g"),
- ("Both Sides of the Archive","Full TFA, left route AND right route",30,"g"),
- ("The King's Ransom","5 Perfect Maggot Kings OR one major unique",30,"g"),
- ("God Wars Collection II","Zilyana OR K'ril: all uniques minus hilt OR hilt",30,"g"),
- ("Oathbound","One Oathplate piece; Yama drop or event-earned lockbox",30,"g"),
- ("Hook, Line & Sinker","Broken dragon hook from Sailing",20,"b"),
- ("Echoes of the Empire","Awakener's orb from all 4 DT2 bosses",35,"a"),
- ("Race Against Zuk","3 members: Inferno sub-90:00",50,"p"),
- ("God Wars Collection I","Graardor OR Kree: full armor set or hilt",30,"g"),
- ("The Pharaoh's Challenge","6 members: 450+ ToA",50,"p"),
- ("Muspah's Revenge","Three Venator shard drops from Phantom Muspah",45,"p"),
- ("Roclave's Hell","40 BA High Gambles, any teammates",35,"a"),
- ("Fractured Perfection","3 deathless TFA clears; 4+ teammates",40,"a"),
- ("Nightmare Fuel","3 players × 20 Phosani KC",30,"g"),
- ("Tormented Greenlog","Tormented synapse AND Burning claw",35,"a"),
- ("The Pact Makers","3 distinct solo Yama sigil contracts",50,"p"),
- ("Rapid Succession","5 players: DKs within 9 seconds",30,"g"),
- ("Olm's Treasure","4 distinct CoX purples; max 2 prayer scrolls",30,"g"),
- ("Almost a Full Moon","Two Moons armor drops AND one weapon drop",45,"p"),
- ("Why Fletch?","5 players × 10 Wintertodt KC",20,"b"),
- ("Awakened Reckoning","2 DIFFERENT awakened DT2 bosses",40,"a"),
- ("Purple Rain","1 qualifying unique from EACH raid",40,"a"),
- ("Doom's Treasure","Doom: cloth, Eye of Ayak OR Avernic treads",25,"b"),
- ("Ancient Treasury","2 Nex equipment unique drops",35,"a"),
- ("Fire and Ice","One fire crown (Branda) AND one ice crown (Eldric)",30,"g"),
- ("Jad's Speed Academy","3 sub-26:30 OR 6 sub-30:00",45,"p"),
- ("Climbing the Boss Ladder","5 players each 5 KC × 7 bosses",45,"p"),
- ("Serpentine Collection","Two different Zulrah gear uniques (no pet)",30,"g"),
- ("Into the Abyss","6 delve 8+, incl. 2 delve 12+",50,"p"),
- ("Ancient Treasures","Two DT2 vestige or Soulreaper axe-piece drops",35,"a"),
- ("Sweet Dreams","One Nightmare / Phosani equipment or orb unique",30,"g")]
+# V4 staff reference is canonical. The sandbox remains offline.
+from bingo_v4 import TILES as V4_TILES, BOARD_ORDER as V4_BOARD_ORDER, SCORING_RULE as V4_SCORING_RULE, STAFF_REVIEW as V4_STAFF_REVIEW
+ONYX_TILES = [(t[0], t[2], t[5], {20:"g",30:"b",40:"a",50:"p",60:"r"}[t[5]]) for t in V4_TILES]
+
+def onyx_v4_credit(k):
+ t=V4_TILES[k-1]
+ return f"Drop credit: {t[3]}; completion: {t[4]} pts."
+
 
 def onyx_cosmic_canvas(width,height):
  """Deterministic Novus navy/gold backdrop, shared by both live panels."""
@@ -2150,13 +2121,7 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
  def txt(x,y,t,size=30,color="#f2f5fa",bold=False,anchor=None):
   d.text((x,y),str(t),font=f(size,bold),fill=color,anchor=anchor)
  counts=counts or {}
- labels=[
- ("Crystal Clear","Crystal seed"),("Raid Marathon","300 raid KC"),("Colosseum Spoils","2 uniques"),("Glory of Sol","Speed clears"),("Voidwaker Hunt","Blade + hilt + gem"),("Three Kings","3 rings"),
- ("Both Sides","TFA routes"),("King's Ransom","Maggot Kings"),("God Wars II","Sara / Zammy"),("Oathbound","Oathplate"),("Hook, Line & Sinker","Dragon hook"),("Echoes of Empire","4 DT2 orbs"),
- ("Race Against Zuk","Inferno speed"),("God Wars I","Bandos / Arma"),("Pharaoh's Challenge","450+ ToA"),("Muspah's Revenge","3 shards"),("Roclave's Hell","40 BA gambles"),("Fractured Perfection","Deathless TFA"),
- ("Nightmare Fuel","Phosani KC"),("Tormented Greenlog","Synapse + claw"),("Pact Makers","Yama contracts"),("Rapid Succession","DK speed"),("Olm's Treasure","4 CoX purples"),("Almost a Full Moon","Moons drops"),
- ("Why Fletch?","Wintertodt KC"),("Awakened Reckoning","2 DT2 bosses"),("Purple Rain","All raids"),("Doom's Treasure","Doom unique"),("Ancient Treasury","2 Nex uniques"),("Fire and Ice","2 crowns"),
- ("Jad's Speed Academy","Speed clears"),("Boss Ladder","7 bosses"),("Serpentine Collection","2 Zulrah uniques"),("Into the Abyss","Delve clears"),("Ancient Treasures","2 DT2 drops"),("Sweet Dreams","Nightmare unique")]
+ labels=[(t[0],t[1]) for t in V4_TILES]
  def best_title(text,width):
   # Choose a balanced one/two-line layout rather than shrinking to three lines.
   words=text.split()
@@ -2188,10 +2153,11 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   return layer.height
  gold="#f5ce84";muted="#edf3fc"
  onyx_dashboard_header(im,"NOVUS BINGO 2027",102,demo,len(completed),sum(ONYX_TILES[k-1][2] for k in completed))
- palette={"b":("#091b32","#426a91"),"p":("#21132e","#77578f"),"a":("#2a2016","#8e7040"),"g":("#10271f","#42775f")}
+ palette={"b":("#091b32","#426a91"),"p":("#21132e","#77578f"),"a":("#2a2016","#8e7040"),"g":("#10271f","#42775f"),"r":("#39151c","#b94e5a")}
  cellw=284;cellh=163;gap=8;rowgap=6;xstart=28;ystart=108
- for i,(_,_,pts,kind) in enumerate(ONYX_TILES):
-  k=i+1;row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+rowgap)
+ for i,k in enumerate(V4_BOARD_ORDER):
+  _,_,pts,kind=ONYX_TILES[k-1]
+  row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+rowgap)
   fill,border=palette[kind];done=k in completed;waiting=k in pending and not done
   if done:fill,border="#084523","#44ff78"
   elif waiting:fill,border="#4b3507","#ffe13d"
@@ -2202,13 +2168,7 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   # Denominators are the existing sandbox proof units, not invented event totals.
   required=ONYX_UNITS.get(k,1)
   approved=required if done else min(required,max(0,counts.get(k,0)))
-  # The animated example can illustrate true objective quantities without
-  # treating a real sandbox proof as an arbitrary number of kills/gambles.
-  # Actual sandbox claims still use their existing proof-unit accounting.
   display_approved,display_required=approved,required
-  if demo and k in (2,17):
-   display_required={2:300,17:40}[k]
-   display_approved=display_required if done else display_required*approved//required
   status=f"✓ {display_approved}/{display_required}" if done else f"{display_approved}/{display_required}"
   status_font=f(30,True)
   sx=x+10
@@ -2222,7 +2182,7 @@ def render_onyx_fallback(completed,pending,counts=None,demo=False):
   d.text((sx+sw/2,y+23),status,font=status_font,anchor="mm",fill=ink)
   d.rounded_rectangle((bx,y+7,x+cellw-8,y+39),radius=8,fill="#f1c56c",outline="#ffe8ad",width=1)
   d.text((bx+bw/2,y+23),badge,font=point_font,fill="#291a09",anchor="mm")
-  title,cue=labels[i]
+  title,cue=labels[k-1]
   font,lines=best_title(title,cellw-30)
   heights=[font.getbbox(line)[3]-font.getbbox(line)[1]+4 for line in lines]
   block=sum(heights)+2*(len(lines)-1)
@@ -2264,7 +2224,7 @@ def bingo_team_icon(guild,team):
 ONYX_REVIEW_TOPIC="Novus Apex | Staff-only Team Onyx test proof review"
 ONYX_TOPIC="Novus Apex | Team Onyx test"
 ONYX_EVENT_COORDINATOR_ID=1555579727031435436
-ONYX_UNITS={2:3,3:2,4:3,5:3,6:3,7:2,8:5,12:4,13:3,15:6,16:3,17:4,18:3,19:3,20:2,21:3,22:5,23:4,24:3,25:5,26:2,27:4,29:2,30:2,31:3,32:5,33:2,34:6,35:2}
+ONYX_UNITS={k:t[6] for k,t in enumerate(V4_TILES,1)}
 
 # Display-only sandbox roster; never writes registrations or fabricated claims.
 ONYX_MOCK_ROSTER=("Milk on Ice","Regera","xAffluence","5weeneys","AeroByte","Coxy Nurmus","GambitGoAgan","kimpossible | NoRngkimmy","Nurmus Coxy","tw0 op")
@@ -2356,28 +2316,11 @@ def onyx_bonus_image(items,board_points,demo=True):
 
 
 def onyx_demo_stages():
- """All three demo graphics derive from one set of fictional snapshots."""
+ """Blank V4 preview; legacy fictional progress must never migrate into new tiles."""
  from collections import Counter
- secured={1,8,18,22,28};scores=[35,28,25,20,12,10,8,7,0,0]
- stages=[]
- specs=[
-  ((),{3:1,5:2,16:1,21:1,24:2},1,50,0,0),
-  ((3,5,16),{2:2,4:1,6:1,21:2,24:2,29:1},2,50,0,0),
-  ((2,21,24),{4:2,6:2,11:0,12:2,29:1,32:2},2,50,15,0),
-  ((4,6,11),{12:3,17:2,23:2,29:1,32:3,34:4},2,50,15,20),
- ]
- for step,(new,partial,bounties,jackpot,pet,bingo) in enumerate(specs):
-  for ix,k in enumerate(new):
-   secured.add(k);points=ONYX_TILES[k-1][2]
-   first=(step*3+ix*2)%10;second=(first+3)%10
-   if ONYX_UNITS.get(k,1)>1:
-    scores[first]+=(points+1)//2;scores[second]+=points//2
-   else:scores[first]+=points
-  total=sum(ONYX_TILES[k-1][2] for k in secured)
-  assert sum(scores)==total and not secured.intersection(partial)
-  items=[("Daily Bounties",f"{bounties} completed",12*bounties),("Megarare Jackpot","1 claimed" if jackpot else "Not yet earned",jackpot),("Novus Menagerie","1 recorded" if pet else "0 recorded",pet),("Novus Milestone","Not yet earned",0),("Bingo","1 line secured" if bingo else "Not yet earned",bingo)]
-  stages.append((set(secured),Counter(partial),tuple(scores),items,total))
- return stages
+ items=[("Daily Bounties","Not yet earned",0),("Megarare Jackpot","Not yet earned",0),("Novus Menagerie","Not yet earned",0),("Novus Milestone","Not yet earned",0),("Roclave's Hell","Not yet earned",0)]
+ return [(set(),Counter(),(0,)*10,items,0) for _ in range(4)]
+
 
 def onyx_demo_gif(frames):
  """Local looping GIF; no repeated Discord edits or fake claim writes."""
@@ -2972,7 +2915,7 @@ class OnyxSandbox:
   else:
    art=await asyncio.to_thread(render_onyx_fallback,complete,pending,counts,False)
    scores=await asyncio.to_thread(onyx_rank_image,rows,roster,False)
-   items=[("Daily Bounties","Not tracked in test",0),("Megarare Jackpot","Not tracked in test",0),("Novus Menagerie","Not tracked in test",0),("Novus Milestone","Not tracked in test",0),("Bingo","Not tracked in test",0)]
+   items=[("Daily Bounties","Not tracked in test",0),("Megarare Jackpot","Not tracked in test",0),("Novus Menagerie","Not tracked in test",0),("Novus Milestone","Not tracked in test",0),("Roclave's Hell","Not tracked in test",0)]
    bonus=await asyncio.to_thread(onyx_bonus_image,items,sum(ONYX_TILES[k-1][2] for k in complete),False)
    ext="png"
   board_name=f"onyx_board.{ext}";rank_name=f"onyx_contributions.{ext}";bonus_name=f"onyx_bonus_objectives.{ext}"
@@ -3197,12 +3140,12 @@ class OnyxSandbox:
 
 def onyx_tile_requirements(start=1,end=36):
  """Canonical objectives shared by the board guide and proof submission."""
- return "\n\n".join(f"**{k:02} | {ONYX_TILES[k-1][0]}** · {ONYX_TILES[k-1][2]} pts\n{ONYX_TILES[k-1][1]}" for k in range(start,end+1))
+ return "\n\n".join(f"**{k:02} | {ONYX_TILES[k-1][0]}** · {ONYX_TILES[k-1][2]} pts\n{V4_TILES[k-1][1]} | {onyx_v4_credit(k)}" for k in range(start,end+1))
 
 class OnyxRequirementsModal(ui.Modal):
  def __init__(self):
   super().__init__(title="NOVUS | Bingo Tile Requirements",timeout=600)
-  self.add_item(ui.TextDisplay(content="**Team Onyx | Board Reverse**\nReview the full objective for each tile before submitting proof. Show the relevant drop, kill count, time or achievement in your screenshot.\n-# Current draft objectives; final event rules and scoring are not yet confirmed."))
+  self.add_item(ui.TextDisplay(content="**Team Onyx | Board Reverse**\nReview the full objective for each tile before submitting proof. Show the relevant event-earned drop in your screenshot.\n-# Current draft objectives; final event rules and scoring are not yet confirmed."))
   for lo,hi in ((1,12),(13,24),(25,36)):
    content=onyx_tile_requirements(lo,hi)
    if len(content)>4000:raise ValueError("Bingo requirements exceed modal text limit")
@@ -3233,14 +3176,14 @@ class OnyxDirectProofModal(LoggedModal,title="✦ NOVUS | Submit Bingo Proof"):
 class OnyxRulesModal(LoggedModal,title="✦ NOVUS | Bingo Rules"):
  def __init__(self):
   super().__init__(timeout=300)
-  self.add_item(ui.TextDisplay(content="**1. Tile Objectives**\nSelect **Flip Board** to view the requirements for each tile.\n\n**2. Proof Submission**\nSelect a tile, describe your achievement, and attach a screenshot using **Submit Proof**.\n\n**3. Proof Review**\nOnly approved submissions count toward tile progress. Rejected proofs may be corrected and resubmitted.\n\n**4. Scoring**\nPoints are awarded when all requirements for a tile are met. Each approved test proof counts as one unit of progress.\n\n-# Team Onyx test only. Final event rules are subject to change."))
+  self.add_item(ui.TextDisplay(content="**1. Tile Objectives**\nSelect **Flip Board** to view the requirements for each tile.\n\n**2. Proof Submission**\nSelect a tile, describe your achievement, and attach a screenshot using **Submit Proof**.\n\n**3. Proof Review**\nOnly approved submissions count toward tile progress. Rejected proofs may be corrected and resubmitted.\n\n**4. Scoring**\nV4 awards partial credit per qualifying drop and a one-time completion award. No cross-set stacking; eligible drops may advance multiple objectives. The sandbox still simulates proof counts, not live V4 scoring.\n\n-# Staff review only. Final eligibility and scoring validation are pending."))
  async def on_submit(self,i):await i.response.defer(ephemeral=True)
 
 class OnyxProofModal(ui.Modal):
  def __init__(self,app,k):
   title,objective,pts,_=ONYX_TILES[k-1]
   super().__init__(title=f"{k:02} | {title}"[:45],timeout=300);self.app=app;self.k=k
-  self.add_item(ui.TextDisplay(content=f"**Tile objective**\n{objective}\n\n**{pts} points** when secured.\n-# Sandbox only: each approved proof advances the simulated progress counter by one. Actual event scoring is not finalized."))
+  self.add_item(ui.TextDisplay(content=f"**Tile objective**\n{objective}\n\n**{pts} points maximum**\n{onyx_v4_credit(k)}\n-# Sandbox only: each approved proof advances the simulated progress counter by one; live V4 scoring is not enabled."))
   self.note=ui.TextInput(placeholder="What drop, kill, or achievement does this screenshot show?",max_length=200,required=True)
   self.upload=ui.FileUpload(required=True,min_values=1,max_values=1)
   self.add_item(ui.Label(text="What did you complete?",component=self.note))
