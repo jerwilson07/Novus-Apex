@@ -44,18 +44,13 @@ TILES = [
     ["Ancient Fashion","Full Virtus set","Virtus mask, robe top and robe bottom; all three distinct, from any DT2 boss.","13 per distinct piece (3)",11,50,3],
 ]
 BOARD_ORDER = [7,32,20,30,10,31,19,26,33,15,18,21,36,22,9,35,17,25,27,34,16,12,5,24,3,8,6,1,28,13,14,4,11,29,23,2]
-BOUNTIES = [
-    ["The Pharaoh's Challenge","Complete a six-man 450+ ToA raid.","Bassically a Unique","Obtain Bass from Phosani's Nightmare."],
-    ["Fractured Perfection","One full deathless TFA raid; at least four teammates.","Chaos Theory","Dragon 2h sword from Chaos Elemental."],
-    ["Titan Slayers","Three teammates each satisfy Perfect Royal Titans CA conditions.","Axe Me Anything","Dragon axe from any Dagannoth King."],
-    ["Race Against Zuk","Two teammates each complete a sub-90 Inferno.","The Queen's Wardrobe","Dragon chainbody from Kalphite Queen."],
-    ["Both Sides of the Archive","One full left-route and one full right-route TFA raid.","Monkey Business","Zenyte shard from Demonic Gorilla."],
-    ["Queen's Gambit","Two teammates each finish KQ with Vengeance.","Caught in the Web","Sarachnis cudgel from Sarachnis."],
-    ["Featherweight Champions","Three Hueycoatl kills under 2:30; small-team standard.","M'Lady","Fedora from Crazy Archaeologist."],
-    ["The Black Dragon Hunt","75 KBD KC with at least three teammates contributing.","Never Skip Leg Day","Any two of granite legs, dragon platelegs, or dragon plateskirt from Skeletal Wyverns."],
-    ["Rapid Succession","Three teammates each kill all three DKs within nine seconds.","Dragon's Arsenal","Dragon longsword and Dragon battleaxe from Vorkath."],
-    ["Someone Call for an Exterminator?","25 KC each at Giant Mole, Scurrius, and KQ.","Scorpia's Sting","Odium shard 3 or Malediction shard 3 from Scorpia."],
-]
+# The unrevealed daily schedule is supplied by a private Railway variable.
+# Public source and CI contain no challenge or loot reveal text.
+import json
+import os
+BOUNTIES = json.loads(os.environ.get("BINGO_V4_BOUNTIES_JSON", "[]"))
+if BOUNTIES and (len(BOUNTIES) != EVENT_DAYS or any(len(row) != 4 for row in BOUNTIES)):
+    raise ValueError("Invalid private V4 daily bounty schedule")
 BOUNTY_POINTS = 12
 BOUNTY_RULE = "Two revealed simultaneously each day; first qualifying team wins; 24-hour expiry; no partial credit."
 BONUSES = [
@@ -69,8 +64,8 @@ SCORING_RULE = "All drops must be earned during Bingo by registered teammates. A
 STAFF_REVIEW = "Exact Colosseum reward eligibility, raid qualification and scale, pet names/eligibility, and Hueycoatl hide mechanics require staff confirmation."
 BOARD_MAX = sum(t[5] for t in TILES)
 BONUS_MAX = sum(b[2] for b in BONUSES)
-BOUNTY_MAX = len(BOUNTIES) * 2 * BOUNTY_POINTS
+BOUNTY_MAX = EVENT_DAYS * 2 * BOUNTY_POINTS
 TOTAL_MAX = BOARD_MAX + BONUS_MAX + BOUNTY_MAX
 assert len(TILES) == 36 and sorted(BOARD_ORDER) == list(range(1, 37))
-assert len(BOUNTIES) == 10 and len(ELIGIBLE_PETS) == 38
+assert (not BOUNTIES or len(BOUNTIES) == EVENT_DAYS) and len(ELIGIBLE_PETS) == 38
 assert (BOARD_MAX, BOUNTY_MAX, BONUS_MAX, TOTAL_MAX) == (1490, 240, 725, 2455)
