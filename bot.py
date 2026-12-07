@@ -2947,7 +2947,7 @@ class OnyxSandbox:
     else:
      msg=await ch.send(file=file,view=view,allowed_mentions=discord.AllowedMentions.none())
     replacements.append(await ch.fetch_message(msg.id))
-   expected={"onyx_test:submit:v1","onyx_test:rules:v1","onyx_test:requirements:v1","onyx_test:review:v1"}
+   expected={"onyx_test:submit:v1","onyx_test:rules:v1","onyx_test:requirements:v1","onyx_test:review:v1","onyx_test:edit_pending:v1"}
    for (key,kind,filename,_),msg in zip(specs,replacements):
     controls={c.custom_id for row in msg.components for c in row.children if getattr(c,"custom_id",None)}
     if not owned(msg,kind) or msg.embeds or len(msg.attachments)!=1 or msg.attachments[0].filename!=filename or controls!=(expected if key=="panel" else set()):
@@ -3002,7 +3002,7 @@ class OnyxSandbox:
   confirmed=await ch.fetch_message(board.id)
   rank_confirmed=await ch.fetch_message(leaderboard.id)
   controls={c.custom_id for row in confirmed.components for c in row.children if getattr(c,"custom_id",None)}
-  if controls!={"onyx_test:submit:v1","onyx_test:rules:v1","onyx_test:requirements:v1","onyx_test:review:v1"}:raise RuntimeError("Onyx board control readback mismatch")
+  if controls!={"onyx_test:submit:v1","onyx_test:rules:v1","onyx_test:requirements:v1","onyx_test:review:v1","onyx_test:edit_pending:v1"}:raise RuntimeError("Onyx board control readback mismatch")
   if not (owned(confirmed,"onyx_board") and len(confirmed.attachments)==1 and not confirmed.embeds and confirmed.components and owned(rank_confirmed,"onyx_contributions") and len(rank_confirmed.attachments)==1 and not rank_confirmed.embeds and not rank_confirmed.components and confirmed.id<rank_confirmed.id):raise RuntimeError("Separate panel readback failed")
   if obsolete:
    await obsolete.delete()
