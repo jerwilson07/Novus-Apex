@@ -20,7 +20,7 @@ TILES = [
     ["Tormented Greenlog","Synapse + burning claw","One Tormented synapse and one Burning claw; duplicates do not count.","15 per distinct item (2)",10,40,2],
     ["Olm's Treasure","4 distinct CoX purples","Four distinct CoX purple types: maximum one Dexterous and one Arcane prayer scroll; at least two distinct non-scroll items. Normal and CM qualify. Effective raid scale cannot exceed registered team size (provisional).","10 per distinct purple (4)",10,50,4],
     ["Full Moon","Full matching Moons set","Complete one full matching Blood, Blue or Eclipse Moon equipment set: headwear, body, legs and weapon. Partial credit per distinct matching piece; no mixing or stacking across sets. Full completion requires all four.","8 per distinct matching piece (4)",8,40,4],
-    ["Purple Rain","1 purple from each raid","One qualifying purple from each of CoX, ToB, ToA and TFA. Raid qualification standards to confirm; eligible drops may overlap.","10 per raid represented (4)",10,50,4],
+    ["Purple Rain","1 purple from each raid","One qualifying purple from each of CoX, ToB, ToA and TFA. Raid qualification standards to confirm; each purple must be allocated to this tile instead of another main tile.","10 per raid represented (4)",10,50,4],
     ["Delving for Treasure","2 distinct Doom uniques","Two distinct of Mokhaiotl cloth, Eye of Ayak, Avernic treads; no minimum delve required.","20 per distinct unique (2)",10,50,2],
     ["Ancient Treasury","2 Nex equipment drops","Two Nex equipment uniques: Torva full helm, platebody, platelegs, Zaryte vambraces, Nihil horn, Ancient hilt. Duplicates allowed. Nihil shards/pet excluded.","20 per unique (2)",10,50,2],
     ["Fire and Ice","Both Titan crowns","Fire element staff crown from Branda and Ice element staff crown from Eldric; one of each.","12 per distinct crown (2)",6,30,2],
@@ -60,7 +60,7 @@ BONUSES = [
     ["Roclave's Hell","10 points per 10 BA High Gambles across registered teammates; +10 completion at 40 gambles. Pet Penance Queen eligible for Menagerie.",50],
 ]
 ELIGIBLE_PETS = ["Olmlet","Lil' zik","Tumeken's guardian","Orion","Callisto cub","Venenatis spiderling","Vet'ion jr.","Pet general graardor","Pet kree'arra","Pet zilyana","Pet k'ril tsutsaroth","Nexling","Butch","Baron","Lil'viathan","Wisp","Pet dagannoth rex","Pet dagannoth prime","Pet dagannoth supreme","Little nightmare","Yami","Muphin","Youngllef","Dom","Maggot marquess","Pet snakeling","Bran / Ric (one pet)","Smolcano","Pet Penance Queen","Soup","Hellpuppy","Ikkle Hydra","Nid","Abyssal orphan","Noon","Pet dark core","Huberte","Smol Heredit"]
-SCORING_RULE = "All drops must be earned during Bingo by registered teammates. Award individual milestones once per eligible occurrence and the completion award once. No cross-set stacking. Eligible drops may advance different objectives."
+SCORING_RULE = "All drops must be earned during Bingo by registered teammates. Award individual milestones once per eligible occurrence and the completion award once. No cross-set stacking. Each individual drop can advance only one main tile; eligible bonus objectives may also count it."
 STAFF_REVIEW = "Exact Colosseum reward eligibility, raid qualification and scale, pet names/eligibility, and Hueycoatl hide mechanics require staff confirmation."
 BOARD_MAX = sum(t[5] for t in TILES)
 BONUS_MAX = sum(b[2] for b in BONUSES)
