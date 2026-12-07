@@ -2345,22 +2345,24 @@ def onyx_render_demo_panels(roster):
  return tuple(onyx_demo_gif(frames) for frames in (boards,ranks,bonuses))
 
 
+class OnyxModal(ui.Modal):
+ async def on_error(self,i,error):
+  logging.error("Bingo modal failed",exc_info=(type(error),error,error.__traceback__))
+  await onyx_notice(i,i.response.is_done(),"Something went wrong. Check the proof status before retrying.")
+
+class OnyxNoticeModal(OnyxModal):
+ def __init__(self,content):
+  super().__init__(title="NOVUS | Bingo",timeout=180)
+  self.add_item(ui.TextDisplay(content=content[:4000]))
+ async def on_submit(self,i):await i.response.defer()
+
 async def onyx_notice(i,followup,content):
- # Short-lived private confirmations only. Preserve all cards and interactive views.
- if not followup:
-  return await i.response.send_message(content,ephemeral=True,delete_after=5)
- message=await i.edit_original_response(content=content,view=None)
- async def dismiss():
-  await asyncio.sleep(5)
-  try:
-   if message.flags.ephemeral:
-    await message.delete()
-  except discord.NotFound:
-   pass
-  except discord.HTTPException:
-   logging.warning("Onyx temporary confirmation deletion failed",exc_info=True)
- start_logged_task(dismiss(),name="onyx-private-confirmation-dismiss")
- return message
+ # MODAL_SUBMIT cannot open a second modal. DM validation errors instead.
+ if not i.response.is_done() and i.type!=discord.InteractionType.modal_submit:
+  return await i.response.send_modal(OnyxNoticeModal(content))
+ if not i.response.is_done():await i.response.defer()
+ try:await i.user.send("**NOVUS | Bingo**\n"+content,allowed_mentions=discord.AllowedMentions.none())
+ except discord.HTTPException:logging.warning("Bingo validation DM unavailable user=%s",i.user.id)
 
 class OnyxSandbox:
  def __init__(self):
@@ -2834,7 +2836,7 @@ class OnyxSandbox:
   await self.save(key,msg.id)
   verified=await ch.fetch_message(msg.id)
   controls={getattr(c,"custom_id",None) for action_row in verified.components for c in getattr(action_row,"children",[])}
-  expected={f"onyx:review:{claim}:approve",f"onyx:review:{claim}:reject"} if status=="pending" else set()
+  expected={f"onyx:review:{claim}:{action}" for action in ("approve","reject","reallocate")} if status=="pending" else set()
   image_ok=any(emb.footer.text==tag and bool(emb.image.url) and emb.title==e.title and emb.description==e.description for emb in verified.embeds)
   if not owned(verified) or not image_ok or controls!=expected:
    logging.error("Onyx review readback details claim=%s message=%s owned=%s attachments=%s controls=%s expected=%s footer=%s",claim,msg.id,owned(verified),len(verified.attachments),controls,expected,[e.footer.text for e in verified.embeds])
@@ -3022,7 +3024,7 @@ class OnyxSandbox:
   logging.info("Team Onyx three panels verified channel=%s board=%s contributions=%s bonus=%s demo=%s format=%s",ch.id,board.id,leaderboard.id,bonus_check.id,demo,ext)
  async def submit(self,i,k,note,att):
   if not self.allowed(i):return await onyx_notice(i,False,"Staff only.")
-  await i.response.defer(ephemeral=True,thinking=True)
+  await i.response.defer()
   if att.size>2_000_000 or not (att.content_type or "").startswith("image/"):return await onyx_notice(i,True,"Use a test image under 2 MB.")
   data=await att.read()
   if len(data)>2_000_000:return await onyx_notice(i,True,"Image too large.")
@@ -3030,6 +3032,8 @@ class OnyxSandbox:
   except (ValueError,KeyError) as exc:return await onyx_notice(i,True,str(exc)+" See Flip Board for requirements.")
   sha=hashlib.sha256(data).hexdigest()
   async with self.lock:
+   duplicate=await store.one("SELECT id,tile,status FROM bingo_test_onyx_claims WHERE sha=? AND is_demo=0 AND status IN ('pending','approved') LIMIT 1",(sha,))
+   if duplicate:return await onyx_notice(i,True,f"Proof #{duplicate['id']} is already allocated to Tile {duplicate['tile']:02}. One drop can count toward only one main tile.")
    existing=await store.all("SELECT id,tile,member,display,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
    scores,_=v4_board_snapshot(existing)
    if scores[k][1]:return await onyx_notice(i,True,"Tile already secured.")
@@ -3042,7 +3046,7 @@ class OnyxSandbox:
     try:await self.sync_review_card(cur.lastrowid)
     except Exception:logging.exception("Onyx proof queued in database; review card delivery failed")
    await self.refresh()
-  await onyx_notice(i,True,"Test proof queued. Staff can review it in the Bingo review channel or through the board Review Queue.")
+  # Successful submissions close the modal; the review card is the receipt.
  def start_review_delivery(self):
   if self.review_delivery_task is None or self.review_delivery_task.done():
    self.review_delivery_task=asyncio.create_task(self.deliver_reviews(),name="onyx-review-delivery")
@@ -3106,9 +3110,30 @@ class OnyxSandbox:
    except Exception:logging.exception("Onyx review delivery retry")
    await asyncio.sleep(10 if rows else 30)
 
- async def review(self,i,claim,approve,reason=""):
+ async def reallocate(self,i,claim,k,note=None,owner_only=False):
+  if not (self.allowed(i) if owner_only else self.review_allowed(i)):return await onyx_notice(i,False,"Staff only.")
+  await i.response.defer()
+  async with self.lock:
+   row=await store.one("SELECT * FROM bingo_test_onyx_claims WHERE id=? AND status='pending' AND is_demo=0",(claim,))
+   if not row or (owner_only and row["member"]!=i.user.id):return await onyx_notice(i,True,"Only your pending proof can be edited." if owner_only else "Only pending proofs can be reallocated.")
+   note=(note or "").strip() or row["note"]
+   try:v4_parse_claim(k,note)
+   except (ValueError,KeyError) as exc:return await onyx_notice(i,True,str(exc)+" Update the item/source to match the chosen tile.")
+   existing=await store.all("SELECT id,tile,member,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
+   if v4_board_snapshot(existing)[0][k][1]:return await onyx_notice(i,True,"Target tile already secured.")
+   duplicate=await store.one("SELECT id FROM bingo_test_onyx_claims WHERE id!=? AND sha=? AND (tile=? OR (is_demo=0 AND status IN ('pending','approved'))) LIMIT 1",(claim,row["sha"],k))
+   if duplicate:return await onyx_notice(i,True,"This proof already exists under another claim.")
+   async with store.lock:
+    await store.conn.execute("UPDATE bingo_test_onyx_claims SET tile=?,note=? WHERE id=? AND status='pending'",(k,note,claim))
+    await store.conn.commit()
+   if self.ids.get("review"):
+    try:await self.sync_review_card(claim)
+    except Exception:logging.exception("Bingo reallocation saved; review card refresh failed")
+   await self.refresh()
+
+ async def review(self,i,claim,approve,reason="",expected_tile=None):
   if not self.review_allowed(i):return await onyx_notice(i,False,"Staff only.")
-  await i.response.defer(ephemeral=True,thinking=True)
+  await i.response.defer()
   saved=False;acquired=False
   try:
    # Never strand a deferred interaction behind a slow graphic refresh.
@@ -3116,14 +3141,17 @@ class OnyxSandbox:
     await asyncio.wait_for(self.lock.acquire(),timeout=8);acquired=True
    except asyncio.TimeoutError:
     return await onyx_notice(i,True,"The board is updating. No decision saved; please retry.")
-   row=await store.one("SELECT id,tile,status,is_demo,member,note FROM bingo_test_onyx_claims WHERE id=?",(claim,))
+   row=await store.one("SELECT id,tile,status,is_demo,member,note,sha FROM bingo_test_onyx_claims WHERE id=?",(claim,))
    if not row:return await onyx_notice(i,True,"Claim unavailable.")
    if row["status"]!="pending":return await onyx_notice(i,True,"Already reviewed.")
    k=row["tile"]
+   if expected_tile is not None and k!=expected_tile:return await onyx_notice(i,True,"The tile allocation changed. Reopen the review card before deciding.")
    existing=await store.all("SELECT id,tile,member,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
    before=v4_board_snapshot(existing)[0][k]
    if approve:
     if row["is_demo"]:return await onyx_notice(i,True,"Legacy mock proof cannot score on V4.")
+    duplicate=await store.one("SELECT id,tile FROM bingo_test_onyx_claims WHERE sha=? AND id!=? AND is_demo=0 AND status='approved' LIMIT 1",(row["sha"],claim))
+    if duplicate:return await onyx_notice(i,True,f"Proof already approved for Tile {duplicate['tile']:02}. Reject this duplicate.")
     if before[1]:return await onyx_notice(i,True,"Tile already secured; reject excess claim.")
     try:v4_parse_claim(k,row["note"])
     except ValueError as exc:return await onyx_notice(i,True,str(exc))
@@ -3148,13 +3176,13 @@ class OnyxSandbox:
    if acquired:self.lock.release()
   if saved:
    self.start_review_delivery()
-   await onyx_notice(i,True,"Test submission approved. Updating board." if approve else "Test submission rejected. Updating board and notifying team.")
+   # Updated review card and board confirm the decision.
 
 def onyx_tile_requirements(start=1,end=36):
  """Canonical objectives shared by the board guide and proof submission."""
  return "\n\n".join(f"**{k:02} | {ONYX_TILES[k-1][0]}** · {ONYX_TILES[k-1][2]} pts\n{V4_TILES[k-1][1]} | {onyx_v4_credit(k)}" for k in range(start,end+1))
 
-class OnyxRequirementsModal(ui.Modal):
+class OnyxRequirementsModal(OnyxModal):
  def __init__(self):
   super().__init__(title="NOVUS | Bingo Tile Requirements",timeout=600)
   self.add_item(ui.TextDisplay(content="**Team Onyx | Board Reverse**\nReview the full objective for each tile before submitting proof. Show the relevant event-earned drop in your screenshot.\n-# Current draft objectives; final event rules and scoring are not yet confirmed."))
@@ -3165,7 +3193,7 @@ class OnyxRequirementsModal(ui.Modal):
  async def on_submit(self,i):
   await i.response.defer()
 
-class OnyxDirectProofModal(LoggedModal,title="✦ NOVUS | Submit Bingo Proof"):
+class OnyxDirectProofModal(OnyxModal,title="✦ NOVUS | Submit Bingo Proof"):
  def __init__(self,app):
   super().__init__(timeout=300);self.app=app
   self.selects=[]
@@ -3173,11 +3201,11 @@ class OnyxDirectProofModal(LoggedModal,title="✦ NOVUS | Submit Bingo Proof"):
    select=ui.Select(placeholder=f"Choose a tile from {lo:02}–{hi:02}",min_values=0,max_values=1,required=False,
     options=[discord.SelectOption(label=f"{k:02} | {ONYX_TILES[k-1][0]}"[:100],description=ONYX_TILES[k-1][1][:100],value=str(k)) for k in range(lo,hi+1)])
    self.selects.append(select)
-   self.add_item(ui.Label(text=f"Tiles {lo:02}–{hi:02}",description="Choose exactly one tile across both lists.",component=select))
+   self.add_item(ui.Label(text=f"Tiles {lo:02}–{hi:02}",description="Allocate this drop to exactly one main tile.",component=select))
   self.note=ui.TextInput(placeholder="Exact item | source (or Hueycoatl hide x3)",max_length=200,required=True)
   self.upload=ui.FileUpload(required=True,min_values=1,max_values=1)
   self.add_item(ui.Label(text="What did you complete?",component=self.note))
-  self.add_item(ui.Label(text="Proof screenshot",description="One image under 2 MB. Sandbox proofs only.",component=self.upload))
+  self.add_item(ui.Label(text="Proof screenshot",description="One image under 2 MB. Do not reuse the same drop for another main tile.",component=self.upload))
  async def on_submit(self,i):
   if not self.app.allowed(i):return await onyx_notice(i,False,"Staff only.")
   values=[v for select in self.selects for v in select.values]
@@ -3185,13 +3213,13 @@ class OnyxDirectProofModal(LoggedModal,title="✦ NOVUS | Submit Bingo Proof"):
   if len(self.upload.values)!=1:return await onyx_notice(i,False,"Attach one proof screenshot.")
   await self.app.submit(i,int(values[0]),self.note.value,self.upload.values[0])
 
-class OnyxRulesModal(LoggedModal,title="✦ NOVUS | Bingo Rules"):
+class OnyxRulesModal(OnyxModal,title="✦ NOVUS | Bingo Rules"):
  def __init__(self):
   super().__init__(timeout=300)
-  self.add_item(ui.TextDisplay(content="**1. Tile Objectives**\nSelect **Flip Board** to view the requirements for each tile.\n\n**2. Proof Submission**\nSelect a tile, describe your achievement, and attach a screenshot using **Submit Proof**.\n\n**3. Proof Review**\nOnly approved submissions count toward tile progress. Rejected proofs may be corrected and resubmitted.\n\n**4. Scoring**\nV4 awards workbook partial credit and a one-time completion award. Only the best single matching set counts; eligible drops may advance multiple objectives. Staff must verify item, source, event date and eligibility before approval.\n\n-# Staff review only. Final eligibility and scoring validation are pending."))
- async def on_submit(self,i):await i.response.defer(ephemeral=True)
+  self.add_item(ui.TextDisplay(content="**1. Tile Objectives**\nSelect **Flip Board** to view the requirements for each tile.\n\n**2. Proof Submission**\nSelect a tile, describe your achievement, and attach a screenshot using **Submit Proof**.\n\n**3. Proof Review**\nOnly approved submissions count toward tile progress. Rejected proofs may be corrected and resubmitted.\n\n**4. Scoring**\nV4 awards workbook partial credit and a one-time completion award. Only the best single matching set counts. Each individual drop counts toward one main tile only. Eligible bonus objectives may also count the drop. Staff verifies item, source, event date and evidence uniqueness.\n\n-# Staff review only. Final eligibility and scoring validation are pending."))
+ async def on_submit(self,i):await i.response.defer()
 
-class OnyxProofModal(ui.Modal):
+class OnyxProofModal(OnyxModal):
  def __init__(self,app,k):
   title,objective,pts,_=ONYX_TILES[k-1]
   super().__init__(title=f"{k:02} | {title}"[:45],timeout=300);self.app=app;self.k=k
@@ -3202,37 +3230,35 @@ class OnyxProofModal(ui.Modal):
   self.add_item(ui.Label(text="Proof screenshot",description="Upload one image under 2 MB.",component=self.upload))
  async def on_submit(self,i):await self.app.submit(i,self.k,self.note.value,self.upload.values[0])
 
-class OnyxTileMenu(ui.View):
- def __init__(self,app,progress=False,tile_range=None):
-  super().__init__(timeout=180)
-  self.app=app;self.progress=progress
-  if tile_range is None:
-   for lo,hi in ((1,18),(19,36)):
-    button=ui.Button(label=f"Tiles {lo:02}–{hi:02}",style=discord.ButtonStyle.primary)
-    async def choose_range(i,lo=lo,hi=hi):
-     if not app.allowed(i):return await onyx_notice(i,False,"Staff only.")
-     await i.response.edit_message(content=f"Select one tile ({lo:02}–{hi:02}).",view=OnyxTileMenu(app,progress,(lo,hi)))
-     self.stop()
-    button.callback=choose_range;self.add_item(button)
-   return
-  lo,hi=tile_range
-  select=ui.Select(placeholder="Select one tile",min_values=1,max_values=1,options=[discord.SelectOption(label=f"{k:02} | {ONYX_TILES[k-1][0]}"[:100],description=ONYX_TILES[k-1][1][:100],value=str(k)) for k in range(lo,hi+1)])
-  async def choose(i):
-   if not app.allowed(i):return await onyx_notice(i,False,"Staff only.")
-   k=int(select.values[0])
-   if not progress:return await i.response.send_modal(OnyxProofModal(app,k))
-   rows=await store.all("SELECT id,tile,member,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
-   scored=v4_board_snapshot(rows)[0][k];title,desc,pts,_=ONYX_TILES[k-1]
-   await i.response.send_message(f"**{k:02} | {title}** • {scored[0]}/{pts} pts\n{desc}\n{onyx_v4_credit(k)}\n\nScoring milestones: **{scored[2]}/{scored[3]}** • Pending review: **{sum(r['status']=='pending' for r in rows)}**",ephemeral=True)
-  select.callback=choose;self.add_item(select)
-  back=ui.Button(label="Back",style=discord.ButtonStyle.secondary,row=1)
-  async def go_back(i):
-   if not app.allowed(i):return await onyx_notice(i,False,"Staff only.")
-   await i.response.edit_message(content="Choose a tile range.",view=OnyxTileMenu(app,progress))
-   self.stop()
-  back.callback=go_back;self.add_item(back)
+class OnyxAllocationModal(OnyxModal):
+ def __init__(self,app,rows,owner_only=False):
+  super().__init__(title="NOVUS | Change Tile Allocation",timeout=300)
+  self.app,self.rows,self.owner_only=app,rows,owner_only
+  self.claim_select=None;self.selects=[]
+  if owner_only:
+   self.claim_select=ui.Select(placeholder="Choose your pending proof",options=[discord.SelectOption(label=f"#{r['id']} | {ONYX_TILES[r['tile']-1][0]}"[:100],value=str(r["id"])) for r in rows],min_values=1,max_values=1)
+   self.add_item(ui.Label(text="Pending submission",component=self.claim_select))
+  else:self.add_item(ui.TextDisplay(content=f"**Proof #{rows[0]['id']} | Current tile {rows[0]['tile']:02}**\nChoose a new allocation for this pending proof."))
+  for lo,hi in ((1,18),(19,36)):
+   select=ui.Select(placeholder=f"Choose tile {lo:02}–{hi:02}",min_values=0,max_values=1,required=False,options=[discord.SelectOption(label=f"{k:02} | {ONYX_TILES[k-1][0]}"[:100],value=str(k)) for k in range(lo,hi+1)])
+   self.selects.append(select);self.add_item(ui.Label(text=f"Tiles {lo:02}–{hi:02}",description="Choose exactly one new tile.",component=select))
+  self.note=ui.TextInput(placeholder="Leave blank to keep current item/source",required=False,max_length=200)
+  self.add_item(ui.Label(text="Item / source (optional correction)",component=self.note))
+ async def on_submit(self,i):
+  values=[v for select in self.selects for v in select.values]
+  if len(values)!=1 or not values[0].isdigit() or not 1<=int(values[0])<=36:return await onyx_notice(i,False,"Choose exactly one new tile.")
+  claim=int(self.claim_select.values[0]) if self.owner_only else self.rows[0]["id"]
+  if claim not in {r["id"] for r in self.rows}:return await onyx_notice(i,False,"Invalid proof.")
+  await self.app.reallocate(i,claim,int(values[0]),self.note.value,self.owner_only)
 
-class OnyxRejectModal(ui.Modal):
+class OnyxApproveModal(OnyxModal):
+ def __init__(self,app,row):
+  super().__init__(title=f"Approve proof #{row['id']:02}",timeout=300)
+  self.app,self.claim,self.tile=app,row["id"],row["tile"]
+  self.add_item(ui.TextDisplay(content=f"**Tile {self.tile:02} | {ONYX_TILES[self.tile-1][0]}**\nConfirm this drop is eligible, event-earned, and has not been allocated to another main tile. Submit to approve."))
+ async def on_submit(self,i):await self.app.review(i,self.claim,True,expected_tile=self.tile)
+
+class OnyxRejectModal(OnyxModal):
  def __init__(self,app,claim,actor_id,channel_id):
   super().__init__(title=f"Reject proof #{claim:02}",timeout=300)
   self.app,self.claim,self.actor_id,self.channel_id=app,claim,actor_id,channel_id
@@ -3246,64 +3272,35 @@ class OnyxRejectModal(ui.Modal):
 class OnyxClaimReviewView(ui.View):
  def __init__(self,claim):
   super().__init__(timeout=None);self.claim=int(claim)
-  for approve,label,style in ((True,"Approve",discord.ButtonStyle.success),(False,"Reject",discord.ButtonStyle.danger)):
-   button=ui.Button(label=label,style=style,custom_id=f"onyx:review:{self.claim}:{'approve' if approve else 'reject'}")
-   async def callback(i,approve=approve):
+  for action,label,style in (("approve","Approve",discord.ButtonStyle.success),("reject","Reject",discord.ButtonStyle.danger),("reallocate","Change Tile",discord.ButtonStyle.secondary)):
+   button=ui.Button(label=label,style=style,custom_id=f"onyx:review:{self.claim}:{action}")
+   async def callback(i,action=action):
     app=onyx_sandbox
     if not app.review_allowed(i) or i.channel_id!=app.ids.get("review") or not i.message or i.message.id!=app.ids.get(f"review_claim_{self.claim}") or not app.review_channel_safe(i.channel):
      return await onyx_notice(i,False,"Staff-only review card.")
-    if not approve:return await i.response.send_modal(OnyxRejectModal(app,self.claim,i.user.id,i.channel_id))
-    await app.review(i,self.claim,True)
+    row=await store.one("SELECT id,tile,status,is_demo FROM bingo_test_onyx_claims WHERE id=? AND status='pending'",(self.claim,))
+    if not row:return await onyx_notice(i,False,"Already reviewed.")
+    if action=="reject":return await i.response.send_modal(OnyxRejectModal(app,self.claim,i.user.id,i.channel_id))
+    if action=="reallocate":
+     if row["is_demo"]:return await onyx_notice(i,False,"Mock proofs cannot be reallocated.")
+     return await i.response.send_modal(OnyxAllocationModal(app,[row]))
+    await i.response.send_modal(OnyxApproveModal(app,row))
    button.callback=callback;self.add_item(button)
 
-class OnyxReviewQueueModal(LoggedModal,title="✦ NOVUS | Bingo Review Queue"):
+class OnyxReviewQueueModal(OnyxModal,title="✦ NOVUS | Bingo Review Queue"):
  def __init__(self,app,rows):
-  super().__init__(timeout=300);self.app=app;self.selects=[]
-  self.add_item(ui.TextDisplay(content=f"**{len(rows)} pending test proofs**\nChoose one submission to open its screenshot and review controls."))
-  for start in range(0,min(len(rows),100),25):
-   chunk=rows[start:start+25]
-   select=ui.Select(placeholder="Choose a pending proof",min_values=0,max_values=1,required=False,options=[discord.SelectOption(label=f"#{r['id']} | {ONYX_TILES[r['tile']-1][0]}"[:100],description=(("DEMO | " if r["is_demo"] else "")+r["display"])[:100],value=str(r["id"])) for r in chunk])
-   self.selects.append(select)
-   self.add_item(ui.Label(text=f"Pending proofs {start+1}–{start+len(chunk)}",component=select))
- async def on_submit(self,i):
-  if not self.app.allowed(i):return await onyx_notice(i,False,"Staff only.")
-  if not self.selects:return await i.response.defer(ephemeral=True)
-  values=[v for select in self.selects for v in select.values]
-  if len(values)!=1 or not values[0].isdigit():return await onyx_notice(i,False,"Choose exactly one pending proof.")
-  await onyx_open_review(i,self.app,int(values[0]))
-
-async def onyx_open_review(i,app,claim):
- if not app.allowed(i):return await onyx_notice(i,False,"Staff only.")
- r=await store.one("SELECT * FROM bingo_test_onyx_claims WHERE id=? AND status='pending'",(claim,))
- if not r:return await onyx_notice(i,False,"Already reviewed.")
- view=ui.View(timeout=180)
- for label,style,approve in (("Approve",discord.ButtonStyle.success,True),("Reject",discord.ButtonStyle.danger,False)):
-  button=ui.Button(label=label,style=style)
-  async def cb(i,approve=approve):
-   if not app.review_allowed(i):return await onyx_notice(i,False,"Staff only.")
-   if not approve:return await i.response.send_modal(OnyxRejectModal(app,claim,i.user.id,i.channel_id))
-   await app.review(i,claim,True)
-  button.callback=cb;view.add_item(button)
- await i.response.send_message(f"**Test claim #{claim} | {ONYX_TILES[r['tile']-1][0]}**\n{r['display']}: {r['note']}",file=discord.File(BytesIO(r["proof"]),filename="test-proof.png"),view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
-
-class OnyxReviewMenu(ui.View):
- def __init__(self,app,rows):
-  super().__init__(timeout=180)
-  select=ui.Select(placeholder="Choose a pending submission",options=[discord.SelectOption(label=f"#{r['id']} | {ONYX_TILES[r['tile']-1][0]}"[:100],description=(("DEMO | " if r["is_demo"] else "")+r["display"])[:100],value=str(r["id"])) for r in rows])
-  async def choose(i):
-   if not app.allowed(i):return await onyx_notice(i,False,"Staff only.")
-   claim=int(select.values[0]);r=await store.one("SELECT * FROM bingo_test_onyx_claims WHERE id=? AND status='pending'",(claim,))
-   if not r:return await onyx_notice(i,False,"Already reviewed.")
-   view=ui.View(timeout=180)
-   for label,style,approve in (("Approve",discord.ButtonStyle.success,True),("Reject",discord.ButtonStyle.danger,False)):
-    button=ui.Button(label=label,style=style)
-    async def cb(i,approve=approve):
-     if not app.review_allowed(i):return await onyx_notice(i,False,"Staff only.")
-     if not approve:return await i.response.send_modal(OnyxRejectModal(app,claim,i.user.id,i.channel_id))
-     await app.review(i,claim,True)
-    button.callback=cb;view.add_item(button)
-   await i.response.send_message(f"**Test claim #{claim} | {ONYX_TILES[r['tile']-1][0]}**\n{r['display']}: {r['note']}",file=discord.File(BytesIO(r["proof"]),filename="test-proof.png"),view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
-  select.callback=choose;self.add_item(select)
+  super().__init__(timeout=300)
+  self.add_item(ui.TextDisplay(content=f"**{len(rows)} pending test proofs**\nOpen the review card for proof, allocation, and decision modals."))
+  for start in range(0,len(rows),25):
+   lines=[]
+   for r in rows[start:start+25]:
+    name=f"#{r['id']} | Tile {r['tile']:02} | {ONYX_TILES[r['tile']-1][0]}"
+    mid=app.ids.get(f"review_claim_{r['id']}")
+    if mid and app.ids.get("review"):
+     lines.append(f"[{name}](https://discord.com/channels/{NOVUS_GUILD_ID}/{app.ids['review']}/{mid})")
+    else:lines.append(name+" (card pending)")
+   self.add_item(ui.TextDisplay(content="\n".join(lines)[:4000]))
+ async def on_submit(self,i):await i.response.defer()
 
 class OnyxPanel(ui.View):
  def __init__(self,app):super().__init__(timeout=None);self.app=app
@@ -3318,17 +3315,12 @@ class OnyxPanel(ui.View):
  async def rules(self,i,button):await i.response.send_modal(OnyxRulesModal())
  @ui.button(label="Flip Board",style=discord.ButtonStyle.secondary,custom_id="onyx_test:requirements:v1")
  async def requirements(self,i,button):
-  try:
-   await i.response.send_modal(OnyxRequirementsModal())
-  except (discord.HTTPException,AttributeError,TypeError,ValueError):
-   logging.exception("Team Onyx requirements modal unavailable")
-   embeds=[]
-   for lo,hi in ((1,12),(13,24),(25,36)):
-    embeds.append(discord.Embed(title=f"NOVUS | Tile Requirements {lo:02}–{hi:02}",description=onyx_tile_requirements(lo,hi),color=GOLD))
-   if not i.response.is_done():
-    await i.response.send_message("Current draft objectives. Final event rules and scoring are not yet confirmed.",embeds=embeds,ephemeral=True)
-   else:
-    await i.followup.send("Current draft objectives. Final event rules and scoring are not yet confirmed.",embeds=embeds,ephemeral=True)
+  await i.response.send_modal(OnyxRequirementsModal())
+ @ui.button(label="Edit Pending Proof",style=discord.ButtonStyle.secondary,custom_id="onyx_test:edit_pending:v1")
+ async def edit_pending(self,i,button):
+  rows=await store.all("SELECT id,tile FROM bingo_test_onyx_claims WHERE member=? AND status='pending' AND is_demo=0 ORDER BY id DESC LIMIT 25",(i.user.id,))
+  if not rows:return await i.response.send_modal(OnyxNoticeModal("You have no pending proofs to edit."))
+  await i.response.send_modal(OnyxAllocationModal(self.app,rows,owner_only=True))
  @ui.button(label="Review Queue",style=discord.ButtonStyle.secondary,custom_id="onyx_test:review:v1")
  async def review(self,i,button):
   rows=await store.all("SELECT id,tile,display,is_demo FROM bingo_test_onyx_claims WHERE status='pending' ORDER BY id LIMIT 100")
