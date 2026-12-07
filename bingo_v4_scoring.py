@@ -50,7 +50,7 @@ add(17,same("Torva full helm;Torva platebody;Torva platelegs;Zaryte vambraces;Ni
 add(18,same("Fire element staff crown;Ice element staff crown",12,2))
 add(19,same("Tanzanite fang;Magic fang;Serpentine visage",10,3))
 add(20,same("Ultor vestige;Magus vestige;Venator vestige;Bellator vestige;Executioner's axe head;Eye of the Duke;Leviathan's lure;Siren's staff",20,2))
-add(21,same("Inquisitor's great helm;Inquisitor's hauberk;Inquisitor's plateskirt;Inquisitor's mace;Nightmare staff",20,2,False))
+add(21,same("Inquisitor's great helm;Inquisitor's hauberk;Inquisitor's plateskirt;Inquisitor's mace;Nightmare staff",20,2,False),10)
 add(21,same("Harmonised orb;Eldritch orb;Volatile orb",50,1),0)
 add(22,[group("Godsword shard 1;Godsword shard 2;Godsword shard 3",5,3),group("Bandos hilt;Armadyl hilt;Saradomin hilt;Zamorak hilt;Ancient hilt",15)])
 add(23,same("Justiciar faceguard;Justiciar chestguard;Justiciar legguards",13,3))
