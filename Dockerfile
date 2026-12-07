@@ -9,7 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-co
 COPY requirements.txt .
 RUN python -m pip install --no-cache-dir -r requirements.txt
 
-COPY bot.py proof_date.py proof_archive.py novus_logging.py novus_config.py podium_image.py cinematic_podium.py diary.py bingo_registration.py onyx_strategy_demo.py bingo_skill_review.py bingo_v4.py ./
+COPY bot.py proof_date.py proof_archive.py novus_logging.py novus_config.py podium_image.py cinematic_podium.py diary.py bingo_registration.py onyx_strategy_demo.py bingo_skill_review.py bingo_v4.py bingo_v4_scoring.py ./
 COPY assets/ ./assets/
 
 CMD ["python", "bot.py"]
