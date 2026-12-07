@@ -4,6 +4,7 @@ on:
     paths:
       - 'bot.py'
       - 'diary.py'
+      - 'bingo_v4*.py'
       - 'Dockerfile'
       - 'proof_archive.py'
       - 'tests/**'
@@ -13,6 +14,7 @@ on:
     paths:
       - 'bot.py'
       - 'diary.py'
+      - 'bingo_v4*.py'
       - 'Dockerfile'
       - 'proof_archive.py'
       - 'requirements.txt'
@@ -28,4 +30,6 @@ jobs:
       - run: python -m py_compile bot.py proof_archive.py diary.py
       - run: pip install -r requirements.txt
       - run: python -c "import bot; print('Bot import verified')"
+      - name: Validate V4 Bingo scoring independently
+        run: python -m unittest discover -s tests -p test_bingo_v4_scoring.py -v
       - run: python -m unittest discover -s tests -v
