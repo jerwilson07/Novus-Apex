@@ -552,9 +552,16 @@ def parse_ms(s):
   raise ValueError("Time must be positive and within 24h.")
  return total
 PB_TICK_MS=600
-PB_TICK_HELP="Use an exact 0.60s game-tick time. Search 'precise' in game settings and enable precise timing. Do not round."
+PB_TICK_HELP="PB times are automatically rounded to the nearest 0.60s game tick. Enable precise timing in-game for the most accurate proof."
 def valid_tick_time(ms):
  return type(ms) is int and ms>0 and ms%PB_TICK_MS==0
+
+def round_pb_time(ms):
+ # Integer milliseconds avoid floating-point errors; midpoint ties round up.
+ rounded=((ms+PB_TICK_MS//2)//PB_TICK_MS)*PB_TICK_MS
+ if not valid_tick_time(rounded):
+  raise ValueError("PB time must round to at least one game tick (0.60s).")
+ return rounded
 
 def fmt(ms):
  s,m=divmod(ms,1000); minute,sec=divmod(s,60); hour,minute=divmod(minute,60)
@@ -3916,8 +3923,8 @@ class RulesModal(LoggedModal,title="✦ NOVUS | PB Rules"):
    "on the date of the run. List every participant accurately.\n\n"
    "**3. Record details.** Submit the completion time, activity, "
    "mode/team size, and all involved players. No date entry is needed. "
-   "Times must be exact multiples of **0.60 seconds** (e.g. 30.60, 31.20, 31.80). "
-   "Search 'precise' in your in-game settings and turn on **Enable precise timing**. Do not round.\n\n"
+   "Times are automatically rounded to the nearest **0.60-second game tick**. "
+   "Enable precise timing in-game for accurate proof.\n\n"
    "**4. Proof.** Your screenshot or clip must visibly show the date the PB "
    "was achieved. Only runs from November 7, 2026 onward qualify. "
    "Proof is required in the PB submission form. "
@@ -5533,7 +5540,7 @@ class Review(PBLayoutView):
     if not latest or latest["status"] not in ("pending","awaiting_proof"):
      return await notice(i,False,"This PB has already been resolved.",ephemeral=True)
     if not valid_tick_time(latest["ms"]):
-     return await notice(i,False,PB_TICK_HELP+" Request a corrected submission.",ephemeral=True)
+     return await notice(i,False,"This older PB has an invalid stored tick time. Request a new submission.",ephemeral=True)
     hint=await store.one("SELECT suggested_date FROM pb_proof_dates WHERE proof=?",(latest["proof"],))
     suggested=hint["suggested_date"] if hint else None
     return await i.response.send_modal(ApprovePBDateModal(self.sid,suggested,latest["proof"]))
@@ -6919,7 +6926,7 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
   if expected_proof is not None and r["proof"]!=expected_proof:
    return await notice(i,False,"Proof changed. Open the current review again.",ephemeral=True)
   if not valid_tick_time(r["ms"]):
-   return await notice(i,False,PB_TICK_HELP+" Deny this rounded submission and request a corrected PB.",ephemeral=True)
+   return await notice(i,False,"This older PB has an invalid stored tick time. Request a new submission.",ephemeral=True)
   if not verified_date:
    return await notice(i, False, 
     "Verify the PB date shown in the screenshot or clip before approving.",ephemeral=True
@@ -7088,10 +7095,12 @@ def proof_digest(path):
   return hashlib.file_digest(file,"sha256").hexdigest()
 
 async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
- try:ms=parse_ms(t)
+ try:
+  entered_ms=parse_ms(t)
+  ms=round_pb_time(entered_ms)
  except ValueError as e:return await pb_submission_error(i, False, str(e),ephemeral=True)
- if not valid_tick_time(ms):
-  return await pb_submission_error(i,False,PB_TICK_HELP+" Recheck the original proof before submitting.",ephemeral=True)
+ if entered_ms!=ms:
+  logging.info("PB time rounded | user=%s | entered_ms=%s | normalized_ms=%s",i.user.id,entered_ms,ms)
 
  # The member enters the time only; staff verifies the run date from the proof.
  # Retain optional legacy dates for previously opened submission forms.
@@ -7152,7 +7161,7 @@ async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
  except (discord.HTTPException,aiosqlite.Error):
   logging.exception("Staff review message failed")
   return await notice(i, True, embed=discord.Embed(title="✦ NOVUS | PB Saved",description=f"PB #{sid} saved; staff review delivery will be retried. No need to resubmit.",colour=GOLD),ephemeral=True)
- await notice(i, True, embed=discord.Embed(title="✦ NOVUS | PB Submitted",description=f"{check()} **{pb_activity_label(act,variant)}** · **{fmt(ms)}**\n-# Submission #{sid}\n\nSaved and delivered for staff review. " + ("Proof received." if proof else "Attach dated proof below, or use `/pbproof` later.")+"\n-# Run date must be visible and all players must have been Novus members at the time.",colour=0x57B96C),
+ await notice(i, True, embed=discord.Embed(title="✦ NOVUS | PB Submitted",description=f"{check()} **{pb_activity_label(act,variant)}** · **{fmt(ms)}**\n-# Submission #{sid}"+ (" · Rounded to nearest game tick" if entered_ms!=ms else "")+"\n\nSaved and delivered for staff review. " + ("Proof received." if proof else "Attach dated proof below, or use `/pbproof` later.")+"\n-# Run date must be visible and all players must have been Novus members at the time.",colour=0x57B96C),
   ephemeral=True,
   view=None if proof else ProofUploadView(sid)
  )
@@ -7237,7 +7246,7 @@ class RaidSubmitModal(LoggedModal,title="✦ NOVUS | Raid PB Submission"):
   ))
   self.add_item(ui.Label(
    text="PB time",
-   description="Exact 0.60s ticks only. Enable precise timing in-game. Date must be visible in proof.",
+   description="Auto-rounded to nearest 0.60s tick. Date must be visible in proof.",
    component=self.details_input
   ))
   self.add_item(ui.Label(
@@ -7292,7 +7301,7 @@ class AllRaidSubmitModal(LoggedModal,title="✦ NOVUS | Submit Raid PB"):
   ))
   self.add_item(ui.Label(
    text="PB time",
-   description="Exact 0.60s ticks only. Enable precise timing in-game. Date must be visible in proof.",
+   description="Auto-rounded to nearest 0.60s tick. Date must be visible in proof.",
    component=self.details_input
   ))
   self.add_item(ui.Label(
@@ -7372,7 +7381,7 @@ class BossSubmitModal(LoggedModal,title="✦ NOVUS | Submit Boss PB"):
   ))
   self.add_item(ui.Label(
    text="PB time",
-   description="Exact 0.60s ticks only. Enable precise timing in-game. Date must be visible in proof.",
+   description="Auto-rounded to nearest 0.60s tick. Date must be visible in proof.",
    component=self.details_input
   ))
   self.add_item(ui.Label(
