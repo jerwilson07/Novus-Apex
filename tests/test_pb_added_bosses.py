@@ -194,7 +194,7 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
     async def test_modal_enforces_roster_sizes_and_saves_the_exact_bracket(self):
         for name, variant, size in BRACKETS:
             with self.subTest(boss=name, variant=variant):
-                i = SimpleNamespace(guild_id=123, user=SimpleNamespace(id=999),
+                i = SimpleNamespace(id=123456, guild_id=123, user=SimpleNamespace(id=999),
                                     response=SimpleNamespace(send_message=AsyncMock(), defer=AsyncMock()),
                                     followup=SimpleNamespace(send=AsyncMock()))
                 db = SimpleNamespace(add_once=AsyncMock(return_value=(7,True)), attach_review=AsyncMock(),
@@ -207,7 +207,7 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
                     clock.now.return_value = datetime(2026, 11, 19, tzinfo=timezone.utc)
                     await bot.submit(i, "Bosses", name, variant, "46.80", "11/11/2026",
                                      players, proof="https://example.com/proof.png")
-                    self.assertIn(f"Expected {size}", i.response.send_message.await_args.args[0])
+                    self.assertIn(f"Expected {size}", i.response.send_message.await_args.kwargs['embed'].description)
                     db.add_once.assert_not_awaited()
                     await bot.submit(i, "Bosses", name, variant, "46.80", "11/11/2026",
                                      players[:size], proof="https://example.com/proof.png")
