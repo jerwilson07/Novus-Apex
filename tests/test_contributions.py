@@ -1,0 +1,93 @@
+import tempfile
+import unittest
+from pathlib import Path
+from datetime import datetime, timezone, timedelta
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+
+from contributions_policy import (
+    GUILD_ID, DROPS_CHANNEL_ID, DropEnvelope, DropCandidate,
+    VerifiedIdentity, Award, month_bounds,
+)
+from contributions_store import ContributionsStore
+
+NOW=datetime(2026,12,10,19,tzinfo=timezone.utc)
+START=NOW-timedelta(days=1)
+WEBHOOK=123456789012345678
+MEMBER=223456789012345678
+ENV=DropEnvelope(GUILD_ID,DROPS_CHANNEL_ID,WEBHOOK,323456789012345678,NOW)
+DROP=DropCandidate("Vecs",123,1,"drops","fixture-1")
+IDENTITY=VerifiedIdentity(MEMBER,456,True)
+
+class FixtureScore:
+    # Test-only values, not a proposed production schedule.
+    def evaluate(self,candidate):
+        return Award(10,"fixture-v1")
+
+class ContributionsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path=Path(self.tmp.name)/"contributions.sqlite3"
+        self.store=ContributionsStore(self.path)
+
+    def observe(self, envelope=ENV, candidate=DROP, identity=IDENTITY, **kwargs):
+        return self.store.observe(envelope,candidate,identity,
+            allowed_webhooks={WEBHOOK},start_at=START,**kwargs)
+
+    def test_trusted_source_only(self):
+        for changed in (replace(ENV,webhook_id=None),replace(ENV,webhook_id=WEBHOOK+1),
+                        replace(ENV,channel_id=1),replace(ENV,guild_id=1),
+                        replace(ENV,created_at=START-timedelta(seconds=1))):
+            self.assertEqual(self.observe(changed),"ignored")
+        self.assertEqual(self.observe(),"observed")
+
+    def test_default_zero_points(self):
+        self.assertEqual(self.observe(scoring=FixtureScore()),"observed")
+        self.assertEqual(self.store.profile(MEMBER),{"points":0,"categories":{}})
+
+    def test_unknown_and_departed_member(self):
+        self.assertEqual(self.observe(identity=None,award_enabled=True,scoring=FixtureScore()),"unresolved")
+        self.assertEqual(self.observe(candidate=replace(DROP,event_key="fixture-2"),
+            identity=replace(IDENTITY,active_member=False),award_enabled=True,scoring=FixtureScore()),"unresolved")
+        self.assertEqual(self.store.profile(MEMBER)["points"],0)
+
+    def test_duplicate_and_persistence(self):
+        self.assertEqual(self.observe(award_enabled=True,scoring=FixtureScore()),"awarded")
+        self.store=ContributionsStore(self.path)
+        self.assertEqual(self.observe(replace(ENV,message_id=ENV.message_id+1),
+            award_enabled=True,scoring=FixtureScore()),"duplicate")
+        self.assertEqual(self.store.profile(MEMBER)["points"],10)
+
+    def test_concurrent_award(self):
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results=list(pool.map(lambda _:self.observe(award_enabled=True,scoring=FixtureScore()),range(8)))
+        self.assertEqual(results.count("awarded"),1)
+        self.assertEqual(self.store.profile(MEMBER)["points"],10)
+
+    def test_monthly_and_active_standings(self):
+        self.observe(award_enabled=True,scoring=FixtureScore())
+        self.observe(candidate=replace(DROP,event_key="fixture-2",category="pets"),
+            identity=replace(IDENTITY,discord_id=MEMBER+1,wom_id=457),
+            award_enabled=True,scoring=FixtureScore())
+        self.assertEqual([r["rank"] for r in self.store.standings({MEMBER,MEMBER+1},now=NOW)],[1,1])
+        self.assertEqual(len(self.store.standings({MEMBER})),1)
+        self.assertEqual(self.store.profile(MEMBER,now=NOW)["points"],10)
+        self.assertEqual(self.store.profile(MEMBER,now=NOW+timedelta(days=31))["points"],0)
+        self.assertEqual(self.store.profile(MEMBER)["points"],10)
+
+    def test_eastern_month_boundary(self):
+        start,end=month_bounds(datetime(2026,12,1,3,tzinfo=timezone.utc))
+        self.assertTrue(start.startswith("2026-11-01T04:00"))
+        self.assertTrue(end.startswith("2026-12-01T05:00"))
+
+    def test_invalid_evidence(self):
+        with self.assertRaises(ValueError):
+            replace(DROP,quantity=0)
+        with self.assertRaises(ValueError):
+            replace(DROP,event_key="")
+        with self.assertRaises(ValueError):
+            Award(0,"fixture")
+
+if __name__=="__main__":
+    unittest.main()
