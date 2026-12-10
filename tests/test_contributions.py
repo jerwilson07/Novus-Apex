@@ -89,5 +89,38 @@ class ContributionsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             Award(0,"fixture")
 
+
+class DinkPreviewTests(unittest.TestCase):
+    def embed(self):
+        # Reconstructed from the visible screenshot, not actual Discord JSON.
+        return {
+            "title":"Loot Drop","author":{"name":"DataSlob"},
+            "description":"DataSlob has looted:\n\n1 x [Venator shard](https://example.invalid/item) (13.6M)\nFrom: [Phantom Muspah](https://example.invalid/boss)",
+            "fields":[{"name":"Kill Count","value":"527"},{"name":"Total Value","value":"13.6M gp"},{"name":"Item Rarity","value":"1 in 100.0 (1%)"}],
+        }
+
+    def test_visible_single_drop(self):
+        from contributions_dink_preview import parse_loot_embed
+        result=parse_loot_embed(self.embed())
+        self.assertIsNotNone(result)
+        self.assertEqual((result.rsn,result.item_name,result.quantity,result.source,result.kill_count,result.displayed_total_value_gp),
+                         ("dataslob","Venator shard",1,"Phantom Muspah",527,13600000))
+
+    def test_ambiguous_shapes_ignored(self):
+        from contributions_dink_preview import parse_loot_embed
+        for change in ("mismatch","missing_kc","multi_item","invalid_value","other_type"):
+            embed=self.embed()
+            if change=="mismatch":
+                embed["author"]["name"]="Other"
+            elif change=="missing_kc":
+                embed["fields"].pop(0)
+            elif change=="multi_item":
+                embed["description"]=embed["description"].replace("From:","2 x Other (10M)\nFrom:")
+            elif change=="invalid_value":
+                embed["fields"][1]["value"]="unknown"
+            else:
+                embed["title"]="Pet"
+            self.assertIsNone(parse_loot_embed(embed),change)
+
 if __name__=="__main__":
     unittest.main()
