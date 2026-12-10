@@ -3917,21 +3917,14 @@ class RulesModal(LoggedModal,title="✦ NOVUS | PB Rules"):
  def __init__(self):
   super().__init__(timeout=300)
   self.add_item(ui.TextDisplay(
-   "**1. Novus-only records.** Your PB must have been achieved while you were "
-   "a member of Novus. Older PBs are not eligible.\n\n"
-   "**2. Group PBs.** Every player involved must have been a Novus member "
-   "on the date of the run. List every participant accurately.\n\n"
-   "**3. Record details.** Submit the completion time, activity, "
-   "mode/team size, and all involved players. No date entry is needed. "
-   "Times are automatically rounded to the nearest **0.60-second game tick**. "
-   "Enable precise timing in-game for accurate proof.\n\n"
-   "**4. Proof.** Your screenshot or clip must visibly show the date the PB "
-   "was achieved. Only runs from November 7, 2026 onward qualify. "
-   "Proof is required in the PB submission form. "
-   "Use **/pbproof** if staff later requests a replacement. "
-   "Staff verifies the date and eligibility from the proof before approval.\n\n"
-   "-# **Submit below only acknowledges these rules and closes this window. "
-   "It does not submit a PB.**"
+   "**1. Eligibility:** PBs must be achieved on or after November 7, 2026, and during your Novus membership.\n\n"
+   "**2. Team Composition:** All participants in group PBs must be Novus members at the time of completion.\n\n"
+   "**3. Member Departures:** Group PBs remain valid provided the majority of the original team remains in Novus.\n\n"
+   "**4. Precise Timing:** Enable precise timing in your in-game settings. Times that do not align with a 0.6-second game tick will be rounded to the nearest tick. If precise timing is disabled, the displayed time will be used for rounding.\n\n"
+   "**5. Raid Timing:** Raid PBs are based on overall completion time, except for Normal Mode ToB, which uses total room time.\n\n"
+   "**6. Proof Requirements:** Full-screen screenshots must clearly display the completion time, RSN, date of completion and all participants, where applicable. Raid scoreboards may be used as supporting evidence.\n\n"
+   "**7. Scoring:** First place earns 5 points, second place earns 3 points and third place earns 1 point.\n\n"
+   "**8. Verification:** All submissions are subject to staff review. Insufficient or misleading evidence may result in rejection or removal."
   ))
 
  async def on_submit(self,i):
