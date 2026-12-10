@@ -198,7 +198,7 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
                                     response=SimpleNamespace(send_message=AsyncMock(), defer=AsyncMock()),
                                     followup=SimpleNamespace(send=AsyncMock()))
                 db = SimpleNamespace(add_once=AsyncMock(return_value=(7,True)), attach_review=AsyncMock(),
-                                     one=AsyncMock(return_value=record()))
+                                     one=AsyncMock(return_value=record(review_message=2)))
                 channel = SimpleNamespace(id=1, send=AsyncMock(return_value=SimpleNamespace(id=2)))
                 players = [SimpleNamespace(id=100+k, display_name=f"Player {k}") for k in range(size+1)]
                 with (patch.object(bot, "store", db), patch.object(bot.bot, "get_channel", return_value=channel),
