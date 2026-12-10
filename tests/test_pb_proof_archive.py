@@ -207,7 +207,7 @@ class ProofArchiveTests(unittest.IsolatedAsyncioTestCase):
             message = SimpleNamespace(attachments=[], components=[], author=SimpleNamespace(id=5),
                                       edit=AsyncMock(return_value=published))
             channel = SimpleNamespace(fetch_message=AsyncMock(return_value=message))
-            with (patch.object(bot, "bot", SimpleNamespace(get_channel=lambda _: channel, user=SimpleNamespace(id=5))),
+            with (patch.object(bot, "bot", SimpleNamespace(get_channel=lambda _: channel, user=SimpleNamespace(id=5), guilds=[], get_guild=lambda _: None)),
                   patch.object(bot.store, "unmark_proof_button_card", new=AsyncMock())):
                 await bot.cache_legacy_review_proof(r, path)
                 edit = message.edit.await_args.kwargs
