@@ -6,8 +6,8 @@
 - Silent, automated processing of trusted Dink messages from Novus #drops (1532827868155871342; guild 1532817291048124466).
 - No extra messages, DMs, forms, split documentation or mandatory staff reviews.
 - Future /points personal profile and /contributions monthly/lifetime standings; no new channels.
-- Preserve existing tenure, PvM Diary, CA and PB leaderboard ranks. No rank/role changes or prizes from this feature.
-- Initially credit only the verified recipient; group participation and split amounts cannot be inferred from a drop announcement.
+- Preserve existing rank names, tenure minimums, PvM Diary, CA and PB leaderboard. Proposed meaningful reward: future tenure rank promotions require both existing tenure and approved lifetime contribution thresholds; Sync remains role authority. No current role changes, demotions or prizes during development.
+- Prefer a custom Dink receiver with verified party evidence where available, with all participants in the denominator and only eligible members receiving points. Missing party data must not imply solo. Manual /drop is an optional fallback using the same event identity and catalogue. No proof of actual GP split is implied.
 - Balance consistent activity against RNG; final scores, price floors, thresholds, caps, reward purpose and any historical start date require approval. No automatic backfill.
 
 ## Staged infrastructure
@@ -25,3 +25,9 @@
 6. Test with genuine sanitized fixtures; verify no Discord posts, DMs, role mutations, or disruption to other Apex features. Start with dry-run observations, compare against expected records, and enable scoring only after explicit approval.
 
 No deployment or production writes are part of this branch.
+
+## Tenure rank integration (new approved direction; thresholds pending)
+- Squire remains the entry rank; subsequent ranks retain existing minimum tenure and require configurable lifetime contribution points. Both conditions must pass. Exact threshold and grandfathering policy require approval.
+- No automatic downgrades for existing members, inactivity, missing evidence, or service outages. Proposed grandfathering retains current ranks at rollout; the next promotion uses both gates. Existing departure/rejoin tenure rules remain unchanged unless separately approved.
+- contributions_rank_policy.py provides a pure eligibility preview and remaining days/points; it cannot mutate roles. Sync must consume authenticated, fresh Apex totals only after integration and dry-run validation. No production threshold values are set.
+- Before migration: compare current tenure-only and proposed dual-gate eligibility, assess impact on real member cohorts, finalize scoring and rank thresholds, preview results to Council, and explicitly authorize activation.
