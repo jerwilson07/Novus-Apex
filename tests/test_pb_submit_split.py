@@ -18,7 +18,7 @@ class SubmissionSplitTests(unittest.IsolatedAsyncioTestCase):
         row=next(row for row in view.children[0].children
                  if isinstance(row,bot.ui.ActionRow))
         response=SimpleNamespace(send_modal=AsyncMock(),send_message=AsyncMock())
-        i=SimpleNamespace(response=response)
+        i=SimpleNamespace(id=123456,user=SimpleNamespace(id=999),response=response)
         await row.children[0].callback(i)
         self.assertIsInstance(response.send_modal.await_args.args[0],bot.AllRaidSubmitModal)
         await row.children[1].callback(i)
@@ -70,7 +70,7 @@ class SubmissionSplitTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(modal.proof_upload.required)
 
     async def test_boss_modal_resolves_standard_dt2_nex_and_huey(self):
-        i=SimpleNamespace(response=SimpleNamespace(send_message=AsyncMock()))
+        i=SimpleNamespace(id=123456,user=SimpleNamespace(id=999),response=SimpleNamespace(send_message=AsyncMock()))
         with patch.object(bot,"submit_modal_details",new_callable=AsyncMock) as send:
             async def check(standard,special,expected):
                 modal=bot.BossSubmitModal()
@@ -100,7 +100,7 @@ class SubmissionSplitTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(i.response.send_message.await_args.kwargs["ephemeral"])
 
     async def test_raid_modal_preserves_variant_and_proof_field(self):
-        i=SimpleNamespace(response=SimpleNamespace(send_message=AsyncMock()))
+        i=SimpleNamespace(id=123456,user=SimpleNamespace(id=999),response=SimpleNamespace(send_message=AsyncMock()))
         modal=bot.AllRaidSubmitModal()
         modal.raid_select._values=["Theatre of Blood|||Hard Mode · Trio"]
         with patch.object(bot,"submit_modal_details",new_callable=AsyncMock) as send:
@@ -130,7 +130,7 @@ class SubmissionSplitTests(unittest.IsolatedAsyncioTestCase):
             await bot.submit_modal_details(i,"Bosses","Vorkath","Standard",details,members,upload)
             submit.assert_not_awaited()
             response.send_message.assert_awaited_once()
-            self.assertIn("Upload a dated screenshot",response.send_message.await_args.args[0])
+            self.assertIn("Upload a dated screenshot",response.send_message.await_args.kwargs["embed"].description)
             self.assertTrue(response.send_message.await_args.kwargs["ephemeral"])
 
 
