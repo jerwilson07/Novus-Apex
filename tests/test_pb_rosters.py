@@ -119,7 +119,7 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
     async def test_team_boss_modal_saves_solo_and_duo_to_the_same_board(self):
         for activity in sorted(bot.NON_SOLO_BOSSES):
             with self.subTest(activity=activity):
-                i = SimpleNamespace(guild_id=123, user=SimpleNamespace(id=999),
+                i = SimpleNamespace(id=123456, guild_id=123, user=SimpleNamespace(id=999),
                                     response=SimpleNamespace(send_message=AsyncMock(), defer=AsyncMock()),
                                     followup=SimpleNamespace(send=AsyncMock()))
                 one = SimpleNamespace(id=111, display_name="One")
@@ -137,7 +137,7 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                                          "11/11/2026", players,
                                          proof="https://example.com/proof.png")
                     self.assertIn("no more than two",
-                                  i.response.send_message.await_args.args[0])
+                                  i.response.send_message.await_args.kwargs['embed'].description)
                     self.assertEqual(db.add_once.await_count, 2)
                     self.assertEqual([call.args[3:8] for call in db.add_once.await_args_list], [
                         ("Bosses", activity, "Standard", "One", "111"),
