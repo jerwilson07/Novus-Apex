@@ -155,5 +155,31 @@ class RankGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate("squire",100,1000,gates,verified_active=True)
 
+
+class WikiValuationTests(unittest.TestCase):
+    def quote(self):
+        from contributions_valuation import quote_from_latest
+        return quote_from_latest({"data":{"123":{"high":14000000,"low":13200000,"highTime":1000,"lowTime":990}}},123,1010)
+
+    def test_quote_and_floor(self):
+        from contributions_valuation import CatalogueEntry,value_entry
+        quote=self.quote()
+        self.assertEqual(quote.gp,13600000)
+        self.assertEqual(value_entry(CatalogueEntry(123,"fixture"),quote),13600000)
+        self.assertEqual(value_entry(CatalogueEntry(123,"fixture",minimum_gp=20000000),quote),20000000)
+        self.assertIsNone(value_entry(CatalogueEntry(123,"fixture",minimum_gp=20000000),None))
+
+    def test_component_and_fixed(self):
+        from contributions_valuation import CatalogueEntry,value_entry
+        from fractions import Fraction
+        self.assertEqual(value_entry(CatalogueEntry(124,"fixture",completed_item_id=123,component_share=Fraction(1,4)),self.quote()),3400000)
+        self.assertIsNone(value_entry(CatalogueEntry(125,"fixture",fixed_points=10),self.quote()))
+
+    def test_stale_missing_and_future_quotes(self):
+        from contributions_valuation import quote_from_latest
+        for high,ht in ((None,1000),(100,100),(100,2000)):
+            payload={"data":{"123":{"high":high,"low":100,"highTime":ht,"lowTime":990}}}
+            self.assertIsNone(quote_from_latest(payload,123,1010,max_age_seconds=100))
+
 if __name__=="__main__":
     unittest.main()
