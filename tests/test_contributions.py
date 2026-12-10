@@ -122,5 +122,38 @@ class DinkPreviewTests(unittest.TestCase):
                 embed["title"]="Pet"
             self.assertIsNone(parse_loot_embed(embed),change)
 
+
+class RankGateTests(unittest.TestCase):
+    def gates(self):
+        from contributions_rank_policy import Gate,RANKS
+        # Synthetic fixture only; these are not Novus tenure or point thresholds.
+        return [Gate(rank,i*10,i*100) for i,rank in enumerate(RANKS)]
+
+    def test_both_gates_required(self):
+        from contributions_rank_policy import evaluate
+        for days,points in ((5,1000),(100,50)):
+            result=evaluate("squire",days,points,self.gates(),verified_active=True)
+            self.assertIsNone(result["promotion"])
+        self.assertEqual(evaluate("squire",20,200,self.gates(),verified_active=True)["promotion"],"inquisitor")
+
+    def test_no_demotions_or_missing_data(self):
+        from contributions_rank_policy import evaluate
+        self.assertIsNone(evaluate("paladin",0,0,self.gates(),verified_active=True)["promotion"])
+        self.assertEqual(evaluate("squire",100,None,self.gates(),verified_active=True)["status"],"unavailable")
+        self.assertEqual(evaluate("squire",100,1000,verified_active=True)["status"],"unavailable")
+        self.assertEqual(evaluate("squire",100,1000,self.gates(),verified_active=False)["status"],"unavailable")
+
+    def test_next_rank_progress(self):
+        from contributions_rank_policy import evaluate
+        result=evaluate("duellist",15,150,self.gates(),verified_active=True)
+        self.assertEqual(result["next"],{"rank":"inquisitor","days_remaining":5,"points_remaining":50})
+
+    def test_invalid_policy(self):
+        from contributions_rank_policy import evaluate,Gate
+        gates=self.gates()
+        gates[0]=Gate("squire",0,1)
+        with self.assertRaises(ValueError):
+            evaluate("squire",100,1000,gates,verified_active=True)
+
 if __name__=="__main__":
     unittest.main()
