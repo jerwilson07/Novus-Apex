@@ -61,9 +61,10 @@ class StaffReviewBackfillTests(unittest.IsolatedAsyncioTestCase):
         )
         channel = SimpleNamespace(fetch_message=AsyncMock(return_value=existing))
         fake_bot = SimpleNamespace(
-            guilds=[SimpleNamespace(id=123)],
+            guilds=[SimpleNamespace(id=123, emojis=[])],
             user=SimpleNamespace(id=444),
-            get_channel=lambda channel_id: channel
+            get_channel=lambda channel_id: channel,
+            get_guild=lambda _: None
         )
         fake_db = SimpleNamespace(
             one=AsyncMock(return_value=None),
@@ -77,9 +78,7 @@ class StaffReviewBackfillTests(unittest.IsolatedAsyncioTestCase):
             patch.object(bot, "bot", fake_bot),
             patch.object(bot, "store", fake_db),
             patch.object(bot, "old_announcement_text", return_value=old_card),
-            patch.object(bot.ui.LayoutView, "from_message", return_value=SimpleNamespace(
-                walk_children=lambda: iter(())
-            )),
+            patch.object(bot.ui.LayoutView, "from_message", side_effect=[SimpleNamespace(walk_children=lambda: iter(())), new_card]),
             patch.object(bot.Review, "make", new_callable=AsyncMock, return_value=new_card),
             patch.object(bot.asyncio, "sleep", new_callable=AsyncMock),
         ):
@@ -126,7 +125,7 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                 two = SimpleNamespace(id=222, display_name="Two")
                 three = SimpleNamespace(id=333, display_name="Three")
                 db = SimpleNamespace(add_once=AsyncMock(return_value=(7,True)), attach_review=AsyncMock(),
-                                     one=AsyncMock(return_value=record()))
+                                     one=AsyncMock(return_value=record(review_message=2)))
                 channel = SimpleNamespace(id=1, send=AsyncMock(return_value=SimpleNamespace(id=2)))
                 with (patch.object(bot, "store", db), patch.object(bot.bot, "get_channel", return_value=channel),
                       patch.object(bot.Review, "make", new_callable=AsyncMock),
