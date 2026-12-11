@@ -71,7 +71,8 @@ class PilotStore:
         # Exact normalized fingerprint only; not a verified unique game event.
         # No-KC events cannot be reliably deduplicated across independent kills.
         data=json.dumps(event,sort_keys=True,separators=(",",":"))
-        key=hashlib.sha256(data.encode()).hexdigest()
+        identity=json.dumps({k:v for k,v in event.items() if k!="vetting"},sort_keys=True,separators=(",",":"))
+        key=hashlib.sha256(identity.encode()).hexdigest()
         with sqlite3.connect(self.path,timeout=10) as db:
             db.execute("DELETE FROM pilot_observations WHERE received < ?",(int(time.time())-7*86400,))
             if db.execute("SELECT COUNT(*) FROM pilot_observations").fetchone()[0]>=10000:
