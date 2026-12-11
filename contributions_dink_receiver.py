@@ -165,9 +165,15 @@ def main():
     if path.name!="dink_pilot.sqlite3":
         raise ValueError("Dedicated pilot database required")
     path.parent.mkdir(parents=True,exist_ok=True)
-    from contributions_dink_vetting import RegistrySnapshot
+    from contributions_dink_vetting import RegistrySnapshot, fetch_registry
+    registry_url=os.environ.get("DINK_PILOT_REGISTRY_URL")
     registry_path=os.environ.get("DINK_PILOT_REGISTRY")
     loader=(lambda: RegistrySnapshot.read(registry_path)) if registry_path else None
+    if registry_url:
+        if registry_path:
+            raise ValueError("Choose one registry source")
+        registry_token=os.environ["RANKING_REGISTRY_TOKEN"]
+        loader=lambda: fetch_registry(registry_url,registry_token)
     settings_path=os.environ.get("DINK_PILOT_CONFIG")
     settings=json.loads(Path(settings_path).read_text(encoding="utf-8")) if settings_path else None
     web.run_app(make_app(os.environ["DINK_PILOT_TOKEN"],os.environ.get("DINK_PILOT_RSN"),path,
