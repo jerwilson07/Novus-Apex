@@ -111,7 +111,7 @@ class SubmissionSplitTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_required_proof_included_and_missing_upload_rejected(self):
         response=SimpleNamespace(send_message=AsyncMock())
-        i=SimpleNamespace(response=response)
+        i=SimpleNamespace(id=999001,user=SimpleNamespace(id=999),response=response)
         details=SimpleNamespace(value="14:32.60")
         members=SimpleNamespace(values=[SimpleNamespace(id=123)])
         attachment=SimpleNamespace(
