@@ -28,6 +28,15 @@ BRIDGE_THREAD = "Apex verification • internal"
 BRIDGE_MARKER = "Novus Sync • Apex membership verification v1"
 BRIDGE_FILENAME = "apex-membership.json"
 PANEL = "https://discord.com/channels/1532817291048124466/1533481323883401216/1565518684263293022"
+PUBLIC_PANEL_CHANNEL = "https://discord.com/channels/1532817291048124466/1533481323883401216"
+DIARY_REVIEW_NOTIFY_ROLES = frozenset((1532830356875513906,1532830960062693396,1533587986204069908))
+
+def diary_panel_url():
+    if os.environ.get("NATIVE_DIARY_PUBLIC_ENABLED")!="true":
+        return PANEL
+    configured=os.environ.get("NATIVE_DIARY_PUBLIC_PANEL_URL","")
+    return configured if re.fullmatch(re.escape(PUBLIC_PANEL_CHANNEL)+r"/[1-9][0-9]{16,19}",configured) else PUBLIC_PANEL_CHANNEL
+
 MEE6_ID = 159985870458322944
 RANKS = ("Challenger", "Vanguard", "Paragon")
 COLORS = (0xC7CED8, 0x60C7F3, 0xFF626A)
@@ -228,7 +237,7 @@ class DiaryView(ui.View):
         self.refresh.callback=self.refresh_diary
         self.add_item(self.refresh)
         if not ticket:
-            self.add_item(ui.Button(label="Apply for Rank",style=discord.ButtonStyle.link,url=PANEL,row=1))
+            self.add_item(ui.Button(label="Apply for Rank",style=discord.ButtonStyle.link,url=diary_panel_url(),row=1))
         if ticket:
             self.approve=ui.Button(label=f"Grant {RANKS[tier]}",style=discord.ButtonStyle.success,custom_id=f"diary:approve:{member_id}:{tier}",row=1,disabled=not bool(review_plan(best,tier)) or bool(best.award is not None and best.award>=tier))
             self.approve.callback=self.approve_clicked
@@ -253,10 +262,10 @@ class DiaryView(ui.View):
             return await notice(i, False, "Staff only.",ephemeral=True)
         await self.cog.approve_rank(i,self.member_id,self.tier,self.shown)
     async def select_tier(self,i):
-        await self.update(i,int(self.tier_select.values[0]))
+        await self.update(i,int(self.tier_select.values[0]),request_review=True)
     async def refresh_diary(self,i):
         await self.update(i,self.tier)
-    async def update(self,i,tier):
+    async def update(self,i,tier,*,request_review=False):
         await i.response.defer()
         if self.ticket and i.message:
             async with self.cog.locks.setdefault(i.channel_id,asyncio.Lock()):
@@ -267,6 +276,9 @@ class DiaryView(ui.View):
                     return await notice(i, True, "Ticket ownership could not be confirmed.",ephemeral=True)
                 await i.edit_original_response(embed=self.cog.embed(i.guild,self.member_id,best,tier,ticket=True),view=DiaryView(self.cog,self.member_id,best,tier,ticket=True),allowed_mentions=discord.AllowedMentions.none())
                 await self.cog.save_ticket(i.channel_id,self.member_id,i.message.id,tier)
+                if request_review and i.user.id==self.member_id and review_plan(best,tier) and not (best.award is not None and best.award>=tier):
+                    await self.cog.notify_native_review(i.channel,self.member_id,tier)
+
         else:
             best=await self.cog.best(self.member_id)
             await i.edit_original_response(embed=self.cog.embed(i.guild,self.member_id,best,tier),view=DiaryView(self.cog,self.member_id,best,tier),allowed_mentions=discord.AllowedMentions.none())
@@ -307,6 +319,7 @@ class DiaryCog(commands.Cog):
         async with self.store.lock:
             await self.store.conn.execute("CREATE TABLE IF NOT EXISTS diary_ticket_previews (channel INTEGER PRIMARY KEY,member INTEGER NOT NULL,message INTEGER NOT NULL,tier INTEGER NOT NULL DEFAULT 0)")
             await self.store.conn.execute("CREATE TABLE IF NOT EXISTS diary_meta (key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+            await self.store.conn.execute("CREATE TABLE IF NOT EXISTS native_diary_review_notices (channel INTEGER PRIMARY KEY,member INTEGER NOT NULL,tier INTEGER NOT NULL,message INTEGER)")
             await self.store.conn.execute("CREATE TABLE IF NOT EXISTS diary_attestations (fingerprint TEXT PRIMARY KEY,pb INTEGER NOT NULL,team_verified INTEGER NOT NULL,invocation_300 INTEGER NOT NULL,evidence TEXT NOT NULL,reviewer INTEGER NOT NULL,reviewed_at TEXT NOT NULL)")
             await self.store.conn.execute("CREATE TABLE IF NOT EXISTS diary_verification_audit (id INTEGER PRIMARY KEY AUTOINCREMENT,pb INTEGER NOT NULL,fingerprint TEXT NOT NULL,team_verified INTEGER NOT NULL,invocation_300 INTEGER NOT NULL,evidence TEXT NOT NULL,reviewer INTEGER NOT NULL,reviewed_at TEXT NOT NULL)")
             await self.store.conn.execute("CREATE TABLE IF NOT EXISTS diary_rank_awards (member INTEGER NOT NULL,tier INTEGER NOT NULL,reviewer INTEGER NOT NULL,channel INTEGER NOT NULL,approved_at TEXT NOT NULL,proof_ids TEXT NOT NULL,status TEXT NOT NULL,PRIMARY KEY(member,tier))")
@@ -693,6 +706,33 @@ class DiaryCog(commands.Cog):
                 continue
             return expected
         return None
+
+    async def notify_native_review(self,ch,member_id,tier):
+        # Only an eligible applicant selecting a rank in a real production
+        # ticket triggers a single staff notification. Never ping on refresh,
+        # pilot interactions, staff inspections or a repeated selection.
+        try:
+            if not native_diary_marker(ch.topic) or await self.ticket_applicant(ch,require_public=True)!=member_id:
+                return
+            roles=[ch.guild.get_role(rid) for rid in sorted(DIARY_REVIEW_NOTIFY_ROLES)]
+            perms=ch.permissions_for(ch.guild.me)
+            if not DIARY_REVIEW_NOTIFY_ROLES.issubset(set(STAFF)) or not perms.send_messages or any(role is None or not ch.permissions_for(role).view_channel or (not role.mentionable and not perms.mention_everyone) for role in roles):
+                logger.warning("Diary staff notice withheld; role access or mention permission unavailable")
+                return
+            async with self.store.lock:
+                cur=await self.store.conn.execute("INSERT OR IGNORE INTO native_diary_review_notices VALUES (?,?,?,NULL)",(ch.id,member_id,tier))
+                await self.store.conn.commit()
+                if cur.rowcount!=1:
+                    return
+            msg=await ch.send(" ".join(role.mention for role in roles)+f" {check()} **{RANKS[tier]} ready for review**",
+                allowed_mentions=discord.AllowedMentions(roles=roles,users=False,everyone=False,replied_user=False))
+            async with self.store.lock:
+                await self.store.conn.execute("UPDATE native_diary_review_notices SET message=? WHERE channel=?",(msg.id,ch.id))
+                await self.store.conn.commit()
+            logger.info("Native diary review notification sent channel=%s message=%s",ch.id,msg.id)
+        except Exception:
+            # Preserve any uncertain reservation rather than risk repeated pings.
+            logger.exception("Native diary notification withheld or pending reconciliation")
 
     async def save_ticket(self,channel,member,message,tier):
         async with self.store.lock:
