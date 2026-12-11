@@ -61,3 +61,55 @@ class ReceiverTests(AioHTTPTestCase):
         import sqlite3
         with sqlite3.connect(Path(self.tmp.name)/"dink_pilot.sqlite3") as db:
             self.assertEqual(db.execute("select count(*) from pilot_observations").fetchone()[0],1)
+
+
+class SharedReceiverTests(AioHTTPTestCase):
+    async def get_application(self):
+        import time
+        from contributions_dink_vetting import RegistrySnapshot
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path=Path(self.tmp.name)/"dink_pilot.sqlite3"
+        self.snapshot={"generated_at":int(time.time()),"complete":True,"accounts":[
+            {"rsn":"Vecs","wom_id":123,"discord_id":456,"active":True,
+             "fingerprint":parse_loot(loot())["account_fingerprint"]},
+            {"rsn":"Other","wom_id":124,"discord_id":457,"active":True},
+            {"rsn":"Departed","wom_id":125,"discord_id":458,"active":False}]}
+        return make_app(TOKEN,None,self.path,registry_loader=lambda:RegistrySnapshot(self.snapshot),
+                        dynamic_settings={"lootEnabled":True,"minLootValue":1000000})
+
+    async def test_shared_registry_and_config(self):
+        import sqlite3
+        url="/dink/"+TOKEN
+        self.assertEqual((await self.client.post(url,json=loot())).status,204)
+        for name in ("Outsider","Departed"):
+            data=loot()
+            data["playerName"]=name
+            data["extra"]["party"]=[name]
+            self.assertEqual((await self.client.post(url,json=data)).status,204)
+        with sqlite3.connect(self.path) as db:
+            rows=db.execute("select metadata from pilot_observations").fetchall()
+        self.assertEqual(len(rows),1)
+        self.assertEqual(json.loads(rows[0][0])["vetting"]["status"],"observation_needs_review")
+        self.assertEqual((await self.client.get("/config/wrong")).status,404)
+        response=await self.client.get("/config/"+TOKEN)
+        self.assertEqual(await response.json(),{"lootEnabled":True,"minLootValue":1000000})
+        self.snapshot["generated_at"]=0
+        self.assertEqual((await self.client.post(url,json=loot())).status,503)
+
+class VettingTests(unittest.TestCase):
+    def test_mismatch_and_missing_party(self):
+        from contributions_dink_vetting import RegistrySnapshot
+        event=parse_loot(loot())
+        event["party"]=None
+        registry=RegistrySnapshot({"generated_at":1000,"complete":True,"accounts":[
+            {"rsn":"Vecs","wom_id":1,"discord_id":2,"active":True,"fingerprint":"0"*64}]},now=1000)
+        result=registry.vet(event)
+        self.assertIn("account_fingerprint_mismatch",result["reasons"])
+        self.assertIn("missing_party_not_solo",result["reasons"])
+    def test_config_cannot_expose_webhooks(self):
+        from contributions_dink_vetting import safe_dynamic_config
+        with self.assertRaises(ValueError):
+            safe_dynamic_config({"lootWebhook":"https://example.invalid"})
+        with self.assertRaises(ValueError):
+            safe_dynamic_config({"lootNotifMessage":"https://example.invalid"})
