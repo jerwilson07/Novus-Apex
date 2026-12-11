@@ -181,5 +181,52 @@ class WikiValuationTests(unittest.TestCase):
             payload={"data":{"123":{"high":high,"low":100,"highTime":ht,"lowTime":990}}}
             self.assertIsNone(quote_from_latest(payload,123,1010,max_age_seconds=100))
 
+
+class RankingSystemTests(unittest.TestCase):
+    def test_draft_stays_disabled(self):
+        from contributions_ranking_preview import load_draft,preview_rank
+        c=load_draft()
+        self.assertFalse(c["approved"])
+        self.assertFalse(any(c["activation"].values()))
+        self.assertEqual(preview_rank("paladin",12,99999,verified_active=True)["status"],"pending_policy_or_evidence")
+        self.assertIn("radiant oathplate",c["fixed_points"])
+        self.assertIn("obligator",c["megarares"])
+
+    def test_team_allocation_and_cap(self):
+        from contributions_ranking_preview import Participant,preview_drop
+        from contributions_valuation import CatalogueEntry,Quote
+        team=[Participant("Vecs",IDENTITY),Participant("Member2",VerifiedIdentity(MEMBER+1,457,True)),Participant("Guest",None,True)]
+        entry=CatalogueEntry(123,"fixture")
+        quote=Quote(123,300000000,1000,1000)
+        result=preview_drop(entry,quote,1,"Vecs",team,verified_party=True)
+        self.assertEqual(result["awards"],{MEMBER:100,MEMBER+1:100})
+        result=preview_drop(entry,Quote(123,1200000000,1000,1000),1,"Vecs",team,verified_party=True)
+        self.assertEqual(result["awards"],{MEMBER:200,MEMBER+1:200})
+        self.assertEqual(preview_drop(entry,quote,1,"Vecs",team)["status"],"needs_review")
+        self.assertEqual(preview_drop(entry,quote,1,"Vecs",team+[Participant("Unknown",None)],verified_party=True)["status"],"needs_review")
+
+    def test_floor_rounding_and_individual_reward(self):
+        from contributions_ranking_preview import Participant,preview_drop
+        from contributions_valuation import CatalogueEntry,Quote
+        team=[Participant("Vecs",IDENTITY),Participant("Member2",VerifiedIdentity(MEMBER+1,457,True))]
+        result=preview_drop(CatalogueEntry(123,"fixture",minimum_gp=15000000),Quote(123,1000000,1000,1000),1,"Vecs",team,verified_party=True)
+        self.assertEqual(result["awards"],{MEMBER:8,MEMBER+1:8})
+        self.assertEqual(preview_drop(CatalogueEntry(123,"fixture",fixed_points=100),None,1,"Vecs",team,verified_party=True)["awards"],{MEMBER:100})
+        self.assertEqual(preview_drop(CatalogueEntry(123,"fixture"),Quote(123,2000000,1000,1000),1,"Vecs",team,verified_party=True)["awards"],{})
+
+    def test_prestige_requires_review(self):
+        from contributions_ranking_preview import load_draft,preview_rank
+        c=load_draft()
+        for g in c["rank_gates"]+c["skill_gates"]:
+            if g["points"] is None:
+                g["points"]=100
+        self.assertEqual(preview_rank("paladin",12,100,verified_active=True,config=c)["status"],"eligible_preview")
+        self.assertEqual(preview_rank("templar",18,100,verified_active=True,config=c)["status"],"review_required")
+        self.assertEqual(preview_rank("ascendant",36,100,verified_active=True,config=c)["approval"],"council_founder")
+        self.assertEqual(preview_rank("paragon",3,100,verified_active=True,config=c)["status"],"not_eligible")
+        self.assertEqual(preview_rank("paragon",3,100,verified_active=True,achievement_verified=True,config=c)["status"],"review_required")
+        self.assertEqual(preview_rank("templar",17,100,verified_active=True,config=c)["status"],"not_eligible")
+        self.assertEqual(preview_rank("templar",18,99,verified_active=True,config=c)["status"],"not_eligible")
+
 if __name__=="__main__":
     unittest.main()
