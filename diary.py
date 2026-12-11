@@ -63,7 +63,7 @@ def native_diary_receipt(message,channel_id,member_id):
     if not any(getattr(item,"custom_id",None)=="novus:ticket:v1:archive" and not getattr(item,"disabled",True)
                for row in message.components for item in row.children):
         return False
-    return any(e.title=="NOVUS | PvM Diary Application" and
+    return any(e.title in ("NOVUS | PvM Diary Application","NOVUS | <:paragon:1537938580008206357> PvM Diary Application") and
                any(f.name=="Applicant" and f.value==f"<@{member_id}>" for f in e.fields)
                for e in message.embeds)
 
