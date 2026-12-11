@@ -202,7 +202,7 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
                 channel = SimpleNamespace(id=1, send=AsyncMock(return_value=SimpleNamespace(id=2)))
                 players = [SimpleNamespace(id=100+k, display_name=f"Player {k}") for k in range(size+1)]
                 with (patch.object(bot, "store", db), patch.object(bot.bot, "get_channel", return_value=channel),
-                      patch.object(bot.Review, "make", new_callable=AsyncMock),
+                      patch.object(bot, "ensure_review_delivery", new_callable=AsyncMock, return_value=True) as delivery,
                       patch.object(bot, "datetime", wraps=datetime) as clock):
                     clock.now.return_value = datetime(2026, 11, 19, tzinfo=timezone.utc)
                     await bot.submit(i, "Bosses", name, variant, "46.80", "11/11/2026",
@@ -212,6 +212,7 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
                     await bot.submit(i, "Bosses", name, variant, "46.80", "11/11/2026",
                                      players[:size], proof="https://example.com/proof.png")
                     db.add_once.assert_awaited_once()
+                    delivery.assert_awaited_once_with(7)
                     self.assertEqual(db.add_once.await_args.args[3:6], ("Bosses", name, variant))
                     self.assertEqual(db.add_once.await_args.args[7],
                                      ",".join(str(p.id) for p in players[:size]))
