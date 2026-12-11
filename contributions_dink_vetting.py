@@ -100,3 +100,28 @@ def safe_dynamic_config(settings):
         if type(value) is str and (len(value)>500 or "http" in value.lower()):
             raise ValueError("Invalid message")
     return dict(settings)
+
+
+def fetch_registry(url,token):
+    """Private Railway network only; refuse redirects and proxy forwarding."""
+    from urllib.parse import urlsplit
+    from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+    parts=urlsplit(url)
+    if (parts.scheme!="http" or not parts.hostname or not parts.hostname.endswith(".railway.internal")
+            or parts.username or parts.password or parts.port!=8091
+            or parts.path!="/ranking/registry" or parts.query or parts.fragment):
+        raise ValueError("Expected private Sync registry URL")
+    if not isinstance(token,str) or len(token)<43 or not token.isascii():
+        raise ValueError("Registry bearer token required")
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs):
+            return None
+    opener=build_opener(ProxyHandler({}),NoRedirect())
+    request=Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
+    with opener.open(request,timeout=35) as response:
+        if response.status!=200 or response.headers.get_content_type()!="application/json":
+            raise ValueError("Unexpected registry response")
+        raw=response.read(1024*1024+1)
+    if len(raw)>1024*1024:
+        raise ValueError("Registry response too large")
+    return RegistrySnapshot(json.loads(raw))
