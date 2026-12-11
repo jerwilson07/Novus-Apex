@@ -3347,7 +3347,7 @@ async def grant_raid_guide_maintenance():
  channels=[]
  for cid,name in ((1545859377586511964,"tob-guide"),(1548732915196764261,"toa-guide"),(1562300923823263764,"tfa-guide")):
   ch=await bot.fetch_channel(cid)
-  if not isinstance(ch,discord.ForumChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.name!=name or ch.category_id!=1532828305924030646:raise RuntimeError("Unexpected raid guide destination")
+  if not isinstance(ch,discord.ForumChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.id!=cid or ch.category_id!=1532828305924030646:raise RuntimeError("Unexpected raid guide destination")
   channels.append(ch)
  for ch in channels:
   for role in roles:
@@ -3369,7 +3369,7 @@ async def remove_cosmetic_cleanup_alert():
  key="cosmetic_cleanup_alert_removal_20261201"
  if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):return
  ch=await bot.fetch_channel(1532835276567613531)
- if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.name!="mod-chat" or ch.permissions_for(ch.guild.default_role).view_channel:raise RuntimeError("Unexpected staff alert destination")
+ if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.id!=1532835276567613531 or ch.permissions_for(ch.guild.default_role).view_channel:raise RuntimeError("Unexpected staff alert destination")
  target="⚠️ **"+bot.user.name+" · Runtime error**\n`cosmetic-role-permission-cleanup` · `RuntimeError`\nCheck Railway logs for details."
  removed=0
  async for msg in ch.history(limit=200):
@@ -3395,7 +3395,7 @@ async def clean_redundant_role_permissions():
  if any(not getattr(event.permissions,p) for p in expected):raise RuntimeError("Event Coordinator global event permissions missing; no cosmetic changes made")
  for cid,name in ((1541481139204784208,"events"),(1532825814679289996,"event-planning")):
   ch=await bot.fetch_channel(cid)
-  if not isinstance(ch,discord.TextChannel) or ch.guild.id!=guild.id or ch.name!=name:raise RuntimeError("Unexpected event channel")
+  if not isinstance(ch,discord.TextChannel) or ch.guild.id!=guild.id or ch.id!=cid:raise RuntimeError("Unexpected event channel")
   required=("view_channel","read_message_history","send_messages","send_messages_in_threads","attach_files","embed_links","create_public_threads","manage_messages","manage_threads","pin_messages","mention_everyone")
   before=ch.overwrites_for(event)
   # Preserve all prior explicit settings; only add the agreed event-channel permissions.

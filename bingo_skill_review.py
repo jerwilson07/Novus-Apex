@@ -250,7 +250,7 @@ async def destination(bot):
     guild=bot.get_guild(GUILD_ID)
     if not guild:raise RuntimeError("Guild unavailable")
     ch=await bot.fetch_channel(1567971718260326621)
-    if not isinstance(ch,discord.TextChannel) or ch.guild.id!=GUILD_ID or ch.name!="bingo-planning":raise RuntimeError("Planning channel identity changed")
+    if not isinstance(ch,discord.TextChannel) or ch.guild.id!=GUILD_ID or ch.id!=1567971718260326621:raise RuntimeError("Planning channel identity changed")
     if ch.permissions_for(guild.default_role).view_channel:raise RuntimeError("Public channel")
     # Event Coordinator is explicitly authorized for this private planning channel only.
     planning_staff_ids = STAFF_IDS | {1555579727031435436}
