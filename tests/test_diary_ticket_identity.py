@@ -27,3 +27,21 @@ class DiaryTicketIdentityTests(unittest.TestCase):
         msg.author.id=SYNC
         msg.webhook_id=1
         self.assertFalse(native_diary_receipt(msg,456,uid))
+
+    def test_production_receipt_cannot_be_inferred_from_pilot(self):
+        uid=123456789012345678
+        control=Obj(custom_id="novus:ticket:v1:archive",disabled=False)
+        msg=Obj(author=Obj(id=SYNC),webhook_id=None,channel=Obj(id=456),
+                components=[Obj(children=[control])],
+                embeds=[Obj(title="NOVUS | <:paragon:1537938580008206357> PvM Diary Application",
+                            fields=[Obj(name="Applicant",value=f"<@{uid}>")])])
+        self.assertTrue(native_diary_receipt(msg,456,uid))
+        self.assertFalse(native_diary_receipt(msg,456,uid,public=True))
+        control.custom_id="novus:ticket:v1:public-diary:archive"
+        self.assertFalse(native_diary_receipt(msg,456,uid))
+        self.assertTrue(native_diary_receipt(msg,456,uid,public=True))
+        control.disabled=True
+        self.assertFalse(native_diary_receipt(msg,456,uid,public=True))
+        control.disabled=False
+        msg.webhook_id=99
+        self.assertFalse(native_diary_receipt(msg,456,uid,public=True))
