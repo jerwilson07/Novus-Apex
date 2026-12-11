@@ -27,10 +27,14 @@ class RegistrySnapshot:
         if document.get("complete") is not True:
             raise ValueError("Incomplete registry")
         self.accounts={}
+        self.by_wom_id={}
         wom_ids=set()
         fingerprints=set()
         for row in document["accounts"]:
-            name=normalize_rsn(row["rsn"])
+            display=row["rsn"]
+            name=normalize_rsn(row.get("wom_username",display))
+            if normalize_rsn(display)!=name:
+                raise ValueError("Display spelling does not match WOM username")
             wom,discord=row["wom_id"],row["discord_id"]
             fp=row.get("fingerprint")
             if not positive_int(wom) or not positive_int(discord) or type(row["active"]) is not bool:
@@ -39,7 +43,9 @@ class RegistrySnapshot:
                 raise ValueError("Invalid fingerprint")
             if name in self.accounts or wom in wom_ids or (fp is not None and fp in fingerprints):
                 raise ValueError("Ambiguous registry identity")
-            self.accounts[name]=RegistryAccount(name,wom,discord,row["active"],fp)
+            account=RegistryAccount(display,wom,discord,row["active"],fp)
+            self.accounts[name]=account
+            self.by_wom_id[wom]=account
             wom_ids.add(wom)
             if fp is not None:
                 fingerprints.add(fp)
@@ -68,7 +74,7 @@ class RegistrySnapshot:
             for name in roster:
                 account=self.accounts.get(name)
                 if account and account.active:
-                    members.append({"rsn":name,"discord_id":account.discord_id,"wom_id":account.wom_id})
+                    members.append({"rsn":account.rsn,"discord_id":account.discord_id,"wom_id":account.wom_id})
                 else:
                     # An absent registry entry is not conclusive proof of guest
                     # status (e.g. pending rename), so hold for independent review.
@@ -78,7 +84,7 @@ class RegistrySnapshot:
             if len({m["discord_id"] for m in members})!=len(members):
                 reasons.append("multiple_accounts_same_member")
         return {"status":"observation_needs_review","reasons":reasons,
-                "recipient_wom_id":recipient.wom_id,"recipient_discord_id":recipient.discord_id,
+                "recipient_rsn":recipient.rsn,"recipient_wom_id":recipient.wom_id,"recipient_discord_id":recipient.discord_id,
                 "reported_team_size":len(roster) if roster else None,
                 "registered_party_members":members,"unresolved_party_members":unresolved}
 
