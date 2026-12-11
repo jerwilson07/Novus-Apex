@@ -1,0 +1,102 @@
+"""Ranking System: offline previews only. No Discord or ledger mutations."""
+from dataclasses import dataclass
+from pathlib import Path
+import json
+
+from contributions_policy import positive_int, normalize_rsn, VerifiedIdentity
+from contributions_valuation import CatalogueEntry, value_entry
+
+DRAFT_PATH=Path(__file__).with_name("contributions_ranking_draft.json")
+
+def load_draft(path=DRAFT_PATH):
+    with open(path,encoding="utf-8") as handle:
+        config=json.load(handle)
+    if config.get("approved") is not False or config.get("activation")!={"observe":False,"award":False,"promote":False,"discord_post":False}:
+        raise ValueError("Offline draft cannot activate live behavior")
+    return config
+
+@dataclass(frozen=True)
+class Participant:
+    rsn: str
+    identity: VerifiedIdentity | None
+    confirmed_guest: bool=False
+
+def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,config=None):
+    """Calculate hypothetical allocation from trusted normalized inputs only.
+
+    A missing roster is not proof of solo. A repeated Discord identity (e.g. two
+    alts) is held for review rather than paying the same person twice.
+    Caller must establish item eligibility and membership at time of drop.
+    """
+    config=load_draft() if config is None else config
+    rules=config["drop"]
+    unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_member"))
+    if not all(positive_int(v) for v in (unit,minimum,cap,quantity)) or minimum>cap:
+        raise ValueError("Invalid scoring settings")
+    if not isinstance(entry,CatalogueEntry):
+        raise TypeError("Verified catalogue entry required")
+    recipient=normalize_rsn(recipient)
+    if not verified_party or not party:
+        return {"status":"needs_review","awards":{}}
+    party=tuple(party)
+    if not 1<=len(party)<=100:
+        raise ValueError("Invalid team size")
+    names={}
+    ids=set()
+    for member in party:
+        name=normalize_rsn(member.rsn)
+        if name in names:
+            return {"status":"needs_review","awards":{}}
+        names[name]=member
+        if isinstance(member.identity,VerifiedIdentity) and member.identity.eligible() and not member.confirmed_guest:
+            if member.identity.discord_id in ids:
+                return {"status":"needs_review","awards":{}}
+            ids.add(member.identity.discord_id)
+        elif not (member.confirmed_guest is True and member.identity is None):
+            return {"status":"needs_review","awards":{}}
+    if recipient not in names:
+        return {"status":"needs_review","awards":{}}
+    owner=names[recipient]
+    if owner.confirmed_guest:
+        return {"status":"ineligible_recipient","awards":{}}
+    if entry.fixed_points is not None:
+        if quantity!=1:
+            return {"status":"needs_review","awards":{}}
+        return {"status":"preview","awards":{owner.identity.discord_id:entry.fixed_points}}
+    gp=value_entry(entry,quote)
+    if gp is None:
+        return {"status":"missing_valuation","awards":{}}
+    # Half-up rounding after dividing by all verified participants.
+    denominator=unit*len(party)
+    points=min(cap,(2*gp*quantity+denominator)//(2*denominator))
+    return {"status":"preview","effective_gp":gp*quantity,"team_size":len(party),
+            "awards":{i:points for i in sorted(ids)} if points>=minimum else {}}
+
+def preview_rank(rank,completed_months,points,*,verified_active=False,achievement_verified=False,config=None):
+    """Check a single rank gate; existing tenure rules remain Sync's authority.
+    Staff approvals are never granted here. Null thresholds stay unresolved.
+    """
+    config=load_draft() if config is None else config
+    gates=config["rank_gates"]+config["skill_gates"]
+    gate=next((g for g in gates if g["rank"]==rank),None)
+    if gate is None:
+        raise ValueError("Unknown rank")
+    required=gate["points"]
+    if (not verified_active or type(completed_months) is not int or completed_months<0
+        or type(points) is not int or points<0 or type(required) is not int or required<0):
+        return {"status":"pending_policy_or_evidence"}
+    if type(gate["months"]) is not int or gate["months"]<0:
+        raise ValueError("Invalid tenure gate")
+    missing_months=max(0,gate["months"]-completed_months)
+    missing_points=max(0,required-points)
+    achievement_ok="achievement" not in gate or achievement_verified is True
+    if missing_months or missing_points or not achievement_ok:
+        status="not_eligible"
+    elif gate.get("approval")=="existing":
+        status="existing_membership_only"
+    elif gate.get("approval") in ("staff","council_founder") or "achievement" in gate:
+        status="review_required"
+    else:
+        status="eligible_preview"
+    return {"status":status,"months_remaining":missing_months,"points_remaining":missing_points,
+            "achievement_verified":achievement_ok,"approval":gate.get("approval","existing_skill_workflow")}
