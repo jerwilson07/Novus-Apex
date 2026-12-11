@@ -16,7 +16,7 @@ from contributions_policy import normalize_rsn, positive_int
 MAX_JSON=128*1024
 MAX_BODY=9*1024*1024
 
-def parse_loot(payload,expected_rsn):
+def parse_loot(payload,expected_rsn=None):
     if not isinstance(payload,dict):
         raise ValueError("invalid payload")
     if payload.get("type")!="LOOT":
@@ -24,7 +24,7 @@ def parse_loot(payload,expected_rsn):
     if payload.get("seasonalWorld") is not False:
         raise ValueError("seasonal or unknown world")
     rsn=normalize_rsn(payload.get("playerName"))
-    if rsn!=normalize_rsn(expected_rsn):
+    if expected_rsn is not None and rsn!=normalize_rsn(expected_rsn):
         raise PermissionError("wrong account")
     account=payload.get("dinkAccountHash")
     if not isinstance(account,str) or not 16<=len(account)<=256:
@@ -79,11 +79,15 @@ class PilotStore:
             cur=db.execute("INSERT OR IGNORE INTO pilot_observations VALUES (?,?,?)",(key,int(time.time()),data))
             return cur.rowcount==1
 
-def make_app(token,rsn,db_path):
+def make_app(token,rsn,db_path,*,registry_loader=None,dynamic_settings=None):
     from aiohttp import web
     if not isinstance(token,str) or len(token)<43 or not token.isascii() or not all(c.isalnum() or c in "-_" for c in token):
         raise ValueError("Configure a high-entropy URL-safe pilot token")
-    rsn=normalize_rsn(rsn)
+    from contributions_dink_vetting import safe_dynamic_config
+    if rsn is None and registry_loader is None:
+        raise ValueError("Shared pilot requires a trusted registry")
+    rsn=normalize_rsn(rsn) if rsn is not None else None
+    settings=safe_dynamic_config(dynamic_settings) if dynamic_settings is not None else None
     store=PilotStore(db_path)
     app=web.Application(client_max_size=MAX_BODY)
     async def health(request):
@@ -125,6 +129,15 @@ def make_app(token,rsn,db_path):
             event=parse_loot(json.loads(raw),rsn)
             if event is not None:
                 import asyncio
+                if registry_loader is not None:
+                    try:
+                        registry=await asyncio.to_thread(registry_loader)
+                        vetting=registry.vet(event)
+                    except (OSError,ValueError,TypeError,KeyError):
+                        raise web.HTTPServiceUnavailable(text="Registry unavailable") from None
+                    if vetting["status"]=="ignored_nonmember":
+                        return web.Response(status=204)
+                    event["vetting"]=vetting
                 await asyncio.to_thread(store.record,event)
             return web.Response(status=204)
         except PermissionError:
@@ -133,6 +146,11 @@ def make_app(token,rsn,db_path):
             raise web.HTTPBadRequest(text="Invalid pilot notification") from None
         except OverflowError:
             raise web.HTTPServiceUnavailable(text="Pilot capacity reached") from None
+    async def config(request):
+        if settings is None or not hmac.compare_digest(request.match_info["token"],token):
+            raise web.HTTPNotFound()
+        return web.json_response(settings,headers={"Cache-Control":"no-store"})
+    app.router.add_get("/config/{token}",config)
     app.router.add_get("/health",health)
     app.router.add_post("/dink/{token}",receive)
     return app
@@ -146,7 +164,13 @@ def main():
     if path.name!="dink_pilot.sqlite3":
         raise ValueError("Dedicated pilot database required")
     path.parent.mkdir(parents=True,exist_ok=True)
-    web.run_app(make_app(os.environ["DINK_PILOT_TOKEN"],os.environ["DINK_PILOT_RSN"],path),
+    from contributions_dink_vetting import RegistrySnapshot
+    registry_path=os.environ.get("DINK_PILOT_REGISTRY")
+    loader=(lambda: RegistrySnapshot.read(registry_path)) if registry_path else None
+    settings_path=os.environ.get("DINK_PILOT_CONFIG")
+    settings=json.loads(Path(settings_path).read_text(encoding="utf-8")) if settings_path else None
+    web.run_app(make_app(os.environ["DINK_PILOT_TOKEN"],os.environ.get("DINK_PILOT_RSN"),path,
+                         registry_loader=loader,dynamic_settings=settings),
                 host="0.0.0.0",port=int(os.environ.get("PORT","8080")),
                 access_log=None,print=None)
 
