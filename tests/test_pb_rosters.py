@@ -129,7 +129,7 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                                      one=AsyncMock(return_value=record()))
                 channel = SimpleNamespace(id=1, send=AsyncMock(return_value=SimpleNamespace(id=2)))
                 with (patch.object(bot, "store", db), patch.object(bot.bot, "get_channel", return_value=channel),
-                      patch.object(bot.Review, "make", new_callable=AsyncMock),
+                      patch.object(bot, "ensure_review_delivery", new_callable=AsyncMock, return_value=True) as delivery,
                       patch.object(bot, "datetime", wraps=datetime) as clock):
                     clock.now.return_value = datetime(2026, 11, 13, tzinfo=timezone.utc)
                     for players in ([one, two, three], [one], [one, two]):
@@ -139,6 +139,7 @@ class PBRosterSubmitTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("no more than two",
                                   i.response.send_message.await_args.kwargs["embed"].description)
                     self.assertEqual(db.add_once.await_count, 2)
+                    self.assertEqual(delivery.await_count, 2)
                     self.assertEqual([call.args[3:8] for call in db.add_once.await_args_list], [
                         ("Bosses", activity, "Standard", "One", "111"),
                         ("Bosses", activity, "Standard", "One, Two", "111,222"),
