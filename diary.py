@@ -9,6 +9,7 @@ import logging
 import json
 import hashlib
 import re
+import os
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
@@ -47,6 +48,24 @@ RULES = ((1,1,1,1),(2,2,1,2),(4,3,1,2))
 GROUPS = ("tob","cm","toa","solo")
 GROUP_LABELS = ("ToB","CoX CM","ToA","Inferno / Colo")
 logger = logging.getLogger("Novus Apex")
+
+def native_diary_owner(topic):
+    match=re.fullmatch(r"novus-native-ticket:v1:pvm-diary:([1-9][0-9]*)",topic or "")
+    return int(match.group(1)) if match else None
+
+def native_diary_marker(topic):
+    return (topic or "").startswith("novus-native-ticket:")
+
+def native_diary_receipt(message,channel_id,member_id):
+    # A user-authored message or copied topic is never a trusted handoff.
+    if message.author.id!=SYNC or message.webhook_id or message.channel.id!=channel_id:
+        return False
+    if not any(getattr(item,"custom_id",None)=="novus:ticket:v1:archive" and not getattr(item,"disabled",True)
+               for row in message.components for item in row.children):
+        return False
+    return any(e.title=="NOVUS | PvM Diary Application" and
+               any(f.name=="Applicant" and f.value==f"<@{member_id}>" for f in e.fields)
+               for e in message.embeds)
 
 def diary_topic_owner(topic):
     match=re.fullmatch(r"Ticket #\d+\s+-\s+Type:\s*.+?\s+-\s+Created by:\s*<@!?(\d+)>\s*",topic or "",re.I)
@@ -409,6 +428,8 @@ class DiaryCog(commands.Cog):
             await self.save_ticket(ch.id,member_id,msg.id,tier)
 
     async def approve_rank(self,i,member_id,tier,shown):
+        if native_diary_marker(getattr(i.channel,"topic",None)):
+            return await notice(i, False, "Native diary pilot: rank grants are disabled.",ephemeral=True)
         if not staff(i.user) or i.guild_id!=GUILD or await self.ticket_applicant(i.channel)!=member_id:
             return await notice(i, False, "Staff review ticket only.",ephemeral=True)
         if i.user.id==member_id:
@@ -541,8 +562,6 @@ class DiaryCog(commands.Cog):
         if getattr(best,"proof_review_pending",False):
             checks.append("⚠️ Previously awarded rank evidence was replaced; staff review required. Earned rank retained.")
         e.add_field(name="Diary Status",value="\n".join(checks),inline=False)
-        if ticket:
-            e.add_field(name="Useful Commands",value="`/diary` Personal progress • `/mypbs` Approved PBs\n`/pbproof` Replacement proof • `!pbrules` PB rules",inline=False)
         e.remove_footer()
         e.timestamp = datetime.now(timezone.utc)
         return e
@@ -582,6 +601,26 @@ class DiaryCog(commands.Cog):
                 return None
             if not m.bot:
                 ids.append(m)
+        if native_diary_marker(ch.topic):
+            expected=native_diary_owner(ch.topic)
+            # This adapter is disabled unless the same explicit pilot applicant
+            # is configured on Apex; no native production grants in this PR.
+            pilot=os.environ.get("NATIVE_DIARY_PILOT_USER_ID","")
+            if not expected or pilot!=str(expected) or len(ids)!=1 or ids[0].id!=expected:
+                return None
+            candidate=ids[0]
+            if not member_role(candidate) or not ch.permissions_for(candidate).view_channel or not ch.permissions_for(candidate).send_messages:
+                return None
+            saved=await self.store.one("SELECT member FROM diary_ticket_previews WHERE channel=?",(ch.id,))
+            if saved and saved["member"]!=expected:
+                return None
+            async for message in ch.history(limit=30,oldest_first=True):
+                elapsed=(message.created_at-ch.created_at).total_seconds()
+                if elapsed>600:
+                    break
+                if elapsed>=0 and native_diary_receipt(message,ch.id,expected):
+                    return expected
+            return None
         opener=diary_topic_owner(ch.topic)
         saved=await self.store.one("SELECT member FROM diary_ticket_previews WHERE channel=?",(ch.id,))
         # Prefer the verified existing applicant, not the number of invited people.
