@@ -1,0 +1,208 @@
+{
+  "version": "council-draft-2026-12-10",
+  "approved": false,
+  "activation": {
+    "observe": false,
+    "award": false,
+    "promote": false,
+    "discord_post": false
+  },
+  "drop": {
+    "gp_per_point": 1000000,
+    "minimum_points": 2,
+    "maximum_points_per_member": 200,
+    "manual_window_days": 7
+  },
+  "rank_gates": [
+    {
+      "rank": "squire",
+      "months": 0,
+      "points": 0,
+      "approval": "existing"
+    },
+    {
+      "rank": "duellist",
+      "months": 1,
+      "points": null,
+      "approval": "automatic"
+    },
+    {
+      "rank": "inquisitor",
+      "months": 3,
+      "points": null,
+      "approval": "automatic"
+    },
+    {
+      "rank": "expert",
+      "months": 6,
+      "points": null,
+      "approval": "automatic"
+    },
+    {
+      "rank": "knight",
+      "months": 9,
+      "points": null,
+      "approval": "automatic"
+    },
+    {
+      "rank": "paladin",
+      "months": 12,
+      "points": null,
+      "approval": "automatic"
+    },
+    {
+      "rank": "templar",
+      "months": 18,
+      "points": null,
+      "approval": "staff"
+    },
+    {
+      "rank": "sovereign",
+      "months": 24,
+      "points": null,
+      "approval": "staff"
+    },
+    {
+      "rank": "ascendant",
+      "months": 36,
+      "points": null,
+      "approval": "council_founder"
+    }
+  ],
+  "skill_gates": [
+    {
+      "rank": "challenger",
+      "months": 3,
+      "points": null,
+      "achievement": "diary_4"
+    },
+    {
+      "rank": "vanguard",
+      "months": 3,
+      "points": null,
+      "achievement": "diary_7"
+    },
+    {
+      "rank": "paragon",
+      "months": 3,
+      "points": null,
+      "achievement": "diary_10"
+    },
+    {
+      "rank": "master",
+      "months": 3,
+      "points": null,
+      "achievement": "master_ca"
+    },
+    {
+      "rank": "grandmaster",
+      "months": 3,
+      "points": null,
+      "achievement": "grandmaster_ca"
+    }
+  ],
+  "community": {
+    "raid_kc": null,
+    "boss_kc": null,
+    "botw_participation": 25,
+    "rotw_participation": 25,
+    "botw_winner": 50,
+    "rotw_winner": 50,
+    "winner_stacks": null,
+    "geotw_attendance": 20,
+    "event_host": 30,
+    "learner_raid_teacher": 25,
+    "successful_recruitment": 50,
+    "bingo": null,
+    "special_events": null,
+    "server_boost": 0
+  },
+  "minimum_gp_millions": {
+    "cox": {
+      "prayer scrolls": 20,
+      "twisted buckler": 50,
+      "dragon hunter crossbow": 80,
+      "ancestral pieces": 80,
+      "dinh's bulwark": 100,
+      "dragon claws": 100,
+      "elder maul": 100,
+      "kodai insignia": 150
+    },
+    "tob": {
+      "avernic defender hilt": 40,
+      "justiciar pieces": 50,
+      "sanguinesti staff": 100,
+      "ghrazi rapier": 75
+    },
+    "toa": {
+      "lightbearer": 15,
+      "osmumten's fang": 25,
+      "elidinis' ward": 25,
+      "masori pieces": 60
+    },
+    "tfa": {
+      "rondache": 30,
+      "zorya's tome": 50
+    },
+    "nightmare": {
+      "nightmare staff": 50,
+      "inquisitor's great helm": 50,
+      "inquisitor's hauberk": 75,
+      "inquisitor's plateskirt": 75,
+      "inquisitor's mace": 150,
+      "orbs": 100
+    },
+    "yama": {
+      "soulflame horn": 30,
+      "oathplate pieces": 100
+    },
+    "dt2": {
+      "virtus mask": 20,
+      "virtus robe top": 40,
+      "virtus robe bottom": 30,
+      "vestiges": 50,
+      "soulreaper axe components": 75
+    },
+    "colosseum": {
+      "sunfire fanatic pieces": 5,
+      "tonalztics of ralos": 75
+    },
+    "nex": {
+      "ancient hilt": 50,
+      "zaryte vambraces": 100,
+      "torva pieces": 150
+    }
+  },
+  "megarares": [
+    "twisted bow",
+    "scythe of vitur",
+    "tumeken's shadow",
+    "obligator"
+  ],
+  "fixed_points": {
+    "pvm pet": 100,
+    "skilling pet": 50,
+    "twisted ancestral kit": 50,
+    "metamorphic dust": 75,
+    "sanguine ornament kit": 100,
+    "holy ornament kit": 100,
+    "sanguine dust": 100,
+    "zulrah mutagen": 50,
+    "fang ornament kit": 100,
+    "infernal cape": 100,
+    "dizana's quiver": 100,
+    "blorva": null,
+    "radiant oathplate": null,
+    "master ca": null,
+    "grandmaster ca": null
+  },
+  "transition": {
+    "grandfather": true,
+    "retroactive_achievements": null,
+    "prior_pets": null,
+    "repeat_pets_kits": null,
+    "historical_drops": false,
+    "historical_kc": false,
+    "historical_events": false
+  }
+}
