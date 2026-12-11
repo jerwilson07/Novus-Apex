@@ -113,3 +113,20 @@ class VettingTests(unittest.TestCase):
             safe_dynamic_config({"lootWebhook":"https://example.invalid"})
         with self.assertRaises(ValueError):
             safe_dynamic_config({"lootNotifMessage":"https://example.invalid"})
+
+    def test_canonical_display_and_stable_wom_index(self):
+        from contributions_dink_vetting import RegistrySnapshot
+        event=parse_loot(loot())
+        snapshot=RegistrySnapshot({"generated_at":1000,"complete":True,"accounts":[
+            {"rsn":"Vecs","wom_username":"vecs","wom_id":1,"discord_id":2,"active":True}]},now=1000)
+        result=snapshot.vet(event)
+        self.assertEqual(result["recipient_rsn"],"Vecs")
+        self.assertEqual(result["recipient_wom_id"],1)
+        self.assertEqual(snapshot.by_wom_id[1].discord_id,2)
+        renamed=RegistrySnapshot({"generated_at":1000,"complete":True,"accounts":[
+            {"rsn":"NewName","wom_username":"newname","wom_id":1,"discord_id":2,"active":True}]},now=1000)
+        self.assertEqual(renamed.by_wom_id[1].discord_id,2)
+        self.assertEqual(renamed.vet(event)["status"],"ignored_nonmember")
+        with self.assertRaises(ValueError):
+            RegistrySnapshot({"generated_at":1000,"complete":True,"accounts":[
+                {"rsn":"Wrong","wom_username":"vecs","wom_id":1,"discord_id":2,"active":True}]},now=1000)
