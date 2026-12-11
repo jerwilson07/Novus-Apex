@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'contributions_*.py'
+      - 'contributions_ranking_draft.json'
       - 'tests/test_contributions.py'
       - '.github/workflows/contributions-checks.yml'
 permissions:
