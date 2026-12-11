@@ -56,11 +56,12 @@ def native_diary_owner(topic):
 def native_diary_marker(topic):
     return (topic or "").startswith("novus-native-ticket:")
 
-def native_diary_receipt(message,channel_id,member_id):
+def native_diary_receipt(message,channel_id,member_id,*,public=False):
     # A user-authored message or copied topic is never a trusted handoff.
     if message.author.id!=SYNC or message.webhook_id or message.channel.id!=channel_id:
         return False
-    if not any(getattr(item,"custom_id",None)=="novus:ticket:v1:archive" and not getattr(item,"disabled",True)
+    control="novus:ticket:v1:public-diary:archive" if public else "novus:ticket:v1:archive"
+    if not any(getattr(item,"custom_id",None)==control and not getattr(item,"disabled",True)
                for row in message.components for item in row.children):
         return False
     return any(e.title in ("NOVUS | PvM Diary Application","NOVUS | <:paragon:1537938580008206357> PvM Diary Application") and
@@ -428,8 +429,9 @@ class DiaryCog(commands.Cog):
             await self.save_ticket(ch.id,member_id,msg.id,tier)
 
     async def approve_rank(self,i,member_id,tier,shown):
-        if native_diary_marker(getattr(i.channel,"topic",None)):
-            return await notice(i, False, "Native diary pilot: rank grants are disabled.",ephemeral=True)
+        native=native_diary_marker(getattr(i.channel,"topic",None))
+        if native and (os.environ.get("NATIVE_DIARY_PUBLIC_GRANTS_ENABLED")!="true" or await self.ticket_applicant(i.channel,require_public=True)!=member_id):
+            return await notice(i, False, "Native diary rank grant is not authorized for this ticket.",ephemeral=True)
         if not staff(i.user) or i.guild_id!=GUILD or await self.ticket_applicant(i.channel)!=member_id:
             return await notice(i, False, "Staff review ticket only.",ephemeral=True)
         if i.user.id==member_id:
@@ -478,6 +480,10 @@ class DiaryCog(commands.Cog):
                 await self.store.conn.execute("INSERT OR REPLACE INTO diary_rank_awards VALUES (?,?,?,?,?,?,?)",(member_id,tier,i.user.id,i.channel_id,when,ids,"pending"))
                 await self.store.conn.commit()
             try:
+                if native:
+                    reviewer=await i.guild.fetch_member(i.user.id)
+                    if not staff(reviewer) or reviewer.id==member_id or os.environ.get("NATIVE_DIARY_PUBLIC_GRANTS_ENABLED")!="true" or await self.ticket_applicant(i.channel,require_public=True)!=member_id:
+                        return await notice(i, True, "Native diary authorization changed. No rank assigned.",ephemeral=True)
                 if role not in member.roles:
                     await member.add_roles(role,reason=f"Novus PvM Diary approved by {i.user.id}")
                 confirmed=await i.guild.fetch_member(member_id)
@@ -581,10 +587,22 @@ class DiaryCog(commands.Cog):
         best=await self.best(target.id)
         await notice(i, True, embed=self.embed(i.guild,target.id,best,0),view=DiaryView(self,target.id,best),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
-    async def ticket_applicant(self,ch):
+    async def ticket_applicant(self,ch,*,require_public=False):
         if not isinstance(ch,discord.TextChannel) or ch.guild.id!=GUILD or ch.category_id!=CATEGORY:
             return None
         guild=ch.guild
+        native=native_diary_marker(ch.topic)
+        if require_public and not native:
+            return None
+        if native:
+            try:
+                ch=await guild.fetch_channel(ch.id)
+            except discord.HTTPException:
+                return None
+            if not isinstance(ch,discord.TextChannel) or ch.category_id!=CATEGORY or not guild.chunked or not guild.me:
+                return None
+            if not native_diary_marker(ch.topic) or ch.overwrites_for(guild.default_role).view_channel is not False:
+                return None
         if ch.permissions_for(guild.default_role).view_channel:
             return None
         # Fail closed on broadly readable tickets.
@@ -603,12 +621,33 @@ class DiaryCog(commands.Cog):
                 ids.append(m)
         if native_diary_marker(ch.topic):
             expected=native_diary_owner(ch.topic)
-            # This adapter is disabled unless the same explicit pilot applicant
-            # is configured on Apex; no native production grants in this PR.
             pilot=os.environ.get("NATIVE_DIARY_PILOT_USER_ID","")
-            if not expected or pilot!=str(expected) or len(ids)!=1 or ids[0].id!=expected:
+            public=os.environ.get("NATIVE_DIARY_PUBLIC_ENABLED")=="true"
+            if not expected or len(ids)!=1 or ids[0].id!=expected or (not public and (require_public or pilot!=str(expected))):
                 return None
-            candidate=ids[0]
+            try:
+                candidate=await guild.fetch_member(expected)
+            except discord.HTTPException:
+                return None
+            if candidate.bot:
+                return None
+            allowed=set(STAFF)|{expected,SYNC,guild.me.id}
+            for target,overwrite in ch.overwrites.items():
+                if overwrite.view_channel is True and target.id not in allowed:
+                    return None
+            for bot_id in (SYNC,guild.me.id):
+                member=guild.get_member(bot_id)
+                if not member or not member.bot or ch.overwrites_for(member).view_channel is not True:
+                    return None
+                perms=ch.permissions_for(member)
+                if not (perms.view_channel and perms.send_messages and perms.read_message_history):
+                    return None
+            for member in guild.members:
+                if member.id==guild.owner_id or member.guild_permissions.administrator:
+                    continue
+                permitted=member.id in {expected,SYNC,guild.me.id} or bool({role.id for role in member.roles}&set(STAFF))
+                if ch.permissions_for(member).view_channel!=permitted:
+                    return None
             if not member_role(candidate) or not ch.permissions_for(candidate).view_channel or not ch.permissions_for(candidate).send_messages:
                 return None
             saved=await self.store.one("SELECT member FROM diary_ticket_previews WHERE channel=?",(ch.id,))
@@ -618,7 +657,11 @@ class DiaryCog(commands.Cog):
                 elapsed=(message.created_at-ch.created_at).total_seconds()
                 if elapsed>600:
                     break
-                if elapsed>=0 and native_diary_receipt(message,ch.id,expected):
+                if elapsed<0:
+                    continue
+                if public and native_diary_receipt(message,ch.id,expected,public=True):
+                    return expected
+                if not require_public and pilot==str(expected) and native_diary_receipt(message,ch.id,expected):
                     return expected
             return None
         opener=diary_topic_owner(ch.topic)
