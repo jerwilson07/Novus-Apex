@@ -1,0 +1,102 @@
+"""Shared Dink pilot vetting. Trusted registry snapshots are supplied out of band.
+
+Never enroll identities based on inbound webhook claims. A matching registry and
+account fingerprint establishes consistency, not proof that a drop happened.
+"""
+from dataclasses import dataclass
+from pathlib import Path
+import json
+import re
+import time
+from contributions_policy import normalize_rsn, positive_int
+
+@dataclass(frozen=True)
+class RegistryAccount:
+    rsn: str
+    wom_id: int
+    discord_id: int
+    active: bool
+    fingerprint: str | None
+
+class RegistrySnapshot:
+    def __init__(self, document, now=None, max_age=900):
+        now=int(time.time()) if now is None else now
+        stamp=document["generated_at"]
+        if type(stamp) is not int or not 0<=now-stamp<=max_age:
+            raise ValueError("Registry snapshot stale or future")
+        if document.get("complete") is not True:
+            raise ValueError("Incomplete registry")
+        self.accounts={}
+        wom_ids=set()
+        fingerprints=set()
+        for row in document["accounts"]:
+            name=normalize_rsn(row["rsn"])
+            wom,discord=row["wom_id"],row["discord_id"]
+            fp=row.get("fingerprint")
+            if not positive_int(wom) or not positive_int(discord) or type(row["active"]) is not bool:
+                raise ValueError("Invalid registry identity")
+            if fp is not None and (not isinstance(fp,str) or not re.fullmatch("[0-9a-f]{64}",fp)):
+                raise ValueError("Invalid fingerprint")
+            if name in self.accounts or wom in wom_ids or (fp is not None and fp in fingerprints):
+                raise ValueError("Ambiguous registry identity")
+            self.accounts[name]=RegistryAccount(name,wom,discord,row["active"],fp)
+            wom_ids.add(wom)
+            if fp is not None:
+                fingerprints.add(fp)
+
+    @classmethod
+    def read(cls,path):
+        return cls(json.loads(Path(path).read_text(encoding="utf-8")))
+
+    def vet(self,event):
+        recipient=self.accounts.get(event["rsn"])
+        if recipient is None or not recipient.active:
+            return {"status":"ignored_nonmember","reasons":[]}
+        reasons=["client_report_not_independent_proof"]
+        if recipient.fingerprint is None:
+            reasons.append("unverified_account_fingerprint")
+        elif recipient.fingerprint!=event["account_fingerprint"]:
+            reasons.append("account_fingerprint_mismatch")
+        if event["kill_count"] is None:
+            reasons.append("missing_kill_count")
+        roster=event["party"]
+        members=[]
+        unresolved=[]
+        if roster is None:
+            reasons.append("missing_party_not_solo")
+        else:
+            for name in roster:
+                account=self.accounts.get(name)
+                if account and account.active:
+                    members.append({"rsn":name,"discord_id":account.discord_id,"wom_id":account.wom_id})
+                else:
+                    # An absent registry entry is not conclusive proof of guest
+                    # status (e.g. pending rename), so hold for independent review.
+                    unresolved.append(name)
+            if unresolved:
+                reasons.append("unresolved_party_members")
+            if len({m["discord_id"] for m in members})!=len(members):
+                reasons.append("multiple_accounts_same_member")
+        return {"status":"observation_needs_review","reasons":reasons,
+                "recipient_wom_id":recipient.wom_id,"recipient_discord_id":recipient.discord_id,
+                "reported_team_size":len(roster) if roster else None,
+                "registered_party_members":members,"unresolved_party_members":unresolved}
+
+def safe_dynamic_config(settings):
+    """Only harmless pilot fields; no webhook tokens or URL overrides served.
+
+    Test Dink merge semantics before serving any webhook configuration.
+    Existing Discord destinations must remain untouched.
+    """
+    allowed={"lootEnabled":bool,"lootSendImage":bool,"minLootValue":int,
+             "lootImageMinValue":int,"lootNotifMessage":str}
+    if not isinstance(settings,dict) or not settings:
+        raise ValueError("Empty or invalid pilot config")
+    for key,value in settings.items():
+        if key not in allowed or type(value) is not allowed[key]:
+            raise ValueError("Unexpected pilot setting")
+        if type(value) is int and not 0<=value<=2**31-1:
+            raise ValueError("Invalid threshold")
+        if type(value) is str and (len(value)>500 or "http" in value.lower()):
+            raise ValueError("Invalid message")
+    return dict(settings)
