@@ -290,3 +290,31 @@ def preview_member_progress(current_rank, completed_months, points, *,
         "approval_required": check["approval"] in ("staff","moderator_or_higher","council_founder"),
     }
     return result
+
+
+def preview_trial_approval(pathway, completed_months, points, *,
+                           verified_active_trial=False, pathway_completed=False,
+                           config=None):
+    """Offline conditional Council proposal; no roles or ledger writes."""
+    config=load_draft() if config is None else config
+    rule=config["trial_membership"]
+    if rule["activation"] is not False or config.get("approved") is not False:
+        raise ValueError("Trial proposal must remain offline")
+    if pathway not in rule["eligible_pathways"]:
+        raise ValueError("Unknown trial pathway")
+    gate=next(g for g in config["rank_gates"] if g["rank"]==rule["approval_rank"])
+    if (verified_active_trial is not True
+            or type(completed_months) is not int or completed_months<0
+            or type(points) is not int or points<0
+            or type(gate["months"]) is not int or gate["months"]<0
+            or type(gate["points"]) is not int or gate["points"]<0
+            or type(pathway_completed) is not bool):
+        return {"status":"pending_policy_or_evidence"}
+    months_remaining=max(0,gate["months"]-completed_months)
+    points_remaining=max(0,gate["points"]-points)
+    ready=not months_remaining and not points_remaining and pathway_completed
+    return {"status":"review_required" if ready else "not_eligible",
+            "current_rank":rule["entry_rank"],"target_rank":rule["approval_rank"],
+            "months_remaining":months_remaining,"points_remaining":points_remaining,
+            "pathway_completed":pathway_completed,"staff_approval_required":True,
+            "deadline_policy":rule["deadline_policy"]}

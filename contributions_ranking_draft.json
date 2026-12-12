@@ -290,5 +290,31 @@
     ],
     "permanent_achievement_once_per_member": true,
     "ca_rewards_stack": true
+  },
+  "trial_membership": {
+    "status": "conditional_council_proposal",
+    "activation": false,
+    "condition": "retire_gnome_child_trial_rank_icon",
+    "entry_rank": "squire",
+    "entry_icon": "bronze_scimitar",
+    "replaces_trial_icon": "gnome_child",
+    "approval_rank": "duellist",
+    "approval_icon": "iron_scimitar",
+    "require_completed_months_from_trial_join": true,
+    "require_pathway_completion": true,
+    "eligible_pathways": [
+      "kc_requirements",
+      "raid_prep_program",
+      "raid_trial"
+    ],
+    "require_verified_trial_identity": true,
+    "trial_points_eligible": true,
+    "require_reviewed_points": true,
+    "carry_approved_trial_points_to_member": true,
+    "require_staff_approval": true,
+    "direct_entry_unchanged": true,
+    "deadline_policy": "pending_council_alignment",
+    "completed_pathway_before_month": "retain_trial_pending_tenure_and_points_proposed",
+    "notes": "Conditional on retiring Gnome Child as visible trial rank/icon. Trial and Squire share the bronze icon; retain separate internal access state. A trial transitions to Member and Duellist only after tenure and points gates, pathway completion and staff approval. The existing two-week Raid Trial pathway deadline may precede the one-month rank gate; Council must decide how to handle this before activation."
   }
 }
