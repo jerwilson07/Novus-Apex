@@ -27,7 +27,14 @@
       "no_self_approval": true,
       "atomic_awards": true,
       "require_claimed_rewards": true,
-      "retain_original_evidence": true
+      "retain_original_evidence": true,
+      "embed_accent": "#00A8E1",
+      "denied_card": "delete_after_durable_audit",
+      "denial_reason_required": true,
+      "denial_reason_private": true,
+      "notify_submitter": "dm_reason",
+      "retain_denied_evidence_private": true,
+      "denial_award_points": 0
     }
   },
   "rank_gates": [
