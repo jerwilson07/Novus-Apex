@@ -218,17 +218,18 @@ class RankingSystemTests(unittest.TestCase):
     def test_prestige_requires_review(self):
         from contributions_ranking_preview import load_draft,preview_rank
         c=load_draft()
+        evidence={"ca_tier":"grandmaster","raid_kc":dict.fromkeys(("cox_cm","tob_hm","toa_expert","tfa"),100)}
         self.assertEqual(preview_rank("paladin",12,5000,verified_active=True,config=c)["status"],"eligible_preview")
-        self.assertEqual(preview_rank("templar",18,8000,verified_active=True,config=c)["status"],"review_required")
-        self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c)["approval"],"council_founder")
-        self.assertEqual(preview_rank("templar",18,8000,verified_active=True,config=c)["approval"],"moderator_or_higher")
-        self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c)["approval"],"council_founder")
-        self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c)["status"],"review_required")
-        self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c)["status"],"review_required")
+        self.assertEqual(preview_rank("templar",18,8000,verified_active=True,config=c,**evidence)["status"],"review_required")
+        self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c,**evidence)["approval"],"council_founder")
+        self.assertEqual(preview_rank("templar",18,8000,verified_active=True,config=c,**evidence)["approval"],"moderator_or_higher")
+        self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c,**evidence)["approval"],"council_founder")
+        self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c,**evidence)["status"],"review_required")
+        self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c,**evidence)["status"],"review_required")
         self.assertEqual(preview_rank("paragon",3,3500,verified_active=True,config=c)["status"],"not_eligible")
         self.assertEqual(preview_rank("paragon",3,3500,verified_active=True,achievement_verified=True,config=c)["status"],"review_required")
-        self.assertEqual(preview_rank("templar",17,8000,verified_active=True,config=c)["status"],"not_eligible")
-        self.assertEqual(preview_rank("templar",18,7999,verified_active=True,config=c)["status"],"not_eligible")
+        self.assertEqual(preview_rank("templar",17,8000,verified_active=True,config=c,**evidence)["status"],"not_eligible")
+        self.assertEqual(preview_rank("templar",18,7999,verified_active=True,config=c,**evidence)["status"],"not_eligible")
 
     def test_membership_thresholds_require_both_gates(self):
         from contributions_ranking_preview import load_draft,preview_rank
@@ -239,7 +240,8 @@ class RankingSystemTests(unittest.TestCase):
         self.assertEqual([(g["rank"],g["months"],g["points"]) for g in c["rank_gates"]],expected)
         for rank,months,points in expected[1:]:
             status="review_required" if rank in ("templar","sovereign","ascendant") else "eligible_preview"
-            self.assertEqual(preview_rank(rank,months,points,verified_active=True)["status"],status)
+            evidence={"ca_tier":"grandmaster","raid_kc":dict.fromkeys(("cox_cm","tob_hm","toa_expert","tfa"),100)}
+            self.assertEqual(preview_rank(rank,months,points,verified_active=True,**evidence)["status"],status)
             self.assertEqual(preview_rank(rank,months-1,points,verified_active=True)["status"],"not_eligible")
             self.assertEqual(preview_rank(rank,months,points-1,verified_active=True)["status"],"not_eligible")
             self.assertEqual(preview_rank(rank,months,points,verified_active=False)["status"],"pending_policy_or_evidence")
@@ -258,6 +260,39 @@ class RankingSystemTests(unittest.TestCase):
                 self.assertEqual(preview_rank(rank,months,points-1,verified_active=True,achievement_verified=True)["status"],"not_eligible")
                 self.assertEqual(preview_rank(rank,months,points,verified_active=True,achievement_verified=False)["status"],"not_eligible")
                 self.assertEqual(preview_rank(rank,months,points,verified_active=False,achievement_verified=True)["status"],"pending_policy_or_evidence")
+
+    def test_prestige_requires_ca_and_each_raid_independently(self):
+        from contributions_ranking_preview import load_draft,preview_rank
+        c=load_draft()
+        raids=("cox_cm","tob_hm","toa_expert","tfa")
+        for rank,months,points,tier,kc in (
+            ("templar",18,8000,"master",25),
+            ("sovereign",24,12000,"master",50),
+            ("ascendant",24,20000,"grandmaster",100),
+        ):
+            with self.subTest(rank=rank):
+                gate=next(g for g in c["rank_gates"] if g["rank"]==rank)
+                self.assertEqual(gate["minimum_ca_tier"],tier)
+                self.assertEqual(gate["minimum_raid_kc"],dict.fromkeys(raids,kc))
+                valid=dict.fromkeys(raids,kc)
+                def check(ca=tier,counts=valid):
+                    return preview_rank(rank,months,points,verified_active=True,ca_tier=ca,raid_kc=counts)
+                self.assertEqual(check()["status"],"review_required")
+                self.assertEqual(check("grandmaster")["status"],"review_required")
+                self.assertEqual(check("elite")["status"],"not_eligible")
+                self.assertEqual(check(None)["status"],"pending_policy_or_evidence")
+                for raid in raids:
+                    short=dict.fromkeys(raids,kc*10)
+                    short[raid]=kc-1
+                    result=check(counts=short)
+                    self.assertEqual(result["status"],"not_eligible")
+                    self.assertEqual(result["raid_kc_remaining"][raid],1)
+                    missing=dict(valid)
+                    del missing[raid]
+                    self.assertEqual(check(counts=missing)["status"],"pending_policy_or_evidence")
+                    self.assertEqual(check(counts={**valid,raid:True})["status"],"pending_policy_or_evidence")
+                if rank=="ascendant":
+                    self.assertEqual(check("master")["status"],"not_eligible")
 
 if __name__=="__main__":
     unittest.main()

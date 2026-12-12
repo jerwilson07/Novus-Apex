@@ -54,19 +54,40 @@
       "rank": "templar",
       "months": 18,
       "points": 8000,
-      "approval": "moderator_or_higher"
+      "approval": "moderator_or_higher",
+      "minimum_ca_tier": "master",
+      "minimum_raid_kc": {
+        "cox_cm": 25,
+        "tob_hm": 25,
+        "toa_expert": 25,
+        "tfa": 25
+      }
     },
     {
       "rank": "sovereign",
       "months": 24,
       "points": 12000,
-      "approval": "council_founder"
+      "approval": "council_founder",
+      "minimum_ca_tier": "master",
+      "minimum_raid_kc": {
+        "cox_cm": 50,
+        "tob_hm": 50,
+        "toa_expert": 50,
+        "tfa": 50
+      }
     },
     {
       "rank": "ascendant",
       "months": 24,
       "points": 20000,
-      "approval": "council_founder"
+      "approval": "council_founder",
+      "minimum_ca_tier": "grandmaster",
+      "minimum_raid_kc": {
+        "cox_cm": 100,
+        "tob_hm": 100,
+        "toa_expert": 100,
+        "tfa": 100
+      }
     }
   ],
   "skill_gates": [

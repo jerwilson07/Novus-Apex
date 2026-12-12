@@ -72,7 +72,7 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     return {"status":"preview","effective_gp":gp*quantity,"team_size":len(party),
             "awards":{i:points for i in sorted(ids)} if points>=minimum else {}}
 
-def preview_rank(rank,completed_months,points,*,verified_active=False,achievement_verified=False,config=None):
+def preview_rank(rank,completed_months,points,*,verified_active=False,achievement_verified=False,ca_tier=None,raid_kc=None,config=None):
     """Check a single rank gate; existing tenure rules remain Sync's authority.
     Staff approvals are never granted here. Null thresholds stay unresolved.
     """
@@ -90,8 +90,25 @@ def preview_rank(rank,completed_months,points,*,verified_active=False,achievemen
     missing_months=max(0,gate["months"]-completed_months)
     missing_points=max(0,required-points)
     achievement_ok="achievement" not in gate or achievement_verified is True
-    if missing_months or missing_points or not achievement_ok:
+    # Prestige evidence must be verified by the caller, from one eligible account.
+    # Missing/invalid data must never qualify a member; do not infer KC or CA tier.
+    tiers={"easy":1,"medium":2,"hard":3,"elite":4,"master":5,"grandmaster":6}
+    minimum_tier=gate.get("minimum_ca_tier")
+    required_raids=gate.get("minimum_raid_kc",{})
+    if minimum_tier is not None and minimum_tier not in tiers:
+        raise ValueError("Invalid CA tier gate")
+    if not isinstance(required_raids,dict) or any(type(v) is not int or v<=0 for v in required_raids.values()):
+        raise ValueError("Invalid raid gate")
+    ca_known=minimum_tier is None or (isinstance(ca_tier,str) and ca_tier in tiers)
+    ca_ok=minimum_tier is None or (ca_known and tiers[ca_tier]>=tiers[minimum_tier])
+    raid_remaining={}
+    for key,minimum in required_raids.items():
+        value=raid_kc.get(key) if isinstance(raid_kc,dict) else None
+        raid_remaining[key]=max(0,minimum-value) if type(value) is int and value>=0 else None
+    if missing_months or missing_points or not achievement_ok or (ca_known and not ca_ok) or any(v is not None and v>0 for v in raid_remaining.values()):
         status="not_eligible"
+    elif not ca_known or any(v is None for v in raid_remaining.values()):
+        status="pending_policy_or_evidence"
     elif gate.get("approval")=="existing":
         status="existing_membership_only"
     elif gate.get("approval") in ("staff","moderator_or_higher","council_founder") or "achievement" in gate:
@@ -99,4 +116,5 @@ def preview_rank(rank,completed_months,points,*,verified_active=False,achievemen
     else:
         status="eligible_preview"
     return {"status":status,"months_remaining":missing_months,"points_remaining":missing_points,
-            "achievement_verified":achievement_ok,"approval":gate.get("approval","existing_skill_workflow")}
+            "achievement_verified":achievement_ok,"approval":gate.get("approval","existing_skill_workflow"),
+            "ca_requirement_met":ca_ok,"raid_kc_remaining":raid_remaining}
