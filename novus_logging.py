@@ -134,7 +134,7 @@ def start_logged_task(coro, *, name):
 # Shared Novus UI policy. Use the pinned Novus animated status emoji.
 _UI_CLIENT = None
 from novus_config import GUILD_ID as _NOVUS_GUILD, NOVUS_CHECK
-STATUS_X = "✖️"
+STATUS_X = "❌"
 STATUS_WARNING = "⚠️"
 
 def bind_novus_ui(client):
@@ -146,7 +146,7 @@ _LEGACY_CHECKS = ("✅", "✔️", "✔", "✓", ":white_check_mark:", ":heavy_c
 def replace_status_marks(value):
     for mark in _LEGACY_CHECKS:
         value = value.replace(mark, NOVUS_CHECK)
-    for mark in ("❌", "✗", "✘", ":x:", ":heavy_multiplication_x:"):
+    for mark in ("✖️", "✖", "✗", "✘", ":x:", ":heavy_multiplication_x:"):
         value = value.replace(mark, STATUS_X)
     return value.replace(":warning:", STATUS_WARNING)
 
@@ -319,7 +319,7 @@ async def migrate_existing_checks(client):
             return {k:replace_fields(v) if k not in ("url","icon_url","proxy_url") else v for k,v in value.items()}
         return value
     def contains_component_check(message):
-        return any(any(mark in json.dumps(c.to_dict(), ensure_ascii=False) for mark in (*_LEGACY_CHECKS, "❌")) for c in message.components)
+        return any(any(mark in json.dumps(c.to_dict(), ensure_ascii=False) for mark in (*_LEGACY_CHECKS, "✖️", "✖")) for c in message.components)
     channels = {c.id:c for c in list(guild.text_channels) + list(guild.threads)}
     try:
         for thread in await guild.active_threads():
