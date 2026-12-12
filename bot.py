@@ -32,7 +32,7 @@ GENERAL_CHAT_ID=int(os.getenv("PB_GENERAL_CHAT_CHANNEL_ID",str(DEFAULT_GENERAL_C
 DBPATH=os.getenv("DATABASE_PATH","novus_pb.sqlite3")
 STAFF_ROLES={int(s) for s in os.getenv("STAFF_ROLE_IDS","").split(",") if s.strip().isdigit()}
 GOLD=0xEAC17B
-from apex_branding import load_branding, DEFAULT_ACCENT
+from apex_branding import load_branding, DEFAULT_ACCENT, live_accent
 TOP10_ACCENT=DEFAULT_ACCENT
 BLUE=0x57B7FF
 RED=0xD94A4A
@@ -7691,6 +7691,47 @@ async def apexconfig(i:discord.Interaction,panel:app_commands.Choice[str]):
  except (ValueError,discord.HTTPException):
   logging.exception("Apex targeted refresh withheld or unverified")
   await i.followup.send("Refresh could not be verified. No new post was created.",ephemeral=True)
+
+
+
+
+APEX_BRANDING_LOCK=asyncio.Lock()
+
+@bot.tree.command(name="apexbranding",description="Inspect or update Top 10 colors without restarting")
+@app_commands.guild_only()
+@app_commands.default_permissions(administrator=True)
+@app_commands.describe(color="New hexadecimal color; omit to inspect current revision",
+ expected_revision="Current revision from status",reason="Audit reason for the change")
+async def apexbranding(i:discord.Interaction,color:str=None,expected_revision:int=-1,reason:str=""):
+ global TOP10_ACCENT
+ if i.guild_id!=NOVUS_GUILD_ID or i.channel_id!=1532835276567613531:
+  return await i.response.send_message("Founder/Council in mod-chat only.",ephemeral=True)
+ await i.response.defer(ephemeral=True,thinking=True)
+ try:
+  async with APEX_BRANDING_LOCK:
+   actor=await i.guild.fetch_member(i.user.id)
+   if actor.bot or not COUNCIL_IDS&{r.id for r in actor.roles}:
+    return await i.followup.send("Founder/Council only.",ephemeral=True)
+   revision,accent=await asyncio.to_thread(live_accent,DBPATH,expected_revision=expected_revision,
+    color=color,actor_id=actor.id,reason=reason)
+   if color is None:
+    return await i.followup.send(f"Revision {revision} | #{accent:06X}. To change, supply this revision, color and reason.",ephemeral=True)
+   TOP10_ACCENT=accent
+   results=[]
+   for target in ("overall","raids"):
+    try:
+     message_id=await refresh_apex_top10(i.guild_id,target)
+     results.append(f"{target}: existing message {message_id} refreshed")
+    except Exception:
+     logging.exception("Apex live branding refresh unverified panel=%s revision=%s",target,revision)
+     results.append(f"{target}: not verified; retry /apexconfig")
+   logging.info("Apex live branding revision=%s accent=#%06X actor=%s",revision,accent,actor.id)
+   await i.followup.send(f"Saved revision {revision} | #{accent:06X}.\n"+"\n".join(results),ephemeral=True)
+ except ValueError as exc:
+  await i.followup.send(str(exc),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+ except Exception:
+  logging.exception("Apex live branding request failed")
+  await i.followup.send("Operation not fully verified; inspect current revision before retrying.",ephemeral=True)
 
 
 @bot.tree.command(name="pbpanel",description="Create or refresh the persistent PB panel in this channel")
