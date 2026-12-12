@@ -1,5 +1,5 @@
 {
-  "version": "council-draft-2026-12-10",
+  "version": "council-draft-2026-12-12",
   "approved": false,
   "activation": {
     "observe": false,
@@ -23,49 +23,49 @@
     {
       "rank": "duellist",
       "months": 1,
-      "points": null,
+      "points": 100,
       "approval": "automatic"
     },
     {
       "rank": "inquisitor",
       "months": 3,
-      "points": null,
+      "points": 300,
       "approval": "automatic"
     },
     {
       "rank": "expert",
       "months": 6,
-      "points": null,
+      "points": 600,
       "approval": "automatic"
     },
     {
       "rank": "knight",
       "months": 9,
-      "points": null,
+      "points": 1000,
       "approval": "automatic"
     },
     {
       "rank": "paladin",
       "months": 12,
-      "points": null,
+      "points": 1500,
       "approval": "automatic"
     },
     {
       "rank": "templar",
       "months": 18,
-      "points": null,
+      "points": 2500,
       "approval": "staff"
     },
     {
       "rank": "sovereign",
       "months": 24,
-      "points": null,
+      "points": 4000,
       "approval": "staff"
     },
     {
       "rank": "ascendant",
       "months": 36,
-      "points": null,
+      "points": 6500,
       "approval": "council_founder"
     }
   ],
