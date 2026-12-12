@@ -1,5 +1,5 @@
 """Private milestone skill estimates; no gameplay, rank changes or raw-sheet reads."""
-import asyncio, json, logging, re, os
+import asyncio, json, logging, re
 from io import BytesIO
 from datetime import datetime, timezone
 from urllib.parse import quote

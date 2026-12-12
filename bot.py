@@ -10,7 +10,7 @@ from discord.ext import commands
 from dotenv import load_dotenv
 from novus_logging import check, notice, bind_novus_ui, start_check_migration
 from novus_logging import (LoggedCommandTree, LoggedModal, LoggedView, configure_logging,
-                           report_interaction_error, handle_interaction_error, start_logged_task)
+                           handle_interaction_error, start_logged_task)
 from novus_config import (GUILD_ID as NOVUS_GUILD_ID, GENERAL_CHAT_ID as DEFAULT_GENERAL_CHAT_ID,
                           COUNCIL_IDS, NOVUS_ADDED_BOSS_EMOJIS, NOVUS_PB_TROPHY_IDS)
 from proof_archive import (
@@ -3393,7 +3393,6 @@ class RaidBrowser(PBLayoutView):
   activity=activities[raid_index]
   variants=RAIDS[activity]
   variant_index%=len(variants)
-  variant=variants[variant_index]
   results=await store.ranking(g,"Raids",activity,variants[variant_index])
   return cls(g,raid_index,variant_index,results)
 
@@ -5078,7 +5077,6 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
    )
  if choice=="request" and r["status"]=="awaiting_proof":
   return await notice(i, False, "Already awaiting proof.",ephemeral=True)
- previous_leader=(await store.best_approved(i.guild_id,r["category"],r["activity"],r["variant"])) if choice=="approve" else None
  target={"approve":"approved","deny":"denied","request":"awaiting_proof"}[choice]
  if not await store.change(sid,r["status"],target,i.user.id,pb_date=normalized_date,expected_proof=r["proof"] if choice=="approve" else None):
   return await notice(i, False, "Another reviewer updated this record.",ephemeral=True)
@@ -5261,7 +5259,7 @@ async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
  if proof and not valid_url(proof):
   return await pb_submission_error(i, False, "Provide an HTTP(S) proof link, or add proof later with /pbproof.",ephemeral=True)
 
- try:ch=bot.get_channel(REVIEW_ID) or await bot.fetch_channel(REVIEW_ID)
+ try:bot.get_channel(REVIEW_ID) or await bot.fetch_channel(REVIEW_ID)
  except discord.HTTPException:return await pb_submission_error(i, False, "Staff review channel not available.",ephemeral=True)
 
  await i.response.defer(thinking=True,ephemeral=True)
