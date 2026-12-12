@@ -31,6 +31,7 @@ class MembershipSnapshot:
     roster: tuple[RosterAccount, ...]
     links: tuple[AccountLink, ...]
     active_discord_ids: frozenset[int]
+    ineligible_wom_ids: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -94,13 +95,16 @@ def preview_allocation(evidence, total_gp, snapshot, now, *,
                 if link.discord_id in primaries:
                     return Allocation("membership_conflict")
                 primaries[link.discord_id] = link.wom_id
-        if any(not positive_int(mid) for mid in snapshot.active_discord_ids):
+        if (any(not positive_int(mid) for mid in snapshot.active_discord_ids)
+                or any(not positive_int(wid) or wid not in by_wom or wid in owners for wid in snapshot.ineligible_wom_ids)):
             return Allocation("membership_conflict")
     except (AttributeError, TypeError, ValueError):
         return Allocation("membership_conflict")
     def resolve(name):
         wom_id = by_name.get(name)
         if wom_id is None:
+            return None
+        if wom_id in snapshot.ineligible_wom_ids:
             return None
         owner = owners.get(wom_id)
         if owner is None:

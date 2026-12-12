@@ -8,6 +8,7 @@ on:
       - 'tests/test_contributions.py'
       - 'tests/test_dink_receiver.py'
       - 'tests/test_contributions_party.py'
+      - 'tests/test_contributions_membership.py'
       - '.github/workflows/contributions-checks.yml'
 permissions:
   contents: read
@@ -23,3 +24,5 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_dink_receiver.py'
 
       - run: python -m unittest discover -s tests -p 'test_contributions_party.py'
+
+      - run: python -m unittest discover -s tests -p 'test_contributions_membership.py'
