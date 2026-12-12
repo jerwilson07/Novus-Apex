@@ -323,5 +323,35 @@ class RankingSystemTests(unittest.TestCase):
         raids["cox_cm"]=24
         self.assertEqual(preview_rank("templar",18,8000,verified_active=True,ca_tier="master",raid_kc=raids,config=c)["status"],"not_eligible")
 
+    def test_launch_membership_cap_and_ca_exceptions(self):
+        from contributions_ranking_preview import preview_rank_transition
+        active={"held_at_launch":True,"verified_active":True}
+        for rank in ("squire","duellist","inquisitor"):
+            self.assertEqual(preview_rank_transition(rank,**active),{"status":"grandfathered","starting_rank":rank})
+        for rank in ("expert","knight","paladin","templar","sovereign","ascendant"):
+            self.assertEqual(preview_rank_transition(rank,**active),{"status":"launch_cap","starting_rank":"inquisitor"})
+        for rank in ("challenger","vanguard","paragon"):
+            self.assertEqual(preview_rank_transition(rank,**active)["status"],"grandfathered")
+        for rank,points in (("master",2000),("grandmaster",3500)):
+            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points-1,achievement_verified=True,**active)["status"],"not_eligible")
+            self.assertEqual(preview_rank_transition(rank,completed_months=2,points=points,achievement_verified=True,**active)["status"],"not_eligible")
+            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points,achievement_verified=False,**active)["status"],"not_eligible")
+            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points,achievement_verified=True,**active)["status"],"review_required")
+            self.assertEqual(preview_rank_transition(rank,**active)["status"],"pending_policy_or_evidence")
+        self.assertEqual(preview_rank_transition("inquisitor",held_at_launch=True)["status"],"pending_policy_or_evidence")
+
+    def test_fixed_achievement_transition(self):
+        from contributions_ranking_preview import preview_fixed_reward
+        valid={"verified_active":True,"verified_evidence":True}
+        for item,points in (("blorva",200),("radiant oathplate",200),("master ca",250),("grandmaster ca",500),("infernal cape",100),("dizana's quiver",100),("fang ornament kit",100)):
+            self.assertEqual(preview_fixed_reward(item,historical=True,**valid)["points"],points)
+            self.assertEqual(preview_fixed_reward(item,historical=True,prior_item_award=True,**valid)["points"],0)
+        for item,points in (("pvm pet",100),("skilling pet",50)):
+            self.assertEqual(preview_fixed_reward(item,historical=True,**valid)["points"],0)
+            self.assertEqual(preview_fixed_reward(item,prior_item_award=True,**valid)["points"],points)
+            self.assertEqual(preview_fixed_reward(item,already_awarded=True,**valid)["points"],0)
+        self.assertEqual(preview_fixed_reward("fang ornament kit",prior_item_award=True,**valid)["points"],0)
+        self.assertEqual(preview_fixed_reward("master ca",verified_active=True)["points"],0)
+
 if __name__=="__main__":
     unittest.main()

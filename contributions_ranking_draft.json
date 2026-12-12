@@ -215,18 +215,37 @@
     "fang ornament kit": 100,
     "infernal cape": 100,
     "dizana's quiver": 100,
-    "blorva": null,
-    "radiant oathplate": null,
-    "master ca": null,
-    "grandmaster ca": null
+    "blorva": 200,
+    "radiant oathplate": 200,
+    "master ca": 250,
+    "grandmaster ca": 500
   },
   "transition": {
     "grandfather": true,
-    "retroactive_achievements": null,
-    "prior_pets": null,
-    "repeat_pets_kits": null,
+    "retroactive_achievements": true,
+    "prior_pets": false,
+    "repeat_pets_kits": {
+      "pets": true,
+      "kits": false
+    },
     "historical_drops": false,
     "historical_kc": false,
-    "historical_events": false
+    "historical_events": false,
+    "grandfather_membership_max_rank": "inquisitor",
+    "grandfather_exceptions": [
+      "master",
+      "grandmaster"
+    ],
+    "retroactive_achievement_keys": [
+      "infernal cape",
+      "dizana's quiver",
+      "fang ornament kit",
+      "blorva",
+      "radiant oathplate",
+      "master ca",
+      "grandmaster ca"
+    ],
+    "permanent_achievement_once_per_member": true,
+    "ca_rewards_stack": true
   }
 }

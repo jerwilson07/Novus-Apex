@@ -147,3 +147,50 @@ def preview_community_reward(activity,*,verified_active=False,verified_evidence=
     if type(points) is not int or points<0:
         raise ValueError("Invalid reward")
     return {"status":"preview","points":points}
+
+def preview_rank_transition(rank,*,held_at_launch=False,completed_months=None,
+                            points=None,verified_active=False,achievement_verified=False,
+                            ca_tier=None,raid_kc=None,config=None):
+    """Read-only launch decision; never modify roles or treat missing evidence as zero."""
+    config=load_draft() if config is None else config
+    membership=[g["rank"] for g in config["rank_gates"]]
+    skills=[g["rank"] for g in config["skill_gates"]]
+    if rank not in membership+skills:
+        raise ValueError("Unknown rank")
+    if not verified_active:
+        return {"status":"pending_policy_or_evidence"}
+    policy=config["transition"]
+    if (held_at_launch is True and policy["grandfather"] is True
+            and rank not in policy["grandfather_exceptions"]):
+        if rank in membership:
+            cap=membership.index(policy["grandfather_membership_max_rank"])
+            retained=membership[min(membership.index(rank),cap)]
+            return {"status":"grandfathered" if retained==rank else "launch_cap",
+                    "starting_rank":retained}
+        return {"status":"grandfathered","starting_rank":rank}
+    return preview_rank(rank,completed_months,points,verified_active=verified_active,
+                        achievement_verified=achievement_verified,ca_tier=ca_tier,
+                        raid_kc=raid_kc,config=config)
+
+def preview_fixed_reward(item,*,historical=False,verified_active=False,
+                         verified_evidence=False,already_awarded=False,
+                         prior_item_award=False,config=None):
+    """Offline preview; callers verify distinct drops and member-level award history."""
+    config=load_draft() if config is None else config
+    if item not in config["fixed_points"]:
+        raise ValueError("Unknown fixed reward")
+    transition=config["transition"]
+    if not verified_active or not verified_evidence:
+        return {"status":"pending_evidence","points":0}
+    if already_awarded:
+        return {"status":"duplicate","points":0}
+    if historical and (transition["retroactive_achievements"] is not True
+                       or item not in transition["retroactive_achievement_keys"]):
+        return {"status":"historical_excluded","points":0}
+    if prior_item_award and not (item in ("pvm pet","skilling pet")
+                                and transition["repeat_pets_kits"]["pets"] is True):
+        return {"status":"duplicate","points":0}
+    points=config["fixed_points"][item]
+    if type(points) is not int or points<0:
+        return {"status":"pending_policy","points":0}
+    return {"status":"preview","points":points}
