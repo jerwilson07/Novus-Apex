@@ -374,3 +374,43 @@ class RankingSystemTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
+
+class MemberProgressPreviewTests(unittest.TestCase):
+    def test_expert_next_knight(self):
+        from contributions_ranking_preview import preview_member_progress
+        result=preview_member_progress("expert",7,2450,verified_active=True)
+        self.assertEqual(result["current_rank"],"expert")
+        self.assertEqual(result["next_rank"],"knight")
+        gates=result["next_requirements"]
+        self.assertEqual(gates["points"]["remaining"],1050)
+        self.assertEqual(gates["tenure"]["remaining"],2)
+        self.assertAlmostEqual(gates["points"]["fraction"],0.7)
+        self.assertFalse(gates["approval_required"])
+
+    def test_prestige_missing_evidence_is_not_zero(self):
+        from contributions_ranking_preview import preview_member_progress
+        result=preview_member_progress("paladin",18,8500,verified_active=True,
+                                       ca_tier=None,raid_kc={"cox_cm":25,"tob_hm":20})
+        gates=result["next_requirements"]
+        self.assertEqual(result["next_rank"],"templar")
+        self.assertTrue(gates["approval_required"])
+        self.assertEqual(gates["approval"],"moderator_or_higher")
+        self.assertIsNone(gates["ca"]["met"])
+        self.assertEqual(gates["raids"]["tob_hm"]["remaining"],5)
+        self.assertIsNone(gates["raids"]["toa_expert"]["remaining"])
+        self.assertEqual(gates["points"]["fraction"],1.0)
+
+    def test_qualified_prestige_still_requires_review(self):
+        from contributions_ranking_preview import preview_member_progress
+        result=preview_member_progress("paladin",24,9000,verified_active=True,ca_tier="master",
+                                       raid_kc={k:25 for k in ("cox_cm","tob_hm","toa_expert","tfa")})
+        self.assertEqual(result["next_requirements"]["status"],"review_required")
+        self.assertEqual(result["current_rank"],"paladin")
+
+    def test_max_rank_and_unknown_membership(self):
+        from contributions_ranking_preview import preview_member_progress
+        self.assertIsNone(preview_member_progress("ascendant",24,20000,verified_active=True)["next_rank"])
+        self.assertEqual(preview_member_progress("expert",7,2450)["status"],"membership_unverified")
+        self.assertEqual(preview_member_progress("expert",None,2450,verified_active=True)["status"],"progress_unavailable")
+        self.assertEqual(preview_member_progress("unknown",7,2450,verified_active=True)["status"],"rank_unverified")

@@ -233,3 +233,60 @@ def preview_tournament_reward(*,verified_active=False,verified_participation=Fal
     if rules["winner_stacks"] is not False:
         raise ValueError("Tournament winner must replace participation")
     return {"status":"preview","points":rules["tournament_winner" if won else "tournament_participation"]}
+
+
+def preview_member_progress(current_rank, completed_months, points, *,
+                            verified_active=False, ca_tier=None, raid_kc=None):
+    """Read-only /points data; the assigned rank is authoritative, not inferred.
+
+    All values must come from verified membership, tenure and ledger sources.
+    Missing evidence is not zero. No promotion or role change is performed.
+    """
+    config = load_draft()
+    gates = config["rank_gates"]
+    if not verified_active:
+        return {"status": "membership_unverified"}
+    if (type(completed_months) is not int or completed_months < 0
+            or type(points) is not int or points < 0):
+        return {"status": "progress_unavailable"}
+    ranks = [gate["rank"] for gate in gates]
+    if current_rank not in ranks:
+        return {"status": "rank_unverified"}
+    result = {
+        "status": "preview", "current_rank": current_rank,
+        "lifetime_points": points, "completed_months": completed_months,
+        "next_rank": None, "next_requirements": None,
+    }
+    index = ranks.index(current_rank)
+    if index == len(gates) - 1:
+        return result
+    gate = gates[index + 1]
+    check = preview_rank(gate["rank"], completed_months, points,
+                         verified_active=True, ca_tier=ca_tier, raid_kc=raid_kc,
+                         config=config)
+    def progress(value, target):
+        return {"current": value, "required": target,
+                "remaining": max(0, target-value),
+                "fraction": min(1.0, value/target) if target else 1.0}
+    minimum_ca = gate.get("minimum_ca_tier")
+    known_tiers = {"easy","medium","hard","elite","master","grandmaster"}
+    ca = None
+    if minimum_ca:
+        ca = {"current": ca_tier if isinstance(ca_tier,str) and ca_tier in known_tiers else None,
+              "required": minimum_ca,
+              "met": check["ca_requirement_met"] if isinstance(ca_tier,str) and ca_tier in known_tiers else None}
+    raids = {}
+    for key, required in gate.get("minimum_raid_kc",{}).items():
+        value = raid_kc.get(key) if isinstance(raid_kc,dict) else None
+        raids[key] = (progress(value,required) if type(value) is int and value>=0 else
+                      {"current":None,"required":required,"remaining":None,"fraction":None})
+    result["next_rank"] = gate["rank"]
+    result["next_requirements"] = {
+        "status": check["status"],
+        "points": progress(points,gate["points"]),
+        "tenure": progress(completed_months,gate["months"]),
+        "ca": ca, "raids": raids,
+        "approval": check["approval"],
+        "approval_required": check["approval"] in ("staff","moderator_or_higher","council_founder"),
+    }
+    return result
