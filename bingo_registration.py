@@ -219,3 +219,22 @@ async def run(bot, store):
                 log.warning("Bingo private registration sync failed (%s)", type(exc).__name__)
                 credentials = None
             await asyncio.sleep(900)
+
+
+async def planning_destination(bot):
+    import discord
+    from novus_config import GUILD_ID, STAFF_IDS
+    guild=bot.get_guild(GUILD_ID)
+    if not guild:raise RuntimeError("Guild unavailable")
+    ch=await bot.fetch_channel(1567971718260326621)
+    if not isinstance(ch,discord.TextChannel) or ch.guild.id!=GUILD_ID or ch.id!=1567971718260326621:raise RuntimeError("Planning channel identity changed")
+    if ch.permissions_for(guild.default_role).view_channel:raise RuntimeError("Public channel")
+    # Event Coordinator is explicitly authorized for this private planning channel only.
+    planning_staff_ids = STAFF_IDS | {1555579727031435436}
+    if any(ch.permissions_for(r).view_channel for r in guild.roles if r.id not in planning_staff_ids and not r.is_bot_managed() and not r.permissions.administrator):raise RuntimeError("Nonstaff role access")
+    for target,ow in ch.overwrites.items():
+        if ow.view_channel is True and not isinstance(target,discord.Role):
+            if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in planning_staff_ids for r in target.roles)):
+                raise RuntimeError("Nonstaff member access")
+    if not guild.me or not all(getattr(ch.permissions_for(guild.me),p) for p in ("view_channel","send_messages","attach_files","read_message_history")):raise RuntimeError("Missing channel permissions")
+    return ch
