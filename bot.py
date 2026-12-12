@@ -967,6 +967,10 @@ class PB(commands.Bot):
   if milestone_task:
    milestone_task.cancel()
    await asyncio.gather(milestone_task,return_exceptions=True)
+  skill_task=getattr(self,"_bingo_skill_task",None)
+  if skill_task:
+   skill_task.cancel()
+   await asyncio.gather(skill_task,return_exceptions=True)
   registration_task=getattr(self,"_bingo_registration_task",None)
   if registration_task:
    registration_task.cancel()
@@ -1716,7 +1720,9 @@ async def on_ready():
  from bingo_registration import run as run_bingo_registration
  bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
  bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-planning-milestones")
- logging.info("Bingo registration-only mode; gameplay, sandbox and skill reports retired")
+ from bingo_skill_review import run as run_bingo_skill_review
+ bot._bingo_skill_task=asyncio.create_task(run_bingo_skill_review(bot,store),name="bingo-skill-milestones")
+ logging.info("Bingo registration and skill milestones only; gameplay and sandbox retired")
  start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
  start_logged_task(clean_redundant_role_permissions(),name="cosmetic-role-permission-cleanup")
  start_logged_task(remove_cosmetic_cleanup_alert(),name="cosmetic-cleanup-alert-removal")
