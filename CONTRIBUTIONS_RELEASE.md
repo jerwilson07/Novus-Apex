@@ -45,3 +45,6 @@ One clan-wide URL, not individual member tokens. Keep existing Discord notificat
 - Staff explicitly Approve, Deny or Request Correction. No self-approval, including staff who receive a split. Apply points atomically and idempotently only after approval.
 - Original card updates with Novus animated green check, Approved by @reviewer, approval timestamp, points and recipient allocation. Pending gold, approved cyan, denied red. Denial/correction includes reason and reviewer. Reversals are audited compensating transactions with reason and reviewer; never erase history.
 - Preserve submission evidence and member contribution history. Exact valuation, point thresholds and final rank rules remain subject to Council approval.
+
+## Staff-review ledger foundation
+`contributions_review_ledger.py` implements offline, explicit pending review, immutable proposed allocations, revision checks, no self-review, approved-policy and active-recipient gates, atomic multi-member approval, idempotent actions, and audited compensating reversals. It has no runtime integration and does not replace the existing ledger in production. Before activation, wire verified staff and recipient identities, canonical evidence/source IDs, policy authorization, review card rendering and staff approval controls. The old direct-award draft must not be wired into live scoring.
