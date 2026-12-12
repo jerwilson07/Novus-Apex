@@ -32,6 +32,8 @@ GENERAL_CHAT_ID=int(os.getenv("PB_GENERAL_CHAT_CHANNEL_ID",str(DEFAULT_GENERAL_C
 DBPATH=os.getenv("DATABASE_PATH","novus_pb.sqlite3")
 STAFF_ROLES={int(s) for s in os.getenv("STAFF_ROLE_IDS","").split(",") if s.strip().isdigit()}
 GOLD=0xEAC17B
+from apex_branding import load_branding, DEFAULT_ACCENT
+TOP10_ACCENT=DEFAULT_ACCENT
 BLUE=0x57B7FF
 RED=0xD94A4A
 # Use the uploaded animation when present in the deployed repository.
@@ -938,7 +940,14 @@ intents=discord.Intents.default()
 intents.members=True  # Enabled in Discord Developer Portal for complete permission audits.
 class PB(commands.Bot):
  async def setup_hook(self):
+  global TOP10_ACCENT
   await store.open()
+  try:
+   revision,TOP10_ACCENT=await asyncio.to_thread(
+    load_branding,DBPATH,Path(__file__).with_name("apex_branding.json"))
+   logging.info("Apex Top 10 branding revision=%s accent=#%06X",revision,TOP10_ACCENT)
+  except Exception:
+   logging.exception("Apex branding storage unavailable; using compiled default")
   await onyx_sandbox.init()
   self.add_view(OnyxPanel(onyx_sandbox))
   for row in await store.all("SELECT id FROM bingo_test_onyx_claims WHERE status='pending'"):
@@ -3988,7 +3997,7 @@ class Home(PBLayoutView):
    self.podium_filename=PODIUM_GIF
   self.standing_parts=top10_standings_parts(points,guild_id)
 
-  hero=ui.Container(accent_colour=GOLD)
+  hero=ui.Container(accent_colour=TOP10_ACCENT)
   banner=ui.MediaGallery()
   banner.add_item(media=PB_BANNER_URL)
   hero.add_item(banner)
@@ -4102,7 +4111,7 @@ class RaidTop10(PBLayoutView):
   elif podium and podium.startswith((b"GIF87a",b"GIF89a")):
    self.podium_filename=PODIUM_GIF
   self.standing_parts=top10_standings_parts(points,guild_id,title=PB_RAIDS_TITLE)
-  card=ui.Container(accent_colour=GOLD)
+  card=ui.Container(accent_colour=TOP10_ACCENT)
   card.add_item(ui.TextDisplay(PB_RAIDS_TITLE))
   card.add_item(ui.Separator())
   if self.podium_image is not None:
