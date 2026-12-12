@@ -7624,6 +7624,66 @@ async def rebuild_public_pb_panel(channel,g):
  return panel_msg
 
 
+def apex_panel_identity(message,bot_id,target):
+ """Require an existing bot-owned Top 10 card with the expected controls."""
+ if target not in {"overall","raids"}:
+  raise ValueError("Unknown panel")
+ if message.author.id!=bot_id or message.webhook_id:
+  raise ValueError("Untrusted panel author")
+ def ids(parts):
+  for part in parts:
+   cid=getattr(part,"custom_id",None)
+   if cid:yield cid
+   yield from ids(getattr(part,"children",()) or ())
+ expected={"pb:home:raid-submit","pb:home:boss-submit","pb:home:rules","pb:home:mine"} if target=="overall" else set()
+ title=PB_TOP10_TITLE if target=="overall" else PB_RAIDS_TITLE
+ if title not in old_announcement_text(message).splitlines() or set(ids(message.components))!=expected:
+  raise ValueError("Unexpected panel layout or controls")
+
+
+async def refresh_apex_top10(g,target):
+ """Refresh exactly one saved card; do not repost or alter the records."""
+ if g!=NOVUS_GUILD_ID or target not in {"overall","raids"}:
+  raise ValueError("Unsupported panel")
+ async with BOARD_REFRESH_LOCKS.setdefault(g,asyncio.Lock()):
+  record=await (store.panel(g) if target=="overall" else store.raid_panel(g))
+  if not record or record["channel"]!=1568280192936443934:
+   raise ValueError("Expected public panel binding unavailable")
+  channel=bot.get_channel(record["channel"]) or await bot.fetch_channel(record["channel"])
+  if channel.guild.id!=g:
+   raise ValueError("Panel guild mismatch")
+  msg=await channel.fetch_message(record["message"])
+  apex_panel_identity(msg,bot.user.id,target)
+  view=await (public_home_view(g) if target=="overall" else RaidTop10.make(g))
+  await msg.edit(**view.edit_options(msg),allowed_mentions=discord.AllowedMentions.none())
+  verified=await channel.fetch_message(record["message"])
+  apex_panel_identity(verified,bot.user.id,target)
+  if verified.id!=msg.id:
+   raise ValueError("Panel identity changed")
+  return msg.id
+
+
+@bot.tree.command(name="apexconfig",description="Refresh one existing Novus Apex Top 10 panel")
+@app_commands.guild_only()
+@app_commands.default_permissions(administrator=True)
+@app_commands.choices(panel=[app_commands.Choice(name="Overall Top 10",value="overall"),
+                             app_commands.Choice(name="Raids Top 10",value="raids")])
+async def apexconfig(i:discord.Interaction,panel:app_commands.Choice[str]):
+ if i.guild_id!=NOVUS_GUILD_ID or i.channel_id!=1532835276567613531:
+  return await i.response.send_message("Founder/Council in mod-chat only.",ephemeral=True)
+ await i.response.defer(ephemeral=True,thinking=True)
+ try:
+  actor=await i.guild.fetch_member(i.user.id)
+  if not COUNCIL_IDS&{r.id for r in actor.roles}:
+   return await i.followup.send("Founder/Council only.",ephemeral=True)
+  message_id=await refresh_apex_top10(i.guild_id,panel.value)
+  logging.info("Apex targeted refresh actor=%s panel=%s message=%s",actor.id,panel.value,message_id)
+  await i.followup.send(f"Verified existing {panel.name} panel ({message_id}).",ephemeral=True)
+ except (ValueError,discord.HTTPException):
+  logging.exception("Apex targeted refresh withheld or unverified")
+  await i.followup.send("Refresh could not be verified. No new post was created.",ephemeral=True)
+
+
 @bot.tree.command(name="pbpanel",description="Create or refresh the persistent PB panel in this channel")
 @app_commands.guild_only()
 @app_commands.default_permissions(manage_guild=True)
@@ -7640,7 +7700,8 @@ async def pbpanel(i:discord.Interaction):
    ephemeral=True
   )
  try:
-  await rebuild_public_pb_panel(i.channel,i.guild_id)
+  async with BOARD_REFRESH_LOCKS.setdefault(i.guild_id,asyncio.Lock()):
+   await rebuild_public_pb_panel(i.channel,i.guild_id)
   await notice(i, True, "Refreshed Novus Apex with overall and raids Top 10 posts, directories, and PB leaderboards.",ephemeral=True)
  except discord.Forbidden:
   logging.exception("PB panel send forbidden in channel %s",i.channel_id)
