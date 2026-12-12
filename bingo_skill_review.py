@@ -318,7 +318,7 @@ async def run(bot,store):
     async with store.lock:
         await store.conn.execute("CREATE TABLE IF NOT EXISTS bingo_skill_milestone_posts (threshold INTEGER PRIMARY KEY, message_id INTEGER NOT NULL, reported_at TEXT NOT NULL)")
         await store.conn.commit()
-    log.info("Bingo milestone skill evaluation active; WOM + RuneProfile + Blert; eligible unique signups only")
+    log.info("Bingo milestone skill evaluation active; WOM + RuneProfile + Blert; all unique sheet signups; no membership filter")
     while not bot.is_closed():
         try:
             current = await snapshot(store)

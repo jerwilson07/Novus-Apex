@@ -39,3 +39,41 @@ class RegistrationOnlyTests(unittest.TestCase):
         self.assertIn("bingo_skill_review.py",docker)
         for name in ("onyx_strategy_demo.py","bingo_v4.py","bingo_v4_scoring.py"):
             self.assertNotIn(name,docker)
+
+
+class SheetOnlySignupTests(unittest.IsolatedAsyncioTestCase):
+    async def test_all_sheet_rows_count_and_old_exclusions_do_not_apply(self):
+        import asyncio
+        import aiosqlite
+        from types import SimpleNamespace
+        async with aiosqlite.connect(":memory:") as db:
+            db.row_factory=aiosqlite.Row
+            async def all_rows(sql):
+                async with db.execute(sql) as cursor:
+                    return await cursor.fetchall()
+            async def one_row(sql):
+                async with db.execute(sql) as cursor:
+                    return await cursor.fetchone()
+            store=SimpleNamespace(conn=db,lock=asyncio.Lock(),all=all_rows,one=one_row)
+            await db.execute("CREATE TABLE bingo_registration_membership (response_key TEXT PRIMARY KEY,wom_player_id INTEGER,status TEXT,checked_at TEXT)")
+            await db.execute("INSERT INTO bingo_registration_membership VALUES ('b',NULL,'unverified_rsn','old')")
+            await db.execute("INSERT INTO bingo_registration_membership VALUES ('c',123,'not_current_member','old')")
+            await db.commit()
+            rows=[("a","current","t","{}"),("b","old name","t","{}"),("c","former","t","{}"),("d","current","t","{}")]
+            await bingo_registration.store_snapshot(store,rows)
+            meta=await one_row("SELECT * FROM bingo_registration_sync")
+            self.assertEqual((meta["response_count"],meta["unique_count"],meta["duplicate_count"]),(4,3,1))
+            self.assertEqual(len(await all_rows("SELECT * FROM bingo_registrations WHERE active=1")),4)
+            self.assertEqual((await one_row("SELECT status FROM bingo_registration_membership WHERE response_key='b'"))["status"],"unverified_rsn")
+            await bingo_registration.store_snapshot(store,rows[:2])
+            self.assertEqual(len(await all_rows("SELECT * FROM bingo_registrations WHERE active=1")),2)
+            self.assertEqual((await one_row("SELECT unique_count FROM bingo_registration_sync"))["unique_count"],2)
+            with self.assertRaises(ValueError):
+                await bingo_registration.store_snapshot(store,[])
+            self.assertEqual((await one_row("SELECT unique_count FROM bingo_registration_sync"))["unique_count"],2)
+
+    def test_normalize_duplicate_names_and_no_roster_dependency(self):
+        self.assertEqual(bingo_registration.normalize_rsn(" TEOC "),bingo_registration.normalize_rsn("teoc"))
+        self.assertEqual(bingo_registration.normalize_rsn("P_P"),"p p")
+        self.assertFalse(hasattr(bingo_registration,"get_membership_roster"))
+        self.assertFalse(hasattr(bingo_registration,"classify_records"))
