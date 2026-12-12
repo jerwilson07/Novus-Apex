@@ -1,0 +1,53 @@
+# Novus Contributions — development foundation
+
+**Do not merge or activate until the scoring/reward schedule and verified live integration have been reviewed.** This branch is separate from PBs, PvM Diary, Bingo, GEOTW and native ticketing.
+
+## Member experience
+- Silent, automated processing of trusted Dink messages from Novus #drops (1532827868155871342; guild 1532817291048124466).
+- No extra messages, DMs, forms, split documentation or mandatory staff reviews.
+- Future /points personal profile and /contributions monthly/lifetime standings; no new channels.
+- Preserve existing rank names, tenure minimums, PvM Diary, CA and PB leaderboard. Proposed meaningful reward: future tenure rank promotions require both existing tenure and approved lifetime contribution thresholds; Sync remains role authority. No current role changes, demotions or prizes during development.
+- Prefer a custom Dink receiver with verified party evidence where available, with all participants in the denominator and only eligible members receiving points. Missing party data must not imply solo. Manual /drop is an optional fallback using the same event identity and catalogue. No proof of actual GP split is implied.
+- Balance consistent activity against RNG; final scores, price floors, thresholds, caps, reward purpose and any historical start date require approval. No automatic backfill.
+
+## Staged infrastructure
+- contributions_policy.py: explicit guild/channel/webhook allowlist, cutoff, normalized evidence, verified Discord/WOM identity and disabled default scoring.
+- contributions_store.py: independent persistent SQLite ledger; unique event keys and atomic awards, duplicate/restart protection, monthly (Eastern time) and lifetime category totals and active-member standings.
+- Tests use fictional fixture values only. No real scores are configured.
+- The store has interfaces for future verified observations; it is NOT connected to a live bot listener or commands.
+
+## Remaining integration
+1. Inspect real Dink payloads (including custom message templates and embedded data), identify trusted webhook IDs and verify reliable event identifiers. Never infer item/quantity or sender from arbitrary user messages. If stable replay identity is unavailable, define conservative deduplication before awarding. Ignore ambiguous evidence quietly, with aggregate diagnostics only.
+2. Verify stable RSN-to-Discord/WOM identity using existing linked-account and active membership records, including renamed accounts and alts. The supplied VerifiedIdentity object is a contract, not a live membership lookup.
+3. Add the opt-in, read-only adapter to Apex, with a separate database on the persistent volume; verify required gateway intents and #drops permissions. Do not enable message-content access or change production settings in this PR. Establish restart recovery, event reconciliation and safe historical cutoff. No raw message/attachment archive needed for initial observations.
+4. Add approved Wiki valuation/scoring policy, versioned awards, correction/audit workflow, and recipient-only rule. Avoid double-counting pets/cosmetics and ordinary loot events. Review season/tenure behavior for departures and rejoining.
+5. Implement /points and /contributions with active member visibility, then future verified sources (WOM competition/progression, Raider attendance, Bingo). The current ledger ingestion is Dink-specific; additional source adapters require their own verified evidence and deduplication contracts.
+6. Test with genuine sanitized fixtures; verify no Discord posts, DMs, role mutations, or disruption to other Apex features. Start with dry-run observations, compare against expected records, and enable scoring only after explicit approval.
+
+No deployment or production writes are part of this branch.
+
+## Tenure rank integration (new approved direction; thresholds pending)
+- Squire remains the entry rank; subsequent ranks retain existing minimum tenure and require configurable lifetime contribution points. Both conditions must pass. Exact threshold and grandfathering policy require approval.
+- No automatic downgrades for existing members, inactivity, missing evidence, or service outages. Proposed grandfathering retains current ranks at rollout; the next promotion uses both gates. Existing departure/rejoin tenure rules remain unchanged unless separately approved.
+- contributions_rank_policy.py provides a pure eligibility preview and remaining days/points; it cannot mutate roles. Sync must consume authenticated, fresh Apex totals only after integration and dry-run validation. No production threshold values are set.
+- Before migration: compare current tenure-only and proposed dual-gate eligibility, assess impact on real member cohorts, finalize scoring and rank thresholds, preview results to Council, and explicitly authorize activation.
+
+## Ranking System branch (Council discussion draft)
+The canonical development branch is feature/ranking-system; it inherits the previous Contributions work. Member-facing name: Clan Points. contributions_ranking_draft.json records the December 10 Council proposal, including provisional GP floors, cap, rewards, all nine membership ranks, approval levels and five skill-rank gates. Unresolved thresholds are null, not zero. All activation flags are false. The draft is not an approved live policy. contributions_ranking_preview.py computes hypothetical allocations and rank eligibility without Discord calls, ledger writes or role changes. The original six-rank helper is retained as legacy development code and must not be wired to live promotion. Before launch resolve catalogue group names into verified item IDs, confirm actual tenure logic with Sync, implement shared multi-member awards and manual/automatic reconciliation, actual Dink receiver and authenticated identity lookup, WOM activity ingestion, approval persistence and Discord UI. Skill gates must reuse existing full diary/CA verification, not counts alone. Existing ranks grandfathered as proposed; no rank creation or Discord posting authorized. Council changes should update the versioned draft configuration; final scoring and activation need separate explicit authorization.
+
+## Shared Dink pilot and Dynamic Config
+One clan-wide URL, not individual member tokens. Keep existing Discord notifications untouched during pilot. The receiver can use a trusted local JSON registry snapshot (generated_at Unix seconds, complete true, accounts with rsn/wom_id/discord_id/active/fingerprint). It rejects stale or incomplete snapshots, ignores outsiders and departed accounts, flags missing or mismatched fingerprints, ambiguous parties and absent KC; all observations remain unverified and no award is possible. The snapshot must be generated by a trusted Sync/WOM integration, which is NOT yet wired. Do not enroll hashes from unauthenticated incoming notifications. A protected /config/{token} endpoint serves only explicitly allowed non-secret loot settings for a merge-behavior test; no Discord webhook credential or URL overrides. The shared token is not individual authentication. Dink's own configuration merge behavior and actual payloads must be tested with Vecs. Before external exposure, add rate limits, a persistent isolated volume, authenticated fresh registry feed, restricted pilot scope and validated deployment start command. No production service or Discord changes. Do not serve the existing clan import file containing webhook credentials via a public config route.
+
+
+## Dec 11: Staff approval and audit policy (Jeremy-confirmed)
+- Council approval of the ranking expansion remains required; this note does not activate live contribution awarding.
+- All automated/manual submissions (Dink, drops, splits, achievements and other eligible contributions) enter Pending Review. Automation calculates proposed points, verifies eligibility and evidence, and detects duplicates, but never credits points.
+- Staff explicitly Approve, Deny or Request Correction. No self-approval, including staff who receive a split. Apply points atomically and idempotently only after approval.
+- Original card updates with Novus animated green check, Approved by @reviewer, approval timestamp, points and recipient allocation. All review cards use Novus cyan #00A8E1. Denial/correction records reason and reviewer privately. Reversals are audited compensating transactions with reason and reviewer; never erase history.
+- Preserve submission evidence and member contribution history. Exact valuation, point thresholds and final rank rules remain subject to Council approval.
+
+## Staff-review ledger foundation
+`contributions_review_ledger.py` implements offline, explicit pending review, immutable proposed allocations, revision checks, no self-review, approved-policy and active-recipient gates, atomic multi-member approval, idempotent actions, and audited compensating reversals. It has no runtime integration and does not replace the existing ledger in production. Before activation, wire verified staff and recipient identities, canonical evidence/source IDs, policy authorization, review card rendering and staff approval controls. The old direct-award draft must not be wired into live scoring.
+
+## Dec 12: Public drop review
+Dink is the primary submission source; optional manual /drop is fallback. Apex publishes the reviewable card directly in the existing public #drops channel. Preserve the drop embed and screenshot. Pending cards expose Approve and Deny to staff authorization checks; approve credits the verified allocation atomically, adds the Novus green check and removes both controls. Deny opens a staff-only reason modal. Record the reason, reviewer, evidence and zero-point decision durably, DM the submitter the reason and delete the original public card. If DMs are closed, record delivery failure privately for staff follow-up. Never delete before the audit is durable; retry failed notifications/deletions idempotently. Approved cards retain the cyan sidebar and green check with no buttons. No self-review, no repeat awards, no silent inference of solo/team or unclaimed wave rewards. Discord cannot edit another webhook's message with a bot token; verify custom receiver routing and message ownership before cutover, avoiding duplicate posts. No live activation authorized.

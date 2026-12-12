@@ -1,0 +1,20 @@
+name: Novus Contributions checks
+on:
+  pull_request:
+    paths:
+      - 'contributions_*.py'
+      - 'contributions_ranking_draft.json'
+      - 'tests/test_contributions*.py'
+      - '.github/workflows/contributions-checks.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'aiohttp>=3.9,<4'
+      - run: python -m unittest discover -s tests -p 'test_contributions*.py'
