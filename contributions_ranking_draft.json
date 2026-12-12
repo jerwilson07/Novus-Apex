@@ -158,12 +158,31 @@
     "event_host": 30,
     "learner_raid_teacher": 25,
     "successful_recruitment": 50,
-    "bingo": null,
-    "special_events": null,
+    "bingo": {
+      "participation": 100,
+      "third": 200,
+      "second": 300,
+      "first": 500,
+      "mvp_bonus": 150,
+      "placement_stacks": false,
+      "requires_verified_contribution": true
+    },
+    "special_events": {
+      "tournament_participation": 25,
+      "tournament_winner": 100,
+      "winner_stacks": false,
+      "custom_rewards_require_council_approval": true
+    },
     "server_boost": 50,
     "standard_event_attendance": 20,
     "member_of_month": 50,
-    "server_boost_cap_per_member_month": 50
+    "server_boost_cap_per_member_month": 50,
+    "competition_minimum_kc": {
+      "standard_boss": 25,
+      "long_or_wave_boss": 5,
+      "raid": 5
+    },
+    "competition_boss_overrides": {}
   },
   "minimum_gp_millions": {
     "cox": {

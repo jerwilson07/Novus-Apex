@@ -120,7 +120,8 @@ def preview_rank(rank,completed_months,points,*,verified_active=False,achievemen
             "ca_requirement_met":ca_ok,"raid_kc_remaining":raid_remaining}
 
 def preview_community_reward(activity,*,verified_active=False,verified_evidence=False,
-                             already_awarded=False,won=False,config=None):
+                             already_awarded=False,won=False,kc_gained=None,content_type=None,
+                             config=None):
     """Offline preview only; caller must verify event, recipient and award history.
     For competition, use one award per competition/member, replacing participation
     with winner credit rather than stacking. Boosts use one member/month key.
@@ -132,6 +133,15 @@ def preview_community_reward(activity,*,verified_active=False,verified_evidence=
     if already_awarded:
         return {"status":"duplicate","points":0}
     if activity in ("botw","rotw"):
+        if content_type not in rules["competition_minimum_kc"] or (activity=="rotw")!=(content_type=="raid"):
+            return {"status":"pending_evidence","points":0}
+        if type(kc_gained) is not int or kc_gained<0:
+            return {"status":"pending_evidence","points":0}
+        # Winners must have a verified positive score; the participation minimum
+        # applies to ordinary participants. The adapter must verify WOM results.
+        minimum=1 if won else rules["competition_minimum_kc"][content_type]
+        if kc_gained<minimum:
+            return {"status":"not_eligible","points":0}
         key=activity+("_winner" if won else "_participation")
     elif activity in ("standard_event_attendance","geotw_attendance","event_host",
                        "learner_raid_teacher","successful_recruitment","member_of_month",
@@ -194,3 +204,32 @@ def preview_fixed_reward(item,*,historical=False,verified_active=False,
     if type(points) is not int or points<0:
         return {"status":"pending_policy","points":0}
     return {"status":"preview","points":points}
+
+def preview_bingo_reward(*,verified_active=False,verified_contribution=False,
+                         placement=None,mvp=False,already_awarded=False,config=None):
+    """One base reward per member/event; MVP is an additional award."""
+    config=load_draft() if config is None else config
+    rules=config["community"]["bingo"]
+    if not verified_active or not verified_contribution:
+        return {"status":"pending_evidence","points":0}
+    if already_awarded:
+        return {"status":"duplicate","points":0}
+    if placement is not None and (type(placement) is not int or placement not in (1,2,3)):
+        raise ValueError("Unknown podium placement")
+    if rules["placement_stacks"] is not False:
+        raise ValueError("Bingo placement must replace participation")
+    base=rules[{None:"participation",1:"first",2:"second",3:"third"}[placement]]
+    return {"status":"preview","points":base+(rules["mvp_bonus"] if mvp else 0)}
+
+def preview_tournament_reward(*,verified_active=False,verified_participation=False,
+                              won=False,already_awarded=False,config=None):
+    """Default special tournament rewards; custom values require separate approval."""
+    config=load_draft() if config is None else config
+    rules=config["community"]["special_events"]
+    if not verified_active or not verified_participation:
+        return {"status":"pending_evidence","points":0}
+    if already_awarded:
+        return {"status":"duplicate","points":0}
+    if rules["winner_stacks"] is not False:
+        raise ValueError("Tournament winner must replace participation")
+    return {"status":"preview","points":rules["tournament_winner" if won else "tournament_participation"]}

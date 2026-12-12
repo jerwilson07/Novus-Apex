@@ -302,13 +302,18 @@ class RankingSystemTests(unittest.TestCase):
         valid={"verified_active":True,"verified_evidence":True}
         expected={"standard_event_attendance":20,"geotw_attendance":20,"event_host":30,
                   "learner_raid_teacher":25,"successful_recruitment":50,"member_of_month":50,
-                  "server_boost":50,"botw":25,"rotw":25}
+                  "server_boost":50}
         for activity,points in expected.items():
             self.assertEqual(preview_community_reward(activity,**valid)["points"],points)
             self.assertEqual(preview_community_reward(activity,already_awarded=True,**valid)["points"],0)
             self.assertEqual(preview_community_reward(activity,verified_active=True)["status"],"pending_evidence")
-        for activity in ("botw","rotw"):
-            self.assertEqual(preview_community_reward(activity,won=True,**valid)["points"],50)
+        for activity,kind,minimum in (("botw","standard_boss",25),("botw","long_or_wave_boss",5),("rotw","raid",5)):
+            self.assertEqual(preview_community_reward(activity,kc_gained=minimum,content_type=kind,**valid)["points"],25)
+            self.assertEqual(preview_community_reward(activity,kc_gained=minimum-1,content_type=kind,**valid)["points"],0)
+            self.assertEqual(preview_community_reward(activity,kc_gained=minimum,content_type=kind,won=True,**valid)["points"],50)
+            self.assertEqual(preview_community_reward(activity,kc_gained=minimum,content_type=kind,already_awarded=True,**valid)["points"],0)
+            self.assertEqual(preview_community_reward(activity,**valid)["status"],"pending_evidence")
+            self.assertEqual(preview_community_reward(activity,kc_gained=0,content_type=kind,won=True,**valid)["points"],0)
 
     def test_kc_is_eligibility_only_not_an_award(self):
         from contributions_ranking_preview import load_draft,preview_community_reward,preview_rank
@@ -352,6 +357,20 @@ class RankingSystemTests(unittest.TestCase):
             self.assertEqual(preview_fixed_reward(item,already_awarded=True,**valid)["points"],0)
         self.assertEqual(preview_fixed_reward("fang ornament kit",prior_item_award=True,**valid)["points"],0)
         self.assertEqual(preview_fixed_reward("master ca",verified_active=True)["points"],0)
+
+    def test_bingo_and_special_event_rewards(self):
+        from contributions_ranking_preview import preview_bingo_reward,preview_tournament_reward
+        for placement,points in ((None,100),(3,200),(2,300),(1,500)):
+            valid={"verified_active":True,"verified_contribution":True,"placement":placement}
+            self.assertEqual(preview_bingo_reward(**valid)["points"],points)
+            self.assertEqual(preview_bingo_reward(mvp=True,**valid)["points"],points+150)
+            self.assertEqual(preview_bingo_reward(already_awarded=True,**valid)["points"],0)
+        self.assertEqual(preview_bingo_reward(verified_active=True,placement=1,mvp=True)["points"],0)
+        valid={"verified_active":True,"verified_participation":True}
+        self.assertEqual(preview_tournament_reward(**valid)["points"],25)
+        self.assertEqual(preview_tournament_reward(won=True,**valid)["points"],100)
+        self.assertEqual(preview_tournament_reward(won=True,already_awarded=True,**valid)["points"],0)
+        self.assertEqual(preview_tournament_reward(verified_active=True,won=True)["points"],0)
 
 if __name__=="__main__":
     unittest.main()
