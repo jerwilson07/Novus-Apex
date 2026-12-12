@@ -31,3 +31,8 @@ No deployment or production writes are part of this branch.
 - No automatic downgrades for existing members, inactivity, missing evidence, or service outages. Proposed grandfathering retains current ranks at rollout; the next promotion uses both gates. Existing departure/rejoin tenure rules remain unchanged unless separately approved.
 - contributions_rank_policy.py provides a pure eligibility preview and remaining days/points; it cannot mutate roles. Sync must consume authenticated, fresh Apex totals only after integration and dry-run validation. No production threshold values are set.
 - Before migration: compare current tenure-only and proposed dual-gate eligibility, assess impact on real member cohorts, finalize scoring and rank thresholds, preview results to Council, and explicitly authorize activation.
+
+## Private Dink receiver harness
+- `contributions_dink_receiver.py` implements a loopback-only HTTP test endpoint, JSON and multipart payload parsing, structured loot validation, HMAC account correlation, bounded input, and isolated observation storage. It discards attachments and unrelated metadata and never calls Discord or the awards ledger.
+- Based on upstream Dink JSON documentation: https://github.com/pajlads/DinkPlugin/blob/master/docs/json-examples.md. Fixtures are synthetic, not captured client payloads. Party information is reported/unavailable/conflicting, not verified. KC-based fingerprints are provisional, not authoritative event IDs; unkeyed events are not persisted. No live identity verification or scoring.
+- Run `python -m unittest discover -s tests -p 'test_dink_receiver.py'`. The harness cannot bind publicly; a separately reviewed deployment adapter and verified genuine payload are required before member rollout.

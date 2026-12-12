@@ -1,9 +1,12 @@
 name: Novus Contributions checks
 on:
+  push:
+    branches: ['feature/novus-contributions']
   pull_request:
     paths:
       - 'contributions_*.py'
       - 'tests/test_contributions.py'
+      - 'tests/test_dink_receiver.py'
       - '.github/workflows/contributions-checks.yml'
 permissions:
   contents: read
@@ -16,3 +19,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests -p 'test_contributions.py'
+      - run: python -m unittest discover -s tests -p 'test_dink_receiver.py'
