@@ -129,14 +129,17 @@
     "rotw_participation": 25,
     "botw_winner": 50,
     "rotw_winner": 50,
-    "winner_stacks": null,
+    "winner_stacks": false,
     "geotw_attendance": 20,
     "event_host": 30,
     "learner_raid_teacher": 25,
     "successful_recruitment": 50,
     "bingo": null,
     "special_events": null,
-    "server_boost": 0
+    "server_boost": 50,
+    "standard_event_attendance": 20,
+    "member_of_month": 50,
+    "server_boost_cap_per_member_month": 50
   },
   "minimum_gp_millions": {
     "cox": {

@@ -118,3 +118,32 @@ def preview_rank(rank,completed_months,points,*,verified_active=False,achievemen
     return {"status":status,"months_remaining":missing_months,"points_remaining":missing_points,
             "achievement_verified":achievement_ok,"approval":gate.get("approval","existing_skill_workflow"),
             "ca_requirement_met":ca_ok,"raid_kc_remaining":raid_remaining}
+
+def preview_community_reward(activity,*,verified_active=False,verified_evidence=False,
+                             already_awarded=False,won=False,config=None):
+    """Offline preview only; caller must verify event, recipient and award history.
+    For competition, use one award per competition/member, replacing participation
+    with winner credit rather than stacking. Boosts use one member/month key.
+    """
+    config=load_draft() if config is None else config
+    rules=config["community"]
+    if not verified_active or not verified_evidence:
+        return {"status":"pending_evidence","points":0}
+    if already_awarded:
+        return {"status":"duplicate","points":0}
+    if activity in ("botw","rotw"):
+        key=activity+("_winner" if won else "_participation")
+    elif activity in ("standard_event_attendance","geotw_attendance","event_host",
+                       "learner_raid_teacher","successful_recruitment","member_of_month",
+                       "server_boost"):
+        key=activity
+    else:
+        raise ValueError("Unknown community reward")
+    if rules["winner_stacks"] is not False:
+        raise ValueError("Competition rewards must not stack")
+    points=rules[key]
+    if key=="server_boost":
+        points=min(points,rules["server_boost_cap_per_member_month"])
+    if type(points) is not int or points<0:
+        raise ValueError("Invalid reward")
+    return {"status":"preview","points":points}

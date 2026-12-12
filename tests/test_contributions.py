@@ -294,5 +294,21 @@ class RankingSystemTests(unittest.TestCase):
                 if rank=="ascendant":
                     self.assertEqual(check("master")["status"],"not_eligible")
 
+    def test_fixed_community_rewards(self):
+        from contributions_ranking_preview import load_draft,preview_community_reward
+        c=load_draft()
+        self.assertIs(c["community"]["winner_stacks"],False)
+        self.assertEqual(c["community"]["server_boost_cap_per_member_month"],50)
+        valid={"verified_active":True,"verified_evidence":True}
+        expected={"standard_event_attendance":20,"geotw_attendance":20,"event_host":30,
+                  "learner_raid_teacher":25,"successful_recruitment":50,"member_of_month":50,
+                  "server_boost":50,"botw":25,"rotw":25}
+        for activity,points in expected.items():
+            self.assertEqual(preview_community_reward(activity,**valid)["points"],points)
+            self.assertEqual(preview_community_reward(activity,already_awarded=True,**valid)["points"],0)
+            self.assertEqual(preview_community_reward(activity,verified_active=True)["status"],"pending_evidence")
+        for activity in ("botw","rotw"):
+            self.assertEqual(preview_community_reward(activity,won=True,**valid)["points"],50)
+
 if __name__=="__main__":
     unittest.main()
