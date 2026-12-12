@@ -23,49 +23,49 @@
     {
       "rank": "duellist",
       "months": 1,
-      "points": 100,
+      "points": 300,
       "approval": "automatic"
     },
     {
       "rank": "inquisitor",
       "months": 3,
-      "points": 300,
+      "points": 1000,
       "approval": "automatic"
     },
     {
       "rank": "expert",
       "months": 6,
-      "points": 600,
+      "points": 2000,
       "approval": "automatic"
     },
     {
       "rank": "knight",
       "months": 9,
-      "points": 1000,
+      "points": 3500,
       "approval": "automatic"
     },
     {
       "rank": "paladin",
       "months": 12,
-      "points": 1500,
+      "points": 5000,
       "approval": "automatic"
     },
     {
       "rank": "templar",
       "months": 18,
-      "points": 2500,
-      "approval": "staff"
+      "points": 8000,
+      "approval": "moderator_or_higher"
     },
     {
       "rank": "sovereign",
       "months": 24,
-      "points": 4000,
-      "approval": "staff"
+      "points": 12000,
+      "approval": "council_founder"
     },
     {
       "rank": "ascendant",
-      "months": 36,
-      "points": 6500,
+      "months": 24,
+      "points": 20000,
       "approval": "council_founder"
     }
   ],

@@ -221,20 +221,24 @@ class RankingSystemTests(unittest.TestCase):
         for g in c["skill_gates"]:
             if g["points"] is None:
                 g["points"]=100
-        self.assertEqual(preview_rank("paladin",12,1500,verified_active=True,config=c)["status"],"eligible_preview")
-        self.assertEqual(preview_rank("templar",18,2500,verified_active=True,config=c)["status"],"review_required")
-        self.assertEqual(preview_rank("ascendant",36,6500,verified_active=True,config=c)["approval"],"council_founder")
+        self.assertEqual(preview_rank("paladin",12,5000,verified_active=True,config=c)["status"],"eligible_preview")
+        self.assertEqual(preview_rank("templar",18,8000,verified_active=True,config=c)["status"],"review_required")
+        self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c)["approval"],"council_founder")
+        self.assertEqual(preview_rank("templar",18,8000,verified_active=True,config=c)["approval"],"moderator_or_higher")
+        self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c)["approval"],"council_founder")
+        self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c)["status"],"review_required")
+        self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c)["status"],"review_required")
         self.assertEqual(preview_rank("paragon",3,100,verified_active=True,config=c)["status"],"not_eligible")
         self.assertEqual(preview_rank("paragon",3,100,verified_active=True,achievement_verified=True,config=c)["status"],"review_required")
-        self.assertEqual(preview_rank("templar",17,2500,verified_active=True,config=c)["status"],"not_eligible")
-        self.assertEqual(preview_rank("templar",18,2499,verified_active=True,config=c)["status"],"not_eligible")
+        self.assertEqual(preview_rank("templar",17,8000,verified_active=True,config=c)["status"],"not_eligible")
+        self.assertEqual(preview_rank("templar",18,7999,verified_active=True,config=c)["status"],"not_eligible")
 
     def test_membership_thresholds_require_both_gates(self):
         from contributions_ranking_preview import load_draft,preview_rank
         c=load_draft()
-        expected=[("squire",0,0),("duellist",1,100),("inquisitor",3,300),
-                  ("expert",6,600),("knight",9,1000),("paladin",12,1500),
-                  ("templar",18,2500),("sovereign",24,4000),("ascendant",36,6500)]
+        expected=[("squire",0,0),("duellist",1,300),("inquisitor",3,1000),
+                  ("expert",6,2000),("knight",9,3500),("paladin",12,5000),
+                  ("templar",18,8000),("sovereign",24,12000),("ascendant",24,20000)]
         self.assertEqual([(g["rank"],g["months"],g["points"]) for g in c["rank_gates"]],expected)
         for rank,months,points in expected[1:]:
             status="review_required" if rank in ("templar","sovereign","ascendant") else "eligible_preview"

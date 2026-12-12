@@ -94,7 +94,7 @@ def preview_rank(rank,completed_months,points,*,verified_active=False,achievemen
         status="not_eligible"
     elif gate.get("approval")=="existing":
         status="existing_membership_only"
-    elif gate.get("approval") in ("staff","council_founder") or "achievement" in gate:
+    elif gate.get("approval") in ("staff","moderator_or_higher","council_founder") or "achievement" in gate:
         status="review_required"
     else:
         status="eligible_preview"
