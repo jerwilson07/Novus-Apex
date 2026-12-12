@@ -123,8 +123,8 @@
     }
   ],
   "community": {
-    "raid_kc": null,
-    "boss_kc": null,
+    "raid_kc": 0,
+    "boss_kc": 0,
     "botw_participation": 25,
     "rotw_participation": 25,
     "botw_winner": 50,

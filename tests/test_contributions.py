@@ -310,5 +310,18 @@ class RankingSystemTests(unittest.TestCase):
         for activity in ("botw","rotw"):
             self.assertEqual(preview_community_reward(activity,won=True,**valid)["points"],50)
 
+    def test_kc_is_eligibility_only_not_an_award(self):
+        from contributions_ranking_preview import load_draft,preview_community_reward,preview_rank
+        c=load_draft()
+        self.assertEqual(c["community"]["raid_kc"],0)
+        self.assertEqual(c["community"]["boss_kc"],0)
+        for activity in ("raid_kc","boss_kc","ehb"):
+            with self.assertRaises(ValueError):
+                preview_community_reward(activity,verified_active=True,verified_evidence=True,config=c)
+        raids=dict.fromkeys(("cox_cm","tob_hm","toa_expert","tfa"),25)
+        self.assertEqual(preview_rank("templar",18,8000,verified_active=True,ca_tier="master",raid_kc=raids,config=c)["status"],"review_required")
+        raids["cox_cm"]=24
+        self.assertEqual(preview_rank("templar",18,8000,verified_active=True,ca_tier="master",raid_kc=raids,config=c)["status"],"not_eligible")
+
 if __name__=="__main__":
     unittest.main()
