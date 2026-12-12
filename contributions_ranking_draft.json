@@ -11,7 +11,24 @@
     "gp_per_point": 1000000,
     "minimum_points": 2,
     "maximum_points_per_member": 200,
-    "manual_window_days": 7
+    "manual_window_days": 7,
+    "review": {
+      "required": true,
+      "channel_id": "1532827868155871342",
+      "primary_source": "dink",
+      "manual_fallback": true,
+      "public_card": true,
+      "actions": [
+        "approve",
+        "deny"
+      ],
+      "terminal_buttons": false,
+      "approved_indicator": "novus_animated_green_check",
+      "no_self_approval": true,
+      "atomic_awards": true,
+      "require_claimed_rewards": true,
+      "retain_original_evidence": true
+    }
   },
   "rank_gates": [
     {
