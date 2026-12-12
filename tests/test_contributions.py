@@ -189,7 +189,7 @@ class RankingSystemTests(unittest.TestCase):
         self.assertFalse(c["approved"])
         self.assertFalse(any(c["activation"].values()))
         self.assertEqual(preview_rank("paladin",12,99999,verified_active=True)["status"],"eligible_preview")
-        self.assertEqual(preview_rank("paragon",3,99999,verified_active=True,achievement_verified=True)["status"],"pending_policy_or_evidence")
+        self.assertEqual(preview_rank("paragon",3,99999,verified_active=True,achievement_verified=True)["status"],"review_required")
         self.assertIn("radiant oathplate",c["fixed_points"])
         self.assertIn("obligator",c["megarares"])
 
@@ -218,9 +218,6 @@ class RankingSystemTests(unittest.TestCase):
     def test_prestige_requires_review(self):
         from contributions_ranking_preview import load_draft,preview_rank
         c=load_draft()
-        for g in c["skill_gates"]:
-            if g["points"] is None:
-                g["points"]=100
         self.assertEqual(preview_rank("paladin",12,5000,verified_active=True,config=c)["status"],"eligible_preview")
         self.assertEqual(preview_rank("templar",18,8000,verified_active=True,config=c)["status"],"review_required")
         self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c)["approval"],"council_founder")
@@ -228,8 +225,8 @@ class RankingSystemTests(unittest.TestCase):
         self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c)["approval"],"council_founder")
         self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c)["status"],"review_required")
         self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c)["status"],"review_required")
-        self.assertEqual(preview_rank("paragon",3,100,verified_active=True,config=c)["status"],"not_eligible")
-        self.assertEqual(preview_rank("paragon",3,100,verified_active=True,achievement_verified=True,config=c)["status"],"review_required")
+        self.assertEqual(preview_rank("paragon",3,3500,verified_active=True,config=c)["status"],"not_eligible")
+        self.assertEqual(preview_rank("paragon",3,3500,verified_active=True,achievement_verified=True,config=c)["status"],"review_required")
         self.assertEqual(preview_rank("templar",17,8000,verified_active=True,config=c)["status"],"not_eligible")
         self.assertEqual(preview_rank("templar",18,7999,verified_active=True,config=c)["status"],"not_eligible")
 
@@ -246,6 +243,21 @@ class RankingSystemTests(unittest.TestCase):
             self.assertEqual(preview_rank(rank,months-1,points,verified_active=True)["status"],"not_eligible")
             self.assertEqual(preview_rank(rank,months,points-1,verified_active=True)["status"],"not_eligible")
             self.assertEqual(preview_rank(rank,months,points,verified_active=False)["status"],"pending_policy_or_evidence")
+
+    def test_skill_rank_thresholds_require_all_three_gates(self):
+        from contributions_ranking_preview import load_draft,preview_rank
+        c=load_draft()
+        expected=[("challenger",3,1000,"diary_4"),("vanguard",3,2000,"diary_7"),
+                  ("paragon",3,3500,"diary_10"),("master",3,2000,"master_ca"),
+                  ("grandmaster",3,3500,"grandmaster_ca")]
+        self.assertEqual([(g["rank"],g["months"],g["points"],g["achievement"]) for g in c["skill_gates"]],expected)
+        for rank,months,points,achievement in expected:
+            with self.subTest(rank=rank):
+                self.assertEqual(preview_rank(rank,months,points,verified_active=True,achievement_verified=True)["status"],"review_required")
+                self.assertEqual(preview_rank(rank,months-1,points,verified_active=True,achievement_verified=True)["status"],"not_eligible")
+                self.assertEqual(preview_rank(rank,months,points-1,verified_active=True,achievement_verified=True)["status"],"not_eligible")
+                self.assertEqual(preview_rank(rank,months,points,verified_active=True,achievement_verified=False)["status"],"not_eligible")
+                self.assertEqual(preview_rank(rank,months,points,verified_active=False,achievement_verified=True)["status"],"pending_policy_or_evidence")
 
 if __name__=="__main__":
     unittest.main()

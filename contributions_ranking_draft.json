@@ -73,31 +73,31 @@
     {
       "rank": "challenger",
       "months": 3,
-      "points": null,
+      "points": 1000,
       "achievement": "diary_4"
     },
     {
       "rank": "vanguard",
       "months": 3,
-      "points": null,
+      "points": 2000,
       "achievement": "diary_7"
     },
     {
       "rank": "paragon",
       "months": 3,
-      "points": null,
+      "points": 3500,
       "achievement": "diary_10"
     },
     {
       "rank": "master",
       "months": 3,
-      "points": null,
+      "points": 2000,
       "achievement": "master_ca"
     },
     {
       "rank": "grandmaster",
       "months": 3,
-      "points": null,
+      "points": 3500,
       "achievement": "grandmaster_ca"
     }
   ],
