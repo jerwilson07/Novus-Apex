@@ -52,6 +52,6 @@ def build(env):
 
 if __name__=="__main__":
     app,port=build(os.environ)
-    # URL paths contain credentials: application access logs must be disabled.
+    # Query parameters contain credentials: application access logs must be disabled.
     # Railway/proxy access logging requires independent preflight verification.
     web.run_app(app,host="0.0.0.0",port=port,access_log=None,print=None)
