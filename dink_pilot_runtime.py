@@ -1,4 +1,5 @@
 """Isolated observation-only pilot receiver, deliberately not the bot entrypoint."""
+import logging
 import os
 import re
 from pathlib import Path
@@ -57,7 +58,13 @@ def build(env):
     return app,port
 
 if __name__=="__main__":
+    # Emit only explicitly sanitized pilot outcome records; keep HTTP access logs off.
+    logger = logging.getLogger("novus.dink.pilot")
+    logger.setLevel(logging.INFO)
+    logger.addHandler(logging.StreamHandler())
+    logger.propagate = False
     app,port=build(os.environ)
+    logger.info("Dink pilot startup mode=%s", "observation-only" if os.environ.get("DINK_PILOT_ENABLED") == "true" else "disabled")
     # Query parameters contain credentials: application access logs must be disabled.
     # Railway/proxy access logging requires independent preflight verification.
     web.run_app(app,host="0.0.0.0",port=port,access_log=None,print=None)
