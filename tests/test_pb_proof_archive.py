@@ -307,7 +307,7 @@ class ProofArchiveTests(unittest.IsolatedAsyncioTestCase):
         for view, label in zip(views, ("## The Fractured Archive", "### 5-Man")):
             view.add_item(bot.ui.TextDisplay(label))
         messages = [SimpleNamespace(id=i, jump_url=f"https://discord.com/channels/123/456/{i}",
-                                    edit=AsyncMock(), delete=AsyncMock())
+                                    edit=AsyncMock(), delete=AsyncMock(), author=SimpleNamespace(id=1))
                     for i in range(1000, 1003)]
         switch = AsyncMock()
         channel = SimpleNamespace(id=456, send=AsyncMock(side_effect=messages),
@@ -337,7 +337,9 @@ class ProofArchiveTests(unittest.IsolatedAsyncioTestCase):
         with (patch.object(bot, "public_tail_views", new=AsyncMock(return_value=[
                  ("Solo", view), ("5-Man", view),
              ])),
-              patch.object(bot.store, "switch_public_board_tail", new=AsyncMock()) as switch):
+              patch.object(bot.store, "switch_public_board_tail", new=AsyncMock()) as switch,
+              patch.object(bot, "old_announcement_text", return_value="### 5-Man"),
+              patch.object(bot, "bot", SimpleNamespace(user=SimpleNamespace(id=1)))):
             with self.assertRaisesRegex(RuntimeError, "send failed"):
                 await bot.publish_public_board_tail(
                     channel, 123, [raid], {raid: {"message": 100}}, [],
