@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import io
 import json
+import logging
 import re
 import sqlite3
 import time
@@ -15,6 +16,8 @@ from pathlib import Path
 from aiohttp import web
 from PIL import Image
 from dink_feed_gate import admit, decode_notification
+
+log = logging.getLogger("novus.dink.pilot")
 
 MAX_IMAGE = 8 * 1024 * 1024
 MAX_BODY = 9 * 1024 * 1024
@@ -233,7 +236,12 @@ def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
             if event["wom_id"] != bound_wom_id:
                 return web.Response(status=204)
             image = await asyncio.to_thread(checked_image, screenshot) if screenshot is not None else None
-            await asyncio.to_thread(queue.record, event, payload["extra"], image)
+            result = await asyncio.to_thread(queue.record, event, payload["extra"], image)
+            # Deliberately omit identities, tokens, URLs, payload text and screenshots.
+            if result == "observed":
+                log.info("Dink pilot observation stored screenshot=%s", image is not None)
+            elif result == "duplicate":
+                log.info("Dink pilot duplicate suppressed")
             return web.Response(status=204)
         except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
             return web.Response(status=400)
