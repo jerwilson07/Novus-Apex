@@ -1,6 +1,6 @@
 import unittest
 from datetime import date
-from bot import parse_ms,valid_tick_time,ApprovePBDateModal
+from bot import parse_ms,valid_tick_time
 from proof_date import unique_eligible_date
 
 class TickDateTests(unittest.TestCase):
