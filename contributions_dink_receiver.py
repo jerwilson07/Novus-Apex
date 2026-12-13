@@ -16,6 +16,17 @@ from contributions_policy import normalize_rsn, positive_int
 MAX_JSON=128*1024
 MAX_BODY=9*1024*1024
 
+def unique_object(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key]=value
+    return result
+
+def invalid_constant(_):
+    raise ValueError("invalid JSON number")
+
 def parse_loot(payload,expected_rsn=None):
     if not isinstance(payload,dict):
         raise ValueError("invalid payload")
@@ -57,10 +68,21 @@ def parse_loot(payload,expected_rsn=None):
         party=sorted(normalize_rsn(name) for name in party)
         if len(set(party))!=len(party) or rsn not in party:
             raise ValueError("ambiguous roster")
+    metadata=extra.get("amascutMetadata")
+    team_size=None
+    if metadata is not None:
+        if not isinstance(metadata,dict):
+            raise ValueError("invalid raid metadata")
+        team_size=metadata.get("teamSize")
+        if team_size is not None and (not positive_int(team_size) or team_size>100):
+            raise ValueError("invalid reported team size")
+    party_status="reported_unverified" if party else "unknown"
+    if party and team_size is not None and team_size!=len(party):
+        party_status="conflicting"
     return {"rsn":rsn,"account_fingerprint":hashlib.sha256(account.encode()).hexdigest(),
             "source":source,"category":category,"kill_count":kc,
             "items":[{"id":i,"quantity":q} for i,q in sorted(normalized.items())],
-            "party":party,"party_status":"reported_unverified" if party else "unknown"}
+            "party":party,"party_status":party_status,"reported_team_size":team_size}
 
 class PilotStore:
     def __init__(self,path):
@@ -127,7 +149,7 @@ def make_app(token,rsn,db_path,*,registry_loader=None,dynamic_settings=None):
                 raise ValueError("unsupported content type")
             if len(raw)>MAX_JSON:
                 raise ValueError("JSON too large")
-            event=parse_loot(json.loads(raw),rsn)
+            event=parse_loot(json.loads(raw.decode("utf-8"),object_pairs_hook=unique_object,parse_constant=invalid_constant),rsn)
             if event is not None:
                 import asyncio
                 if registry_loader is not None:
@@ -143,7 +165,7 @@ def make_app(token,rsn,db_path,*,registry_loader=None,dynamic_settings=None):
             return web.Response(status=204)
         except PermissionError:
             raise web.HTTPForbidden() from None
-        except (ValueError,TypeError,UnicodeError):
+        except (ValueError,TypeError,UnicodeError,RecursionError):
             raise web.HTTPBadRequest(text="Invalid pilot notification") from None
         except OverflowError:
             raise web.HTTPServiceUnavailable(text="Pilot capacity reached") from None

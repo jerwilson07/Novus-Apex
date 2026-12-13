@@ -65,6 +65,8 @@ class RegistrySnapshot:
             reasons.append("account_fingerprint_mismatch")
         if event["kill_count"] is None:
             reasons.append("missing_kill_count")
+        if event.get("party_status")=="conflicting":
+            reasons.append("conflicting_reported_team_size")
         roster=event["party"]
         members=[]
         unresolved=[]
@@ -91,7 +93,10 @@ class RegistrySnapshot:
 def safe_dynamic_config(settings):
     """Only harmless pilot fields; no webhook tokens or URL overrides served.
 
-    Test Dink merge semantics before serving any webhook configuration.
+    Dink SettingsManager imports known supplied keys only; ordinary values
+    replace existing values and webhook lists merge unless overwrite is selected.
+    An override still replaces the effective primary route. Never serve webhook
+    settings from this pilot.
     Existing Discord destinations must remain untouched.
     """
     allowed={"lootEnabled":bool,"lootSendImage":bool,"minLootValue":int,

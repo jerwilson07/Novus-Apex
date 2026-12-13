@@ -34,6 +34,18 @@ class ParserTests(unittest.TestCase):
         data["extra"]["party"]=["Vecs","vecs"]
         with self.assertRaises(ValueError):
             parse_loot(data,"Vecs")
+    def test_raid_metadata_conflict_and_missing_party(self):
+        data=loot()
+        data["extra"]["amascutMetadata"]={"teamSize":3}
+        event=parse_loot(data)
+        self.assertEqual(event["party_status"],"conflicting")
+        self.assertEqual(event["reported_team_size"],3)
+        del data["extra"]["party"]
+        self.assertEqual(parse_loot(data)["party_status"],"unknown")
+        data["extra"]["amascutMetadata"]["teamSize"]=True
+        with self.assertRaises(ValueError):
+            parse_loot(data)
+
     def test_replay(self):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/"dink_pilot.sqlite3"
@@ -46,13 +58,17 @@ class ReceiverTests(AioHTTPTestCase):
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         return make_app(TOKEN,"Vecs",Path(self.tmp.name)/"dink_pilot.sqlite3")
+    async def test_duplicate_json_key_rejected(self):
+        response=await self.client.post("/dink/"+TOKEN,data='{"type":"PET","type":"LOOT"}',headers={"Content-Type":"application/json"})
+        self.assertEqual(response.status,400)
+
     async def test_json_multipart_and_auth(self):
         url="/dink/"+TOKEN
         self.assertEqual((await self.client.post("/dink/wrong",json=loot())).status,404)
         self.assertEqual((await self.client.post(url,json=loot())).status,204)
         form=FormData()
         form.add_field("payload_json",json.dumps(loot()))
-        form.add_field("files[0]",b"fake screenshot",filename="test.png",content_type="image/png")
+        form.add_field("file",b"fake screenshot",filename="test.png",content_type="image/png")
         self.assertEqual((await self.client.post(url,data=form)).status,204)
         data=loot()
         data["playerName"]="Other"
