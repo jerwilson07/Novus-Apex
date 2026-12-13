@@ -14,7 +14,7 @@ class PilotRuntimeTests(unittest.TestCase):
             app,port=build(env)
             self.assertEqual(port,8080)
             self.assertEqual({r.resource.canonical for r in app.router.routes()},
-                {"/dink/{token}","/internal/dink/enroll/v1","/health"})
+                {"/dink","/internal/dink/enroll/v1","/health"})
             self.assertTrue((Path(tmp)/"dink_feed_tokens.sqlite3").exists())
             self.assertTrue((Path(tmp)/"dink_feed_observations.sqlite3").exists())
             for key,value in (("DINK_PILOT_ENABLED","false"),("DINK_PILOT_USER_ID",""),
