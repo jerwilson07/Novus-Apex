@@ -38,7 +38,7 @@ class PilotSmokeTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(reply.status,200)
                 result=verify_setup_response(key,verify(key,raw,sig,actor_id=42),
                     await reply.read(),reply.headers["X-Novus-Signature"])
-                url="/dink/"+result["webhook_url"].rsplit("/",1)[-1]
+                url="/dink?token="+result["webhook_url"].split("?token=",1)[-1]
                 payload={"type":"LOOT","playerName":"Pilot","seasonalWorld":False,
                     "dinkAccountHash":"synthetic-account-hash-1234",
                     "extra":{"source":"Chambers of Xeric","killCount":100,
