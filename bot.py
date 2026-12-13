@@ -2480,11 +2480,8 @@ def pb_directory_links(g,records):
 async def public_home_view(g,*,points=None,records=None,directory=None):
  if g!=NOVUS_GUILD_ID:
   return await (Home.make(g) if points is None else Home.for_points(g,points))
- if directory is None:
-  directory=await store.boss_panel(g)
- links=None
- if directory:
-  links=pb_directory_links(g,await store.boss_boards(g) if records is None else records)
+ # The points card no longer consumes directory links; its callers retain
+ # their existing arguments for compatibility.
  return await Home.for_points(g,await calculate_pb_points(g) if points is None else points)
 
 
