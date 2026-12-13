@@ -14,7 +14,7 @@ from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
 import discord
-from novus_logging import check, notice, STATUS_X, STATUS_WARNING
+from novus_logging import check, notice, STATUS_INCOMPLETE, STATUS_WARNING, STATUS_PENDING
 from discord import app_commands, ui
 from discord.ext import commands, tasks
 
@@ -533,10 +533,10 @@ class DiaryCog(commands.Cog):
             row=best.get(name)
             label=name.removeprefix("ToB ").removeprefix("CM ") if group in ("tob","cm") else ("300 Solo" if group=="toa" else name)
             if not row:
-                line=f"▫️ {label}: — / {times[tier]}"
+                line=f"{STATUS_INCOMPLETE} {label}: — / {times[tier]}"
             else:
                 verified=getattr(best,"verified",None)
-                mark=STATUS_WARNING if verified is not None and name not in verified else (check() if row["ms"]<=threshold(times[tier]) else STATUS_X)
+                mark=STATUS_WARNING if verified is not None and name not in verified else (check() if row["ms"]<=threshold(times[tier]) else STATUS_INCOMPLETE)
                 actual=self.fmt(row["ms"]).removesuffix(".00")
                 evidence=self.proof_link(row) or f"Proof #{row['id']}"
                 if len(evidence)>min(750,link_budget):
@@ -556,30 +556,30 @@ class DiaryCog(commands.Cog):
                 batch.append(line)
             if batch:
                 e.add_field(name=heading,value="\n".join(batch)+"\n\u200b",inline=False)
-        time_status=f"{check() if done==total else '▫️'} **Challenges completed:** {done}/{total}"
+        time_status=f"{check() if done==total else STATUS_INCOMPLETE} **Challenges completed:** {done}/{total}"
         membership=getattr(best,"membership",None)
         if not getattr(best,"snapshot_available",False):
-            checks=[time_status,"WOM sync unavailable • provisional"]
+            checks=[time_status,f"{STATUS_WARNING} WOM sync unavailable • provisional"]
         elif not membership:
-            checks=[time_status,"⚠️ WOM membership not verified"]
+            checks=[time_status,f"{STATUS_WARNING} WOM membership not verified"]
         else:
             eligible=membership.get("tenure_eligible")
             today=datetime.now(ZoneInfo("America/New_York")).date()
             tenure_met=bool(eligible and today>=date.fromisoformat(eligible))
             checks=[time_status,
-                    f"{check()} 3-month tenure met" if tenure_met else (f"▫️ Tenure eligible: {date.fromisoformat(eligible).strftime('%b %d, %Y').replace(' 0', ' ')}" if eligible else "⚠️ Tenure date unavailable")]
+                    f"{check()} 3-month tenure met" if tenure_met else (f"{STATUS_PENDING} Tenure eligible: {date.fromisoformat(eligible).strftime('%b %d, %Y').replace(' 0', ' ')}" if eligible else f"{STATUS_WARNING} Tenure date unavailable")]
             if any(name not in best.verified for name in best if name!="ToA 300 Solo"):
-                checks.append("⚠️ Review flagged team dates")
+                checks.append(f"{STATUS_WARNING} Review flagged team dates")
         if "ToA 300 Solo" in best and (best.verified is None or "ToA 300 Solo" not in best.verified):
-            checks.append("⚠️ Confirm ToA 300 in proof")
+            checks.append(f"{STATUS_WARNING} Confirm ToA 300 in proof")
         if best.award is not None and best.award>=tier:
             checks.append(f"{check()} **{RANKS[best.award]} approved**")
         elif review_plan(best,tier):
-            checks.append("**Ready for final review**")
+            checks.append(f"{STATUS_PENDING} **Ready for final review**")
             if not rank_ready(best,tier):
                 checks.append("-# Grant confirms flagged evidence, including ToA 300 and historical team membership.")
         if getattr(best,"proof_review_pending",False):
-            checks.append("⚠️ Previously awarded rank evidence was replaced; staff review required. Earned rank retained.")
+            checks.append(f"{STATUS_WARNING} Previously awarded rank evidence was replaced; staff review required. Earned rank retained.")
         e.add_field(name="Diary Status",value="\n".join(checks),inline=False)
         e.remove_footer()
         e.timestamp = datetime.now(timezone.utc)
