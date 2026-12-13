@@ -49,3 +49,15 @@ class CompactPBPreviewTests(unittest.TestCase):
   self.assertIn("**"+bot.fmt(42600)+"** · ",text)
   self.assertIn("PB #2",text)
   self.assertNotIn("[Proof]",text)
+
+ def test_grouped_preview_pages_preserve_every_card(self):
+  entries=[("Vorkath","Standard",[])]*30
+  pages=bot.compact_pb_pages("Bosses",entries,guild_id=bot.NOVUS_GUILD_ID)
+  self.assertGreater(len(pages),1)
+  self.assertEqual(sum(len(p.children)-1 for p in pages),30)
+  self.assertTrue(all(p.total_children_count<=40 for p in pages))
+  self.assertTrue(all(bot.pb_view_text_units(p)<=bot.PB_PUBLIC_TEXT_LIMIT for p in pages))
+ def test_category_order(self):
+  for key in ("Bosses","DT2 Bosses","Slayer Bosses"):
+   heading,names=bot.compact_pb_category(key)
+   self.assertEqual(list(names),sorted(names,key=str.casefold))

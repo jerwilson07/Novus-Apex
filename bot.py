@@ -2696,6 +2696,65 @@ class CompactPBCategoryPreview(PBLayoutView):
    raise ValueError("Split category preview at a card boundary")
 
 
+def compact_pb_pages(heading,entries,*,guild_id):
+ """Group whole cards, preserving every available proof link and tied row."""
+ pages=[]
+ current=[]
+ for entry in entries:
+  try:
+   CompactPBCategoryPreview(heading,current+[entry],guild_id=guild_id)
+  except ValueError:
+   if not current:
+    raise
+   pages.append(CompactPBCategoryPreview(heading,current,guild_id=guild_id))
+   current=[entry]
+   # Fail clearly rather than silently dropping records from an oversized card.
+   CompactPBCategoryPreview(heading,current,guild_id=guild_id)
+  else:
+   current.append(entry)
+ if current:
+  pages.append(CompactPBCategoryPreview(heading,current,guild_id=guild_id))
+ return pages
+
+
+def compact_pb_category(key):
+ headings={"Minigames":"Minigames","Raids":"Raids","Slayer Bosses":"Slayer Bosses (A-Z)",
+           "Bosses":"Solo & Duo Bosses (A-Z)","DT2 Bosses":"DT2 Bosses (A-Z)"}
+ names=dict(PB_DIRECTORY_GROUPS)[key]
+ if key not in ("Minigames","Raids"):
+  names=sorted(names,key=str.casefold)
+ return headings[key],names
+
+
+@bot.tree.command(name="pbpreview",description="Privately preview compact Novus PB cards with current records")
+@app_commands.guild_only()
+@app_commands.choices(category=[app_commands.Choice(name=label,value=key) for key,label in (
+ ("Minigames","Minigames"),("Raids","Raids"),("Slayer Bosses","Slayer Bosses"),
+ ("Bosses","Solo & Duo Bosses"),("DT2 Bosses","DT2 Bosses"))])
+async def pbpreview(i:discord.Interaction,category:app_commands.Choice[str],page:app_commands.Range[int,1,100]=1):
+ if i.guild_id!=NOVUS_GUILD_ID or not is_council_or_founder(i):
+  return await i.response.send_message("Founder/Council only.",ephemeral=True)
+ await i.response.defer(ephemeral=True,thinking=True)
+ try:
+  heading,names=compact_pb_category(category.value)
+  entries=[]
+  for activity in names:
+   factory=BossLeaderboard if activity in BOSSES else RaidLeaderboard
+   for variant,rows in await factory.blocks(i.guild_id,activity):
+    entries.append((activity,variant,rows))
+  pages=compact_pb_pages(heading,entries,guild_id=i.guild_id)
+  if not 1<=page<=len(pages):
+   return await i.followup.send(f"Choose page 1 through {len(pages)}.",ephemeral=True)
+  view=pages[page-1]
+  footer=ui.TextDisplay(f"-# Preview · Page {page}/{len(pages)} · Existing leaderboard unchanged")
+  if view.total_children_count<40 and pb_view_text_units(view)+len(footer.content)<=PB_PUBLIC_TEXT_LIMIT:
+   view.add_item(footer)
+  await i.followup.send(view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+ except (ValueError,KeyError,aiosqlite.Error,discord.HTTPException):
+  logging.exception("Compact PB preview could not be rendered")
+  await i.followup.send("Preview unavailable. Existing PB boards were not changed.",ephemeral=True)
+
+
 class RaidLeaderboard(PBLayoutView):
  def __init__(self,activity,blocks,*,omit=(),show_title=True):
   super().__init__(timeout=None)
