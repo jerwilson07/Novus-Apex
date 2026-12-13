@@ -2498,7 +2498,8 @@ def boss_directory_card(jump_links=None,*,page=None):
  def render(sections=groups):
   lines=[]
   for heading,names in sections:
-   lines.append(f"### {heading}")
+   label_heading="Solo & Duo Bosses" if heading=="Bosses" else heading
+   lines.append(f"### {label_heading}")
    for name in names:
     label=RAID_LABELS.get(name,name)
     url=jump_links.get(name)
@@ -3270,7 +3271,9 @@ def daily_pb_cleanup_key(at):
 async def daily_pb_cleanup_loop():
  while not bot.is_closed():
   try:
-   key=daily_pb_cleanup_key(datetime.now(timezone.utc))
+   requested="pb_requested_clean_20261213"
+   key=(requested if not await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(requested,))
+        else daily_pb_cleanup_key(datetime.now(timezone.utc)))
    if key and not await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):
     async with BOARD_REFRESH_LOCKS.setdefault(NOVUS_GUILD_ID,asyncio.Lock()):
      if await repair_public_board_order(NOVUS_GUILD_ID,clean_edited=True):
