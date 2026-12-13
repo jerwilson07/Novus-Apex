@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from dink_enrollment_protocol import mint, verify
+from dink_enrollment_protocol import mint
 from dink_feed_tokens import AccountTokens
 from dink_feed_gate import GUILD_ID, GROUP_ID
 
