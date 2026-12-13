@@ -18,5 +18,5 @@ def private_setup(origin, token, *, actor_id, recipient_id):
         raise ValueError("Explicit HTTPS receiver origin required")
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
         raise ValueError("Invalid account token")
-    return {"webhook_url": origin.rstrip("/") + "/dink/" + token,
+    return {"webhook_url": origin.rstrip("/") + "/dink?token=" + token,
             "instructions": "Add this private URL to Dink. Keep your other destinations unchanged. Never share this URL."}
