@@ -1925,7 +1925,7 @@ async def on_ready():
     if activity in RAIDS:
      board_text="\n".join(old_announcement_text(page) for page in published)
      logging.info("Verified public proof links for %s: messages=%s clickable=%s available=%s compact_refs=%s raid_titles=%s",
-                  activity,len(published),len(re.findall(r"\\[\\*\\*[^\\n]+?\\*\\*\\]\\(",board_text)),
+                  activity,len(published),len(re.findall(r"\[(?:Proof|\*\*[^\n]+?\*\*)\]\(",board_text)),
                   sum(bool(proof_text(r)) for _,rows in blocks for r in rows),
                   len(re.findall(r" · PB #\d+",board_text)),
                   sum(line.startswith("## ") and line.endswith(clean(activity)) for line in board_text.splitlines()))
