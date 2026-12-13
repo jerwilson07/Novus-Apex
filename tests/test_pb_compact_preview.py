@@ -61,3 +61,19 @@ class CompactPBPreviewTests(unittest.TestCase):
   for key in ("Bosses","DT2 Bosses","Slayer Bosses"):
    heading,names=bot.compact_pb_category(key)
    self.assertEqual(list(names),sorted(names,key=str.casefold))
+
+ def test_official_plan_keeps_variants_and_category_heading(self):
+  plan=bot.compact_public_page_plan(bot.NOVUS_GUILD_ID,"Duke Sucellus",[("Normal",[]),("Awakened",[])])
+  self.assertEqual(len(plan),1)
+  view=plan[0][1]
+  self.assertEqual(view.children[0].content,"## DT2 Bosses (A-Z)")
+  self.assertEqual(len(view.children),3)
+  text="\n".join(x.content for x in view.walk_children() if isinstance(x,bot.ui.TextDisplay))
+  self.assertIn("Duke Sucellus (Normal)",text)
+  self.assertIn("Duke Sucellus (Awakened)",text)
+  self.assertIsNone(bot.compact_public_heading("Vardorvis"))
+ def test_official_raid_plan_keeps_all_brackets(self):
+  activity="The Fractured Archive"
+  plan=bot.compact_public_page_plan(bot.NOVUS_GUILD_ID,activity,[(variant,[]) for variant in bot.RAIDS[activity]])
+  self.assertTrue(all(v.total_children_count<=40 for _,v in plan))
+  self.assertEqual(sum(isinstance(x,bot.ui.Container) for _,v in plan for x in v.children),len(bot.RAIDS[activity]))

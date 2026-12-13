@@ -1919,13 +1919,13 @@ async def on_ready():
     blocks=await factory.blocks(guild.id,activity)
     count=sum(bool(results) for _,results in blocks)
     expected_icon=podium_icon(1,guild.id)
-    matched=sum(count_first_place_slots(page,expected_icon) for page in published)
+    matched=(sum(any(line.startswith(expected_icon+" ") and "No record" not in line for line in old_announcement_text(page,components=[part]).splitlines()) for page in published for part in page.components) if guild.id==NOVUS_GUILD_ID else sum(count_first_place_slots(page,expected_icon) for page in published))
     verified_first_slots+=matched
     runner_ups=tuple(map(sum,zip(*(count_runner_up_trophies(page,guild.id) for page in published))))
     if activity in RAIDS:
      board_text="\n".join(old_announcement_text(page) for page in published)
      logging.info("Verified public proof links for %s: messages=%s clickable=%s available=%s compact_refs=%s raid_titles=%s",
-                  activity,len(published),board_text.count("[Proof]("),
+                  activity,len(published),len(re.findall(r"\\[\\*\\*[^\\n]+?\\*\\*\\]\\(",board_text)),
                   sum(bool(proof_text(r)) for _,rows in blocks for r in rows),
                   len(re.findall(r" · PB #\d+",board_text)),
                   sum(line.startswith("## ") and line.endswith(clean(activity)) for line in board_text.splitlines()))
@@ -1953,11 +1953,11 @@ async def on_ready():
      controls=sum((getattr(item,"custom_id",None) or "").startswith("pb:proof:")
                   for item in view.walk_children())
      thumbnails=sum(isinstance(item,ui.Thumbnail) for item in view.walk_children())
-     urls=[url for url in re.findall(r"\[Proof\]\((https://[^\s)]+)\)",body)
+     urls=[url for url in re.findall(r"\[(?:Proof|\*\*[^\n]+?\*\*)\]\((https://[^\s)]+)\)",body)
            if discord_attachment_key(url)]
      reachable=await count_reachable_proof_images(urls)
      logging.info("Verified %s PB board %s: inline proof links=%s proof controls=%s thumbnails=%s reachable images=%s/%s",
-                  activity,message.id,body.count("[Proof]("),controls,thumbnails,reachable,len(urls))
+                  activity,message.id,len(re.findall(r"\[\*\*[^\n]+?\*\*\]\(",body)),controls,thumbnails,reachable,len(urls))
     if activity in SHARED_SIZE_RAIDS:
      logging.info("Refreshed raid team-size brackets for %s on Discord message %s",activity,message.id)
     if guild.id==NOVUS_GUILD_ID and activity=="Royal Titans":
@@ -1967,7 +1967,7 @@ async def on_ready():
     first_slot_issues.append(f"{activity} (refresh failed)")
     runner_up_slot_issues.append(f"{activity} (refresh failed)")
     logging.exception("Failed to refresh PB icon for %s",activity)
-  logging.info("NOVUS #1 board verification: %s occupied slots with level-2 trophy headings and green badges; issues=%s",
+  logging.info("NOVUS #1 board verification: %s occupied slots with first-place trophy rows; issues=%s",
                verified_first_slots,first_slot_issues)
   logging.info("Verified custom runner-up trophies on PB boards: second=%s third=%s issues=%s",
                verified_runner_up_slots[0],verified_runner_up_slots[1],runner_up_slot_issues)
@@ -2726,33 +2726,50 @@ def compact_pb_category(key):
  return headings[key],names
 
 
-@bot.tree.command(name="pbpreview",description="Privately preview compact Novus PB cards with current records")
-@app_commands.guild_only()
-@app_commands.choices(category=[app_commands.Choice(name=label,value=key) for key,label in (
- ("Minigames","Minigames"),("Raids","Raids"),("Slayer Bosses","Slayer Bosses"),
- ("Bosses","Solo & Duo Bosses"),("DT2 Bosses","DT2 Bosses"))])
-async def pbpreview(i:discord.Interaction,category:app_commands.Choice[str],page:app_commands.Range[int,1,100]=1):
- if i.guild_id!=NOVUS_GUILD_ID or not is_council_or_founder(i):
-  return await i.response.send_message("Founder/Council only.",ephemeral=True)
- await i.response.defer(ephemeral=True,thinking=True)
- try:
-  heading,names=compact_pb_category(category.value)
-  entries=[]
-  for activity in names:
-   factory=BossLeaderboard if activity in BOSSES else RaidLeaderboard
-   for variant,rows in await factory.blocks(i.guild_id,activity):
-    entries.append((activity,variant,rows))
-  pages=compact_pb_pages(heading,entries,guild_id=i.guild_id)
-  if not 1<=page<=len(pages):
-   return await i.followup.send(f"Choose page 1 through {len(pages)}.",ephemeral=True)
-  view=pages[page-1]
-  footer=ui.TextDisplay(f"-# Preview · Page {page}/{len(pages)} · Existing leaderboard unchanged")
-  if view.total_children_count<40 and pb_view_text_units(view)+len(footer.content)<=PB_PUBLIC_TEXT_LIMIT:
-   view.add_item(footer)
-  await i.followup.send(view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
- except (ValueError,KeyError,aiosqlite.Error,discord.HTTPException):
-  logging.exception("Compact PB preview could not be rendered")
-  await i.followup.send("Preview unavailable. Existing PB boards were not changed.",ephemeral=True)
+class CompactPublicPBBoard(PBLayoutView):
+ """Official public board, retaining the existing per-activity message mapping."""
+ def __init__(self,activity,blocks,*,guild_id,heading=None,omit=()):
+  super().__init__(timeout=None)
+  if heading:
+   self.add_item(ui.TextDisplay(f"## {clean(heading)}"))
+  for variant,rows in blocks:
+   self.add_item(compact_pb_card(activity,variant,rows,guild_id=guild_id,omit=omit))
+
+
+def compact_public_heading(activity):
+ for key,_ in PB_DIRECTORY_GROUPS:
+  heading,names=compact_pb_category(key)
+  if activity in names:
+   return heading if activity==names[0] else None
+ return None
+
+
+def compact_public_page_plan(g,activity,blocks):
+ """Keep each activity's root and use existing tracked continuation pages.
+ Split only between complete cards. Fail before posting if a single card
+ cannot fit without dropping a record or proof link.
+ """
+ heading=compact_public_heading(activity)
+ groups=[]
+ current=[]
+ def render(rows,first):
+  return CompactPublicPBBoard(activity,rows,guild_id=g,heading=heading if first else None)
+ def fits(view):
+  return view.total_children_count<=40 and pb_view_text_units(view)<=PB_PUBLIC_TEXT_LIMIT
+ for block in blocks:
+  candidate=render(current+[block],not groups)
+  if not fits(candidate):
+   if not current:
+    raise ValueError(f"Compact PB card exceeds Discord budget: {activity}")
+   groups.append(current)
+   current=[block]
+   if not fits(render(current,False)):
+    raise ValueError(f"Compact PB card exceeds Discord budget: {activity}")
+  else:
+   current.append(block)
+ if current or not groups:
+  groups.append(current)
+ return [(group[0][0] if group else "",render(group,index==0)) for index,group in enumerate(groups)]
 
 
 class RaidLeaderboard(PBLayoutView):
@@ -3186,7 +3203,10 @@ async def write_linked_board(channel,g,activity,message=None,*,archived_only=Fal
    if proof_link_needs_refresh(PUBLIC_PROOF_URLS.get(ref),at):
     await cache_proof_from_review(r,path)
   mentions=discord.AllowedMentions.none()
-  if factory is RaidLeaderboard:
+  if g==NOVUS_GUILD_ID:
+   messages=await publish_board_pages(channel,g,activity,message,
+                                      compact_public_page_plan(g,activity,blocks),mentions)
+  elif factory is RaidLeaderboard:
    messages=await publish_raid_board_pages(channel,g,activity,message,blocks,mentions)
   else:
    view=linked_board_view(factory,activity,blocks)
@@ -3224,6 +3244,9 @@ async def public_tail_views(g,key):
  if key==SNAPSHOT_CONTINUATION_KEY:
   leaders={raid:await store.raid_top3(g,raid) for raid in RAIDS}
   return snapshot_page_plan(leaders,await store.recent_approved(g,3))
+ if g==NOVUS_GUILD_ID and (key in BOSSES or key in RAIDS):
+  factory=BossLeaderboard if key in BOSSES else RaidLeaderboard
+  return compact_public_page_plan(g,key,await factory.blocks(g,key))
  if key in RAIDS:
   return raid_board_page_plan(key,await RaidLeaderboard.blocks(g,key))
  return [("",linked_board_view(BossLeaderboard,key,await BossLeaderboard.blocks(g,key)))]
