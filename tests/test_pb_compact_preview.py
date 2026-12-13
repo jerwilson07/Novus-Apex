@@ -77,3 +77,12 @@ class CompactPBPreviewTests(unittest.TestCase):
   plan=bot.compact_public_page_plan(bot.NOVUS_GUILD_ID,activity,[(variant,[]) for variant in bot.RAIDS[activity]])
   self.assertTrue(all(v.total_children_count<=40 for _,v in plan))
   self.assertEqual(sum(isinstance(x,bot.ui.Container) for _,v in plan for x in v.children),len(bot.RAIDS[activity]))
+
+ def test_each_raid_name_only_above_first_card(self):
+  for activity,variants in bot.RAIDS.items():
+   plan=bot.compact_public_page_plan(bot.NOVUS_GUILD_ID,activity,[(v,[]) for v in variants])
+   self.assertEqual(plan[0][1].children[0].content,"## "+activity)
+   text="\n".join(item.content for _,view in plan for item in view.walk_children() if isinstance(item,bot.ui.TextDisplay))
+   self.assertEqual(text.count(activity),1)
+   for variant in variants:
+    self.assertIn("**"+variant+"**",text.splitlines())

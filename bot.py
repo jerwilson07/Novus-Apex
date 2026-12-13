@@ -1931,9 +1931,9 @@ async def on_ready():
                   sum(line.startswith("## ") and line.endswith(clean(activity)) for line in board_text.splitlines()))
      if activity=="The Fractured Archive":
       logging.info("Verified TFA adjacent 4/5/6-Man cards: 4-Man=%s 5-Man=%s 6-Man=%s redundant_jumps=%s",
-                   "### 4-Man" in board_text.splitlines(),
-                   "### 5-Man" in board_text.splitlines(),
-                   "### 6-Man" in board_text.splitlines(),
+                   "**4-Man**" in board_text.splitlines(),
+                   "**5-Man**" in board_text.splitlines(),
+                   "**6-Man**" in board_text.splitlines(),
                    [size for size in ("4-Man","5-Man","6-Man") if f"[{size} ↓](" in board_text])
     for i,total in enumerate(runner_ups):
      verified_runner_up_slots[i]+=total
@@ -2665,7 +2665,9 @@ def compact_pb_card(activity, variant, results, *, guild_id, omit=()):
  submissions, scoring, proof archives or message IDs.
  """
  title=clean(activity)
- if variant not in ("Standard",""):
+ if activity in RAIDS:
+  title=clean(variant)
+ elif variant not in ("Standard",""):
   title=f"{title} ({clean(variant)})"
  lines=[f"**{title}**"]
  for rank,r in competition_ranked(results):
@@ -2737,6 +2739,8 @@ class CompactPublicPBBoard(PBLayoutView):
 
 
 def compact_public_heading(activity):
+ if activity in RAIDS:
+  return activity
  for key,_ in PB_DIRECTORY_GROUPS:
   heading,names=compact_pb_category(key)
   if activity in names:
