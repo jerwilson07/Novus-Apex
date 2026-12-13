@@ -196,7 +196,10 @@ def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
             return await process(request)
 
     async def process(request):
-        token = request.match_info["token"]
+        credentials = request.query.getall("token", [])
+        if len(credentials) != 1:
+            return web.Response(status=404)
+        token = credentials[0]
         if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
             return web.Response(status=404)
         try:
@@ -237,6 +240,6 @@ def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
         except (sqlite3.Error, OverflowError):
             return web.Response(status=503)
 
-    app.router.add_post("/dink/{token}", receive)
+    app.router.add_post("/dink", receive)
     # No production startup, delivery, or external status endpoint.
     return app
