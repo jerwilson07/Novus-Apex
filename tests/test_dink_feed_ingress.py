@@ -32,14 +32,14 @@ class IngressTests(AioHTTPTestCase):
         return make_app(token_resolver=lambda token:1 if token==TOKEN else None,hash_key=b"y"*32,snapshot_loader=lambda:self.snapshot,
                         queue=ObservationQueue(self.path))
     async def test_screenshot_replay_and_membership(self):
-        url="/dink/"+TOKEN
+        url="/dink?token="+TOKEN
         for _ in range(2):
             form=FormData()
             form.add_field("payload_json",json.dumps(payload()))
             form.add_field("file",png(),filename="loot.png",content_type="image/png")
             self.assertEqual((await self.client.post(url,data=form)).status,204)
         self.assertEqual((await self.client.post(url,json=payload("Former"))).status,204)
-        self.assertEqual((await self.client.post("/dink/wrong",json=payload())).status,404)
+        self.assertEqual((await self.client.post("/dink?token=wrong",json=payload())).status,404)
         with sqlite3.connect(self.path) as db:
             rows=db.execute("SELECT metadata,screenshot,status FROM observations").fetchall()
         self.assertEqual(len(rows),1)
@@ -53,11 +53,11 @@ class IngressTests(AioHTTPTestCase):
         self.assertEqual((await self.client.post(url,json=payload())).status,503)
     async def test_token_cannot_impersonate_another_active_account(self):
         self.snapshot["accounts"].append({"rsn":"other","wom_id":2})
-        self.assertEqual((await self.client.post("/dink/"+TOKEN,json=payload("Other"))).status,204)
+        self.assertEqual((await self.client.post("/dink?token="+TOKEN,json=payload("Other"))).status,204)
         with sqlite3.connect(self.path) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM observations").fetchone()[0],0)
     async def test_account_burst_is_throttled_without_more_queue_writes(self):
-        url="/dink/"+TOKEN
+        url="/dink?token="+TOKEN
         for _ in range(ACCOUNT_REQUESTS_PER_MINUTE):
             self.assertEqual((await self.client.post(url,json=payload())).status,204)
         response=await self.client.post(url,json=payload())
@@ -70,7 +70,7 @@ class IngressTests(AioHTTPTestCase):
         form=FormData()
         form.add_field("payload_json",json.dumps(payload()))
         form.add_field("file",b"not an image",filename="bad.png",content_type="image/png")
-        self.assertEqual((await self.client.post("/dink/"+TOKEN,data=form)).status,400)
+        self.assertEqual((await self.client.post("/dink?token="+TOKEN,data=form)).status,400)
 
 class ImageTests(unittest.TestCase):
     def test_invalid_screenshot(self):
