@@ -18,7 +18,7 @@ def safe(value, limit=120):
     if not isinstance(value, str):
         return ""
     value = " ".join(value.split())
-    value = re.sub(r"https?://\\S+|discord\\.gg/\\S+", "[link removed]", value, flags=re.I)
+    value = re.sub(r"https?://\S+|discord\.gg/\S+", "[link removed]", value, flags=re.I)
     value = re.sub(r"[@<>]", "", value)
     return escape_mentions(escape_markdown(value[:limit]))
 
@@ -68,6 +68,6 @@ def preview(observation, snapshot, *, now=None):
     kc = quantity(extra.get("killCount"))
     if kc:
         lines.append(f"**KC:** {kc}")
-    embed = Embed(title=f"NOVUS | {LABELS[kind]}", description="\\n".join(lines), color=CYAN)
+    embed = Embed(title=f"NOVUS | {LABELS[kind]}", description="\n".join(lines), color=CYAN)
     embed.set_footer(text="Private pilot • Client-reported, not independently verified")
     return {"embed": embed, "allowed_mentions": AllowedMentions.none()}
