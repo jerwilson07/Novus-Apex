@@ -2657,6 +2657,43 @@ class BossLeaderboard(PBLayoutView):
   return cls(activity,await cls.blocks(g,activity))
 
 
+def compact_pb_card(activity, variant, results, *, guild_id, omit=()):
+ """Native compact preview: one equal-height row per record, plus vacant slots.
+
+ This is staged separately from the tracked live board; it never mutates
+ submissions, scoring, proof archives or message IDs.
+ """
+ title=clean(activity)
+ if variant not in ("Standard",""):
+  title=f"{title} ({clean(variant)})"
+ lines=[f"**{title}**"]
+ for rank,r in competition_ranked(results):
+  evidence=proof_text(r,omit=omit)
+  proof=f" · {evidence}" if evidence else (f" · PB #{r['id']}" if r["id"] in omit else "")
+  lines.append(f"{card_rank_icon(rank,guild_id)} **{fmt(r['ms'])}**{proof} · {public_members(r)}")
+ for position in range(len(results)+1,6):
+  lines.append(f"{card_rank_icon(position,guild_id)} No record")
+ panel=ui.Container(accent_colour=BLUE)
+ body=ui.TextDisplay("\n".join(lines))
+ thumbnail=pb_boss_thumbnail(activity)
+ if thumbnail is not None:
+  panel.add_item(ui.Section(body,accessory=thumbnail))
+ else:
+  panel.add_item(body)
+ return panel
+
+
+class CompactPBCategoryPreview(PBLayoutView):
+ """Draft category layout, not wired into the live board publisher."""
+ def __init__(self,heading,entries,*,guild_id,omit=()):
+  super().__init__(timeout=None)
+  self.add_item(ui.TextDisplay(f"## {clean(heading)}"))
+  for activity,variant,results in entries:
+   self.add_item(compact_pb_card(activity,variant,results,guild_id=guild_id,omit=omit))
+  if sum(1 for _ in self.walk_children())>40 or pb_view_text_units(self)>PB_PUBLIC_TEXT_LIMIT:
+   raise ValueError("Split category preview at a card boundary")
+
+
 class RaidLeaderboard(PBLayoutView):
  def __init__(self,activity,blocks,*,omit=(),show_title=True):
   super().__init__(timeout=None)

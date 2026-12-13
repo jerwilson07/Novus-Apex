@@ -1,0 +1,33 @@
+import unittest
+import bot
+from test_pb_ui import record
+
+class CompactPBPreviewTests(unittest.TestCase):
+ def rows(self,times):
+  return [record(id=i,category="Bosses",activity="Vorkath",variant="Standard",
+                 ms=ms,member_ids=str(i),status="approved") for i,ms in enumerate(times,1)]
+ def test_compact_rows_and_external_heading(self):
+  rows=self.rows([40200,42600,43800])
+  view=bot.CompactPBCategoryPreview("Solo & Duo Bosses (A-Z)",
+      [("Vorkath","Standard",rows)],guild_id=bot.NOVUS_GUILD_ID)
+  self.assertIsInstance(view.children[0],bot.ui.TextDisplay)
+  self.assertEqual(view.children[0].content,"## Solo & Duo Bosses (A-Z)")
+  text="\n".join(x.content for x in view.walk_children() if isinstance(x,bot.ui.TextDisplay))
+  self.assertIn("4. No record",text)
+  self.assertIn("5. No record",text)
+  self.assertIn(bot.card_rank_icon(1,bot.NOVUS_GUILD_ID)+" **"+bot.fmt(40200)+"**",text)
+  self.assertNotIn("NOVUS #1",text)
+  self.assertNotIn("Empty",text)
+  self.assertFalse(any(isinstance(x,bot.ui.Separator) for x in view.walk_children()))
+  self.assertFalse(any(isinstance(x,bot.ui.Button) for x in view.walk_children()))
+ def test_empty_and_ties(self):
+  rows=self.rows([40200,42600,42600,43800])
+  view=bot.CompactPBCategoryPreview("DT2 Bosses",
+      [("Duke Sucellus","Awakened",[]),("Vorkath","Standard",rows)],guild_id=bot.NOVUS_GUILD_ID)
+  text="\n".join(x.content for x in view.walk_children() if isinstance(x,bot.ui.TextDisplay))
+  self.assertIn("Duke Sucellus (Awakened)",text)
+  self.assertEqual(text.count(bot.card_rank_icon(2,bot.NOVUS_GUILD_ID)+" **"+bot.fmt(42600)+"**"),2)
+  self.assertEqual(text.count("No record"),6)
+ def test_budget(self):
+  with self.assertRaises(ValueError):
+   bot.CompactPBCategoryPreview("Bosses",[("Vorkath","Standard",[])]*30,guild_id=bot.NOVUS_GUILD_ID)
