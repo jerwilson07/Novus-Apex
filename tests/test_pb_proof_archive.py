@@ -310,11 +310,14 @@ class ProofArchiveTests(unittest.IsolatedAsyncioTestCase):
                                     edit=AsyncMock(), delete=AsyncMock())
                     for i in range(1000, 1003)]
         switch = AsyncMock()
-        channel = SimpleNamespace(id=456, send=AsyncMock(side_effect=messages))
+        channel = SimpleNamespace(id=456, send=AsyncMock(side_effect=messages),
+                                  fetch_message=AsyncMock(side_effect=messages[:2]))
         with (patch.object(bot, "public_tail_views", new=AsyncMock(return_value=[
                   ("Solo", views[0]), ("5-Man", views[1]),
               ])),
-              patch.object(bot.store, "switch_public_board_tail", new=switch)):
+              patch.object(bot.store, "switch_public_board_tail", new=switch),
+              patch.object(bot, "old_announcement_text", side_effect=["## The Fractured Archive", "### 5-Man"]),
+              patch.object(bot, "bot", SimpleNamespace(user=SimpleNamespace(id=1)))):
             out = await bot.publish_public_board_tail(
                 channel, 123, [raid, footer], roots, pages, {"channel": 456, "message": 2},
             )
@@ -328,8 +331,9 @@ class ProofArchiveTests(unittest.IsolatedAsyncioTestCase):
         raid = "The Fractured Archive"
         view = bot.PBLayoutView(timeout=None)
         view.add_item(bot.ui.TextDisplay("### 5-Man"))
-        staged = SimpleNamespace(id=1000, delete=AsyncMock())
-        channel = SimpleNamespace(id=456, send=AsyncMock(side_effect=[staged, RuntimeError("send failed")]))
+        staged = SimpleNamespace(id=1000, delete=AsyncMock(), author=SimpleNamespace(id=1))
+        channel = SimpleNamespace(id=456, send=AsyncMock(side_effect=[staged, RuntimeError("send failed")]),
+                                  fetch_message=AsyncMock(return_value=staged))
         with (patch.object(bot, "public_tail_views", new=AsyncMock(return_value=[
                  ("Solo", view), ("5-Man", view),
              ])),
