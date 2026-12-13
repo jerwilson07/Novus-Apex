@@ -32,7 +32,7 @@ class EnrollmentServerTests(AioHTTPTestCase):
         proof=verify(self.key,raw,sig,actor_id=42)
         body=await response.read()
         setup=verify_setup_response(self.key,proof,body,response.headers["X-Novus-Signature"])
-        token=setup["webhook_url"].rsplit("/",1)[-1]
+        token=setup["webhook_url"].split("?token=",1)[-1]
         self.assertEqual(self.tokens.resolve(token),7)
         self.assertEqual((await self.submit(raw,sig)).status,409)
         other,_=mint(self.key,actor_id=42,wom_id=7)
