@@ -51,6 +51,18 @@ class IngressTests(AioHTTPTestCase):
         self.assertEqual(rows[0][2],"observation_only")
         self.snapshot["generated_at"]=0
         self.assertEqual((await self.client.post(url,json=payload())).status,503)
+    async def test_observation_logs_exclude_credentials_and_payload(self):
+        with self.assertLogs("novus.dink.pilot", level="INFO") as captured:
+            for _ in range(2):
+                response = await self.client.post("/dink?token="+TOKEN, json=payload())
+                self.assertEqual(response.status, 204)
+        self.assertEqual([r.getMessage() for r in captured.records], [
+            "Dink pilot observation stored screenshot=False",
+            "Dink pilot duplicate suppressed",
+        ])
+        for secret in (TOKEN, "fixture-account-hash", "Elysian sigil", "Active", "@everyone"):
+            self.assertNotIn(secret, " ".join(captured.output))
+
     async def test_token_cannot_impersonate_another_active_account(self):
         self.snapshot["accounts"].append({"rsn":"other","wom_id":2})
         self.assertEqual((await self.client.post("/dink?token="+TOKEN,json=payload("Other"))).status,204)
