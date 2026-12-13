@@ -31,3 +31,10 @@ class CompactPBPreviewTests(unittest.TestCase):
  def test_budget(self):
   with self.assertRaises(ValueError):
    bot.CompactPBCategoryPreview("Bosses",[("Vorkath","Standard",[])]*30,guild_id=bot.NOVUS_GUILD_ID)
+
+ def test_raid_and_boss_cards_share_cyan_accent(self):
+  for activity,variant in (("Vorkath","Standard"),("Theatre of Blood","Trio")):
+   card=bot.compact_pb_card(activity,variant,[],guild_id=bot.NOVUS_GUILD_ID)
+   self.assertEqual(card.accent_colour.value,0x00A8E1)
+  board=bot.RaidLeaderboard("Theatre of Blood",[("Trio",[])])
+  self.assertTrue(all(card.accent_colour.value==0x00A8E1 for card in board.children))

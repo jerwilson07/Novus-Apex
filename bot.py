@@ -35,6 +35,7 @@ GOLD=0xEAC17B
 from apex_branding import load_branding, DEFAULT_ACCENT, live_accent
 TOP10_ACCENT=DEFAULT_ACCENT
 BLUE=0x57B7FF
+PB_CARD_CYAN=0x00A8E1
 RED=0xD94A4A
 # Use the uploaded animation when present in the deployed repository.
 # PB_BANNER_URL can override this with another public GIF URL.
@@ -2673,7 +2674,7 @@ def compact_pb_card(activity, variant, results, *, guild_id, omit=()):
   lines.append(f"{card_rank_icon(rank,guild_id)} **{fmt(r['ms'])}**{proof} · {public_members(r)}")
  for position in range(len(results)+1,6):
   lines.append(f"{card_rank_icon(position,guild_id)} No record")
- panel=ui.Container(accent_colour=BLUE)
+ panel=ui.Container(accent_colour=PB_CARD_CYAN)
  body=ui.TextDisplay("\n".join(lines))
  thumbnail=pb_boss_thumbnail(activity)
  if thumbnail is not None:
@@ -2706,12 +2707,12 @@ class RaidLeaderboard(PBLayoutView):
   compact=title_components+sum(7 if results else 3 for _,results in blocks)>40
   merge_title=show_title and compact and 2+sum(5 if results else 2 for _,results in blocks)>40
   if show_title and not merge_title:
-   heading=ui.Container(accent_colour=GOLD)
+   heading=ui.Container(accent_colour=PB_CARD_CYAN)
    heading.add_item(ui.TextDisplay(title))
    self.add_item(heading)
 
   for index,(variant,results) in enumerate(blocks):
-   panel=ui.Container(accent_colour=GOLD)
+   panel=ui.Container(accent_colour=PB_CARD_CYAN)
    subtitle=f"### {clean(variant)}"
    if not compact:
     panel.add_item(ui.TextDisplay(subtitle))
