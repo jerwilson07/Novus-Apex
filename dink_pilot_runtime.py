@@ -32,6 +32,12 @@ def pilot_config(env):
     return root,int(actor),keys,port
 
 def build(env):
+    if env.get("DINK_PILOT_ENABLED")!="true":
+        app=web.Application()
+        async def health(request):
+            return web.Response(text="pilot disabled")
+        app.router.add_get("/health",health)
+        return app,int(env.get("PORT","8080"))
     root,actor,keys,port=pilot_config(env)
     registry_key,enrollment_key,token_key,hash_key=keys
     loader=registry_loader(env.get("DINK_SYNC_ORIGIN",""),registry_key)
