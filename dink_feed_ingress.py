@@ -1,0 +1,195 @@
+"""Staged, observation-only Dink ingress. No Discord sends or points."""
+import asyncio
+import hashlib
+import hmac
+import io
+import json
+import re
+import sqlite3
+import time
+from contextlib import closing
+from email import policy
+from email.parser import BytesParser
+from pathlib import Path
+
+from aiohttp import web
+from PIL import Image
+from dink_feed_gate import admit, decode_notification
+
+MAX_IMAGE = 8 * 1024 * 1024
+MAX_BODY = 9 * 1024 * 1024
+MAX_QUEUE_BYTES = 128 * 1024 * 1024
+MAX_QUEUE_ROWS = 2000
+REPLAY_WINDOW = 600
+RETENTION = 7 * 86400
+
+def checked_image(raw):
+    if not 0 < len(raw) <= MAX_IMAGE:
+        raise ValueError("Invalid screenshot size")
+    try:
+        with Image.open(io.BytesIO(raw)) as image:
+            fmt = image.format
+            if fmt not in ("PNG", "JPEG") or image.width * image.height > 16_000_000:
+                raise ValueError("Unsupported screenshot")
+            image.verify()
+        with Image.open(io.BytesIO(raw)) as image:
+            image.load()
+            # Re-encode to strip metadata and never retain arbitrary attachment data.
+            out = io.BytesIO()
+            image.convert("RGB").save(out, "PNG")
+            result = out.getvalue()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid screenshot") from exc
+    if len(result) > MAX_IMAGE:
+        raise ValueError("Normalized screenshot too large")
+    return result
+
+def unpack(content_type, body):
+    if not isinstance(body, bytes) or not 0 < len(body) <= MAX_BODY:
+        raise ValueError("Invalid request length")
+    media = content_type.split(";", 1)[0].strip().lower()
+    if media == "application/json":
+        return decode_notification(body), None
+    if media != "multipart/form-data" or "\r" in content_type or "\n" in content_type:
+        raise ValueError("Unsupported media")
+    message = BytesParser(policy=policy.default).parsebytes(
+        ("Content-Type: " + content_type + "\r\nMIME-Version: 1.0\r\n\r\n").encode("ascii") + body)
+    if not message.is_multipart() or message.defects:
+        raise ValueError("Invalid multipart")
+    parts = {}
+    for part in message.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        if name not in ("payload_json", "file", "files[0]") or name in parts or part.is_multipart() or part.defects:
+            raise ValueError("Unexpected multipart field")
+        raw = part.get_payload(decode=True)
+        if not isinstance(raw, bytes):
+            raise ValueError("Invalid part")
+        parts[name] = raw
+    if "payload_json" not in parts or ("file" in parts and "files[0]" in parts):
+        raise ValueError("Ambiguous notification")
+    screenshot = parts.get("file", parts.get("files[0]"))
+    return decode_notification(parts["payload_json"]), screenshot
+
+def clean_text(value, limit=120):
+    if not isinstance(value, str):
+        return None
+    value = " ".join(value.split())
+    # Never forward client-supplied mentions, arbitrary URLs, or markdown.
+    value = re.sub(r"https?://\S+", "[link removed]", value, flags=re.I)
+    return re.sub(r"[@<>\x00-\x1f]", "", value)[:limit]
+
+def clean_extra(extra):
+    result = {}
+    for key in ("source", "category", "petName", "task", "tier", "justCompletedTier",
+                "clueType", "itemName", "victimName", "milestone"):
+        text = clean_text(extra.get(key))
+        if text:
+            result[key] = text
+    for key in ("killCount", "totalPoints", "taskPoints", "numberCompleted", "completed", "total"):
+        value = extra.get(key)
+        if type(value) is int and 0 <= value <= 2**31-1:
+            result[key] = value
+    if type(extra.get("duplicate")) is bool:
+        result["duplicate"] = extra["duplicate"]
+    if isinstance(extra.get("items"), list):
+        items = []
+        for item in extra["items"][:100]:
+            if not isinstance(item, dict):
+                continue
+            ident, quantity = item.get("id"), item.get("quantity")
+            if type(ident) is not int or type(quantity) is not int or not (0 < ident <= 2**31-1 and 0 < quantity <= 2**31-1):
+                continue
+            row = {"id": ident, "quantity": quantity}
+            name = clean_text(item.get("name"))
+            if name:
+                row["name"] = name
+            price = item.get("priceEach")
+            if type(price) is int and 0 <= price <= 2**31-1:
+                row["reported_price"] = price
+            items.append(row)
+        result["items"] = sorted(items, key=lambda row: (row["id"], row["quantity"]))
+    # Preserve the client-reported raid roster only as unverified evidence.
+    if isinstance(extra.get("party"), list) and len(extra["party"]) <= 100:
+        from dink_feed_gate import rsn
+        try:
+            names = sorted(rsn(name) for name in extra["party"])
+            if len(names) == len(set(names)):
+                result["reported_party"] = names
+        except ValueError:
+            pass
+    return result
+
+class ObservationQueue:
+    def __init__(self, path):
+        self.path = Path(path)
+        if self.path.name != "dink_feed_observations.sqlite3":
+            raise ValueError("Dedicated observation database required")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS observations (
+                id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, received INTEGER NOT NULL,
+                metadata TEXT NOT NULL, screenshot BLOB, status TEXT NOT NULL
+                CHECK(status='observation_only'))""")
+            db.execute("CREATE INDEX IF NOT EXISTS observations_replay ON observations(fingerprint,received)")
+
+    def record(self, event, extra, screenshot, *, now=None):
+        now = int(time.time()) if now is None else now
+        metadata = dict(event, extra=clean_extra(extra))
+        identity = json.dumps(metadata, sort_keys=True, separators=(",", ":"))
+        # A bounded retry correlation, not a unique in-game event identifier.
+        # Include screenshot digest so distinct same-item drops are less likely to collapse.
+        fingerprint = hashlib.sha256(identity.encode() + b"\0" +
+            (hashlib.sha256(screenshot).digest() if screenshot else b"")).hexdigest()
+        with closing(sqlite3.connect(self.path, timeout=10)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM observations WHERE received < ?", (now-RETENTION,))
+            if db.execute("SELECT 1 FROM observations WHERE fingerprint=? AND received>=? LIMIT 1",
+                          (fingerprint, now-REPLAY_WINDOW)).fetchone():
+                return "duplicate"
+            count, size = db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(metadata)+COALESCE(LENGTH(screenshot),0)),0) FROM observations").fetchone()
+            if count >= MAX_QUEUE_ROWS or size+len(identity.encode())+len(screenshot or b"") > MAX_QUEUE_BYTES:
+                raise OverflowError("Observation queue full")
+            db.execute("INSERT INTO observations(fingerprint,received,metadata,screenshot,status) VALUES (?,?,?,?,'observation_only')",
+                       (fingerprint, now, identity, screenshot))
+            return "observed"
+
+def make_app(*, token, hash_key, snapshot_loader, queue):
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
+        raise ValueError("Private pilot token required")
+    if not isinstance(hash_key, bytes) or len(hash_key)<32:
+        raise ValueError("Private correlation key required")
+    app = web.Application(client_max_size=MAX_BODY)
+
+    async def receive(request):
+        if not hmac.compare_digest(request.match_info["token"], token):
+            return web.Response(status=404)
+        if request.content_length is None or not 0 < request.content_length <= MAX_BODY:
+            return web.Response(status=413)
+        try:
+            payload, screenshot = await asyncio.to_thread(unpack, request.headers.get("Content-Type",""), await request.read())
+        except (ValueError, TypeError, UnicodeError, RecursionError):
+            return web.Response(status=400)
+        try:
+            snapshot = await asyncio.to_thread(snapshot_loader)
+        except Exception:
+            # Never admit on missing registry evidence. Dink can retry 503.
+            return web.Response(status=503)
+        try:
+            from dink_feed_gate import membership_index
+            membership_index(snapshot)
+        except (ValueError, TypeError, KeyError):
+            return web.Response(status=503)
+        try:
+            event = admit(payload, snapshot, hash_key=hash_key)
+            if event is None:
+                return web.Response(status=204)
+            image = await asyncio.to_thread(checked_image, screenshot) if screenshot is not None else None
+            await asyncio.to_thread(queue.record, event, payload["extra"], image)
+            return web.Response(status=204)
+        except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+            return web.Response(status=400)
+        except (sqlite3.Error, OverflowError):
+            return web.Response(status=503)
+
+    app.router.add_post("/dink/{token}", receive)
+    # No production startup, delivery, or external status endpoint.
+    return app
