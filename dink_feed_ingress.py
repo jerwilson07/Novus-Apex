@@ -1,7 +1,6 @@
 """Staged, observation-only Dink ingress. No Discord sends or points."""
 import asyncio
 import hashlib
-import hmac
 import io
 import json
 import re
@@ -152,15 +151,22 @@ class ObservationQueue:
                        (fingerprint, now, identity, screenshot))
             return "observed"
 
-def make_app(*, token, hash_key, snapshot_loader, queue):
-    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
-        raise ValueError("Private pilot token required")
+def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
+    if not callable(token_resolver):
+        raise ValueError("Revocable account token resolver required")
     if not isinstance(hash_key, bytes) or len(hash_key)<32:
         raise ValueError("Private correlation key required")
     app = web.Application(client_max_size=MAX_BODY)
 
     async def receive(request):
-        if not hmac.compare_digest(request.match_info["token"], token):
+        token = request.match_info["token"]
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
+            return web.Response(status=404)
+        try:
+            bound_wom_id = await asyncio.to_thread(token_resolver, token)
+        except Exception:
+            return web.Response(status=503)
+        if type(bound_wom_id) is not int or bound_wom_id <= 0:
             return web.Response(status=404)
         if request.content_length is None or not 0 < request.content_length <= MAX_BODY:
             return web.Response(status=413)
@@ -181,6 +187,8 @@ def make_app(*, token, hash_key, snapshot_loader, queue):
         try:
             event = admit(payload, snapshot, hash_key=hash_key)
             if event is None:
+                return web.Response(status=204)
+            if event["wom_id"] != bound_wom_id:
                 return web.Response(status=204)
             image = await asyncio.to_thread(checked_image, screenshot) if screenshot is not None else None
             await asyncio.to_thread(queue.record, event, payload["extra"], image)
