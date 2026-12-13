@@ -2669,11 +2669,12 @@ def compact_pb_card(activity, variant, results, *, guild_id, omit=()):
   title=f"{title} ({clean(variant)})"
  lines=[f"**{title}**"]
  for rank,r in competition_ranked(results):
-  evidence=proof_text(r,omit=omit)
-  proof=f" · {evidence}" if evidence else (f" · PB #{r['id']}" if r["id"] in omit else "")
-  lines.append(f"{card_rank_icon(rank,guild_id)} **{fmt(r['ms'])}**{proof} · {public_members(r)}")
+  time_label=f"**{fmt(r['ms'])}**"
+  evidence=proof_text(r,label=time_label,omit=omit)
+  fallback=f" · PB #{r['id']}" if not evidence and (r["id"] in omit or is_private_proof(r["proof"])) else ""
+  lines.append(f"{card_rank_icon(rank,guild_id)} {evidence or time_label} · {public_members(r)}{fallback}")
  for position in range(len(results)+1,6):
-  lines.append(f"{card_rank_icon(position,guild_id)} No record")
+  lines.append(f"-# {card_rank_icon(position,guild_id)} No record")
  panel=ui.Container(accent_colour=PB_CARD_CYAN)
  body=ui.TextDisplay("\n".join(lines))
  thumbnail=pb_boss_thumbnail(activity)

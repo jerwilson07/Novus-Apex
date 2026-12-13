@@ -13,9 +13,9 @@ class CompactPBPreviewTests(unittest.TestCase):
   self.assertIsInstance(view.children[0],bot.ui.TextDisplay)
   self.assertEqual(view.children[0].content,"## Solo & Duo Bosses (A-Z)")
   text="\n".join(x.content for x in view.walk_children() if isinstance(x,bot.ui.TextDisplay))
-  self.assertIn("4. No record",text)
-  self.assertIn("5. No record",text)
-  self.assertIn(bot.card_rank_icon(1,bot.NOVUS_GUILD_ID)+" **"+bot.fmt(40200)+"**",text)
+  self.assertIn("-# 4. No record",text)
+  self.assertIn("-# 5. No record",text)
+  self.assertIn(bot.card_rank_icon(1,bot.NOVUS_GUILD_ID)+" [**"+bot.fmt(40200)+"**](https://example.com/proof.png)",text)
   self.assertNotIn("NOVUS #1",text)
   self.assertNotIn("Empty",text)
   self.assertFalse(any(isinstance(x,bot.ui.Separator) for x in view.walk_children()))
@@ -26,7 +26,7 @@ class CompactPBPreviewTests(unittest.TestCase):
       [("Duke Sucellus","Awakened",[]),("Vorkath","Standard",rows)],guild_id=bot.NOVUS_GUILD_ID)
   text="\n".join(x.content for x in view.walk_children() if isinstance(x,bot.ui.TextDisplay))
   self.assertIn("Duke Sucellus (Awakened)",text)
-  self.assertEqual(text.count(bot.card_rank_icon(2,bot.NOVUS_GUILD_ID)+" **"+bot.fmt(42600)+"**"),2)
+  self.assertEqual(text.count(bot.card_rank_icon(2,bot.NOVUS_GUILD_ID)+" [**"+bot.fmt(42600)+"**]"),2)
   self.assertEqual(text.count("No record"),6)
  def test_budget(self):
   with self.assertRaises(ValueError):
@@ -35,6 +35,17 @@ class CompactPBPreviewTests(unittest.TestCase):
  def test_raid_and_boss_cards_share_cyan_accent(self):
   for activity,variant in (("Vorkath","Standard"),("Theatre of Blood","Trio")):
    card=bot.compact_pb_card(activity,variant,[],guild_id=bot.NOVUS_GUILD_ID)
-   self.assertEqual(card.accent_colour.value,0x00A8E1)
+   self.assertEqual(card.accent_colour,0x00A8E1)
   board=bot.RaidLeaderboard("Theatre of Blood",[("Trio",[])])
-  self.assertTrue(all(card.accent_colour.value==0x00A8E1 for card in board.children))
+  self.assertTrue(all(card.accent_colour==0x00A8E1 for card in board.children))
+
+ def test_time_link_and_fallback(self):
+  rows=self.rows([40200,42600])
+  card=bot.compact_pb_card("Vorkath","Standard",rows,guild_id=bot.NOVUS_GUILD_ID,omit=(2,))
+  view=bot.PBLayoutView(timeout=None)
+  view.add_item(card)
+  text="\n".join(x.content for x in view.walk_children() if isinstance(x,bot.ui.TextDisplay))
+  self.assertIn("[**"+bot.fmt(40200)+"**](https://example.com/proof.png)",text)
+  self.assertIn("**"+bot.fmt(42600)+"** · ",text)
+  self.assertIn("PB #2",text)
+  self.assertNotIn("[Proof]",text)
