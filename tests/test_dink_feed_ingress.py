@@ -9,7 +9,7 @@ from aiohttp import FormData
 from aiohttp.test_utils import AioHTTPTestCase
 from PIL import Image
 from dink_feed_gate import GUILD_ID, GROUP_ID
-from dink_feed_ingress import ObservationQueue, make_app, checked_image
+from dink_feed_ingress import ObservationQueue, make_app, checked_image, AccountRateLimit, ACCOUNT_REQUESTS_PER_MINUTE
 
 TOKEN="x"*43
 def payload(name="Active"):
@@ -56,6 +56,16 @@ class IngressTests(AioHTTPTestCase):
         self.assertEqual((await self.client.post("/dink/"+TOKEN,json=payload("Other"))).status,204)
         with sqlite3.connect(self.path) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM observations").fetchone()[0],0)
+    async def test_account_burst_is_throttled_without_more_queue_writes(self):
+        url="/dink/"+TOKEN
+        for _ in range(ACCOUNT_REQUESTS_PER_MINUTE):
+            self.assertEqual((await self.client.post(url,json=payload())).status,204)
+        response=await self.client.post(url,json=payload())
+        self.assertEqual(response.status,503)
+        self.assertEqual(response.headers["Retry-After"],"60")
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM observations").fetchone()[0],1)
+
     async def test_invalid_attachment(self):
         form=FormData()
         form.add_field("payload_json",json.dumps(payload()))
@@ -68,3 +78,15 @@ class ImageTests(unittest.TestCase):
             checked_image(b"bad")
     def test_valid(self):
         self.assertTrue(checked_image(png()).startswith(b"\x89PNG"))
+
+class AccountLimitTests(unittest.TestCase):
+    def test_separate_accounts_expiry_and_bounded_cardinality(self):
+        limit=AccountRateLimit(limit=2,max_accounts=2)
+        self.assertTrue(limit.allow(1,now=100))
+        self.assertTrue(limit.allow(1,now=101))
+        self.assertFalse(limit.allow(1,now=102))
+        self.assertTrue(limit.allow(2,now=102))
+        self.assertFalse(limit.allow(3,now=102))
+        self.assertTrue(limit.allow(1,now=160))
+        self.assertTrue(limit.allow(3,now=163))
+        self.assertLessEqual(len(limit.requests),2)
