@@ -21,3 +21,8 @@ class PilotRuntimeTests(unittest.TestCase):
                               ("DINK_TOKEN_KEY","01"*32),("DINK_PILOT_DATA_DIR",".")):
                 with self.assertRaises(ValueError):
                     pilot_config(dict(env,**{key:value}))
+
+    def test_disabled_receiver_exposes_health_only(self):
+        app,port=build({"DINK_PILOT_ENABLED":"false","PORT":"8080"})
+        self.assertEqual(port,8080)
+        self.assertEqual({r.resource.canonical for r in app.router.routes()},{"/health"})
