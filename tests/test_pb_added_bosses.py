@@ -61,7 +61,7 @@ class AddedBossesLayoutTests(TestCase):
         self.assertEqual([s for s in first_part.splitlines() if s.startswith("### ")],
                          ["### Minigames","### Raids","### Slayer Bosses"])
         self.assertEqual([s for s in second_part.splitlines() if s.startswith("### ")],
-                         ["### Bosses","### DT2 Bosses"])
+                         ["### Solo & Duo Bosses","### DT2 Bosses"])
         for name,url in links.items():
             comes_first = name in bot.PB_DIRECTORY_FIRST_ACTIVITIES
             part,other = (first_part,second_part) if comes_first else (second_part,first_part)
@@ -97,7 +97,7 @@ class AddedBossesLayoutTests(TestCase):
                     "The Hueycoatl": "<:Huey:1533163524858183860>"}
         for name, emoji in expected.items():
             self.assertIn(f"{emoji} [{name}]({links[name]})", body)
-        boss_lines = body.split("### Bosses\n", 1)[1].split("### DT2 Bosses", 1)[0].splitlines()
+        boss_lines = body.split("### Solo & Duo Bosses\n", 1)[1].split("### DT2 Bosses", 1)[0].splitlines()
         labels = [line.split("[", 1)[1].split("]", 1)[0] for line in boss_lines]
         self.assertEqual(labels, sorted(labels, key=str.casefold))
         self.assertEqual(set(bot.PB_DIRECTORY_ORDER), set(links))
