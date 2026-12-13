@@ -7,6 +7,7 @@ import re
 import sqlite3
 import time
 from contextlib import closing
+from collections import deque
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
@@ -21,6 +22,34 @@ MAX_QUEUE_BYTES = 128 * 1024 * 1024
 MAX_QUEUE_ROWS = 2000
 REPLAY_WINDOW = 600
 RETENTION = 7 * 86400
+MAX_IN_FLIGHT = 8
+ACCOUNT_REQUESTS_PER_MINUTE = 30
+MAX_LIMITER_ACCOUNTS = 500
+
+
+class AccountRateLimit:
+    """Bounded, process-local sliding window keyed by authenticated stable account."""
+    def __init__(self, *, limit=ACCOUNT_REQUESTS_PER_MINUTE, max_accounts=MAX_LIMITER_ACCOUNTS):
+        self.limit = limit
+        self.max_accounts = max_accounts
+        self.requests = {}
+
+    def allow(self, account, *, now=None):
+        now = time.monotonic() if now is None else now
+        for key, stamps in list(self.requests.items()):
+            while stamps and stamps[0] <= now - 60:
+                stamps.popleft()
+            if not stamps:
+                del self.requests[key]
+        if account not in self.requests:
+            if len(self.requests) >= self.max_accounts:
+                return False
+            self.requests[account] = deque()
+        stamps = self.requests[account]
+        if len(stamps) >= self.limit:
+            return False
+        stamps.append(now)
+        return True
 
 def checked_image(raw):
     if not 0 < len(raw) <= MAX_IMAGE:
@@ -157,8 +186,16 @@ def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
     if not isinstance(hash_key, bytes) or len(hash_key)<32:
         raise ValueError("Private correlation key required")
     app = web.Application(client_max_size=MAX_BODY)
+    account_limit = AccountRateLimit()
+    slots = asyncio.Semaphore(MAX_IN_FLIGHT)
 
     async def receive(request):
+        if slots.locked():
+            return web.Response(status=503, headers={"Retry-After": "5"})
+        async with slots:
+            return await process(request)
+
+    async def process(request):
         token = request.match_info["token"]
         if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", token):
             return web.Response(status=404)
@@ -170,6 +207,8 @@ def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
             return web.Response(status=404)
         if request.content_length is None or not 0 < request.content_length <= MAX_BODY:
             return web.Response(status=413)
+        if not account_limit.allow(bound_wom_id):
+            return web.Response(status=503, headers={"Retry-After": "60"})
         try:
             payload, screenshot = await asyncio.to_thread(unpack, request.headers.get("Content-Type",""), await request.read())
         except (ValueError, TypeError, UnicodeError, RecursionError):
