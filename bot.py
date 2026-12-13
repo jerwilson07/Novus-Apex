@@ -2037,6 +2037,9 @@ async def on_ready():
    except discord.HTTPException:
     logging.exception("Could not refresh PB banner in channel %s",tracked["channel"])
 
+ if not getattr(bot,"_daily_pb_cleanup_task",None):
+  bot._daily_pb_cleanup_task=start_logged_task(daily_pb_cleanup_loop(),name="pb-daily-cosmetic-cleanup")
+
  # Refresh legacy staff cards in-place, including approved and denied reviews.
  # This runs after proof-card recovery to avoid racing existing proof edits.
  start_logged_task(retry_existing_staff_review_cards(),name="pb-staff-review-roster-backfill")
@@ -3244,6 +3247,42 @@ def public_board_tail_to_reflow(roots,pages):
  return []
 
 
+def edited_public_tail(roots,pages,edited_ids):
+ """Repost from the first edited activity through the footer, preserving order."""
+ ordered=[key for key in PB_DIRECTORY_ORDER if key in roots]
+ ordered.extend(key for key in (SNAPSHOT_CONTINUATION_KEY,PB_FOOTER_KEY) if key in roots)
+ by_activity={}
+ for row in pages:
+  by_activity.setdefault(row["activity"],set()).add(row["message"])
+ for index,key in enumerate(ordered):
+  if edited_ids & ({roots[key]["message"]}|by_activity.get(key,set())):
+   return ordered[index:]
+ return []
+
+
+def daily_pb_cleanup_key(at):
+ from zoneinfo import ZoneInfo
+ local=at.astimezone(ZoneInfo("America/New_York"))
+ # Quiet-hours window. A restart can catch up within the same hour.
+ return f"pb_daily_clean_{local.date().isoformat()}" if local.hour==4 else None
+
+
+async def daily_pb_cleanup_loop():
+ while not bot.is_closed():
+  try:
+   key=daily_pb_cleanup_key(datetime.now(timezone.utc))
+   if key and not await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):
+    async with BOARD_REFRESH_LOCKS.setdefault(NOVUS_GUILD_ID,asyncio.Lock()):
+     if await repair_public_board_order(NOVUS_GUILD_ID,clean_edited=True):
+      async with store.lock:
+       await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(key,now()))
+       await store.conn.commit()
+      logging.info("Daily PB cosmetic cleanup complete: %s",key)
+  except Exception:
+   logging.exception("Daily PB cosmetic cleanup failed; original board retained where possible")
+  await asyncio.sleep(300)
+
+
 async def public_tail_views(g,key):
  if key==SNAPSHOT_CONTINUATION_KEY:
   leaders={raid:await store.raid_top3(g,raid) for raid in RAIDS}
@@ -3288,6 +3327,10 @@ async def publish_public_board_tail(channel,g,tail,roots,pages,home):
     msg=await channel.send(view=view,allowed_mentions=mentions,silent=True)
     messages.append(msg)
     staged.append(msg)
+    confirmed=await channel.fetch_message(msg.id)
+    expected=[item.content for item in view.walk_children() if isinstance(item,ui.TextDisplay)]
+    if confirmed.author.id!=bot.user.id or any(part not in old_announcement_text(confirmed) for part in expected):
+     raise ValueError("Replacement PB card readback mismatch")
    replacements[key]=[msg.id for msg in messages]
   replaced=set(tail)
   superseded={roots[key]["message"] for key in replaced}
@@ -3303,7 +3346,7 @@ async def publish_public_board_tail(channel,g,tail,roots,pages,home):
  return replacements
 
 
-async def repair_public_board_order(g):
+async def repair_public_board_order(g,*,clean_edited=False):
  if g!=NOVUS_GUILD_ID:
   return
  async with PUBLIC_PROOF_LOCK:
@@ -3323,9 +3366,27 @@ async def repair_public_board_order(g):
     return
    tail=public_board_tail_to_reflow(roots,pages)
    retired=await store.superseded_public_posts(g,ch)
-   if not tail and not retired:
+   if not tail and not retired and not clean_edited:
     return
    channel=bot.get_channel(ch) or await bot.fetch_channel(ch)
+   if clean_edited:
+    if ch!=1568280192936443934 or channel.guild.id!=g:
+     return False
+    if set(PB_DIRECTORY_ORDER)-set(roots) or set(roots)-set(PB_DIRECTORY_ORDER)-{SNAPSHOT_CONTINUATION_KEY,PB_FOOTER_KEY}:
+     return False
+    # Resume any pending directory switch before staging another replacement.
+    if not tail and not retired:
+     edited=set()
+     for row in [*roots.values(),*pages]:
+      current=await channel.fetch_message(row["message"])
+      if current.author.id!=bot.user.id or current.webhook_id:
+       return False
+      if current.edited_at is not None:
+       edited.add(current.id)
+     tail=edited_public_tail(roots,pages,edited)
+     if not tail:
+      logging.info("Daily PB cosmetic cleanup skipped: no edited tracked cards")
+      return True
    directory_msg=await channel.fetch_message(directory["message"])
    if directory_msg.author.id!=bot.user.id:
     logging.warning("Skipped PB reordering because the directory isn't owned by Novus Apex")
@@ -3336,7 +3397,20 @@ async def repair_public_board_order(g):
    boards=await store.boss_boards(g)
    links=pb_directory_links(g,boards)
    mentions=discord.AllowedMentions.none()
-   await directory_msg.edit(view=BossDirectory(links,page=2),allowed_mentions=mentions)
+   primary=await store.primary_directory(g)
+   if not primary or primary["channel"]!=ch:
+    raise ValueError("Missing primary PB directory; retain old posts")
+   primary_msg=await channel.fetch_message(primary["message"])
+   if primary_msg.author.id!=bot.user.id:
+    raise ValueError("Unexpected primary directory owner; retain old posts")
+   for msg,page in ((primary_msg,1),(directory_msg,2)):
+    view=BossDirectory(links,page=page)
+    await edit_if_changed(msg,view=view,allowed_mentions=mentions)
+    confirmed=await channel.fetch_message(msg.id)
+    actual=old_announcement_text(confirmed)
+    expected=[item.content for item in view.walk_children() if isinstance(item,ui.TextDisplay)]
+    if any(part not in actual for part in expected):
+     raise ValueError("PB directory readback mismatch; retain old posts")
    if retired or PB_DIRECTORY_FIRST_ACTIVITIES.intersection(tail):
     home_msg=await channel.fetch_message(home["message"])
     view=await public_home_view(g,records=boards,directory=directory)
@@ -3373,8 +3447,10 @@ async def repair_public_board_order(g):
     logging.info("Verified new PB boards in channel order: %s",
                  [(boss,updated_roots[boss]["message"])
                   for boss in PB_DIRECTORY_ORDER if boss in ADDED_BOSSES])
-  except (discord.HTTPException,aiosqlite.Error):
+   return valid
+  except (discord.HTTPException,aiosqlite.Error,ValueError):
    logging.exception("Unable to restore chronological PB board order")
+   return False
 
 
 async def count_reachable_proof_images(urls,*,allow_video=False):
