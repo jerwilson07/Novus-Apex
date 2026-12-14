@@ -31,13 +31,15 @@ def approval_snapshot(candidate,prior_rows,*,unique_results,competition_ranked):
     sid=row["id"]
     if row["status"]!="approved" or not positive_int(sid):
         raise ValueError("Approved PB required")
+    if not positive_int(row["ms"]) or row["ms"]%600:
+        raise ValueError("Invalid candidate PB time")
     ids=member_ids(row)
     prior=[dict(r) for r in prior_rows]
     group=(row["guild"],row["category"],row["activity"],row["variant"])
     if any(r["status"]!="approved" or r["id"]==sid or
            (r["guild"],r["category"],r["activity"],r["variant"])!=group for r in prior):
         raise ValueError("Incorrect prior leaderboard scope")
-    if len(prior)>10000 or len({r["id"] for r in prior})!=len(prior):
+    if len(prior)>10000 or any(not positive_int(r["id"]) for r in prior) or len({r["id"] for r in prior})!=len(prior):
         raise ValueError("Incomplete or ambiguous prior leaderboard")
     best={did:None for did in ids}
     for r in prior:
