@@ -100,7 +100,7 @@ class MembershipSnapshot:
             parsed={}
             for row in rows:
                 required={"discord_id","current_rank","completed_months","held_skill_ranks"}
-                optional={"trial_completed_months","trial_pathway","ca_tier","prestige_wom_id"}
+                optional={"trial_completed_months","trial_pathway","trial_pathway_completed","ca_tier","prestige_wom_id"}
                 if not isinstance(row,dict) or not required<=set(row) or not set(row)<=required|optional:
                     raise ValueError("Invalid rank evidence row")
                 did,rank,months,held=(row[k] for k in ("discord_id","current_rank","completed_months","held_skill_ranks"))
@@ -114,9 +114,12 @@ class MembershipSnapshot:
                     raise ValueError("Trial tenure requires separate authoritative evidence")
                 trial_months=row.get("trial_completed_months")
                 pathway=row.get("trial_pathway")
+                completed=row.get("trial_pathway_completed")
+                if completed is not None and (completed is not True or pathway is None or trial_months is None):
+                    raise ValueError("Unverified trial completion")
                 tier=row.get("ca_tier")
                 wid=row.get("prestige_wom_id")
-                if ("trial_completed_months" in row or "trial_pathway" in row) and did not in self.active_trials:
+                if ({"trial_completed_months","trial_pathway","trial_pathway_completed"} & row.keys()) and did not in self.active_trials:
                     raise ValueError("Trial evidence outside current trial")
                 if trial_months is not None and (type(trial_months) is not int or trial_months<0):
                     raise ValueError("Invalid trial tenure")
@@ -128,7 +131,7 @@ class MembershipSnapshot:
                     raise ValueError("CA evidence must match current primary")
                 achievements=frozenset(("master_ca","grandmaster_ca") if tier=="grandmaster" else ("master_ca",) if tier=="master" else ())
                 parsed[did]={"current_rank":rank,"completed_months":trial_months if did in self.active_trials else months,
-                             "held_skill_ranks":tuple(held),"trial_pathway":pathway,
+                             "held_skill_ranks":tuple(held),"trial_pathway":pathway,"trial_pathway_completed":completed,
                              "ca_tier":tier,"prestige_wom_id":wid,"verified_achievements":achievements}
             if set(parsed)!=eligible:
                 raise ValueError("Incomplete rank evidence coverage")
