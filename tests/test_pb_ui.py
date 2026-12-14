@@ -127,14 +127,11 @@ class PBLayoutTests(unittest.TestCase):
                         pass
                 self.assertEqual(parsed.isoformat(), "2026-11-08")
 
-    def test_pb_cutoff_date_is_enforced(self):
-        before = bot.datetime.strptime("2026-11-06", "%Y-%m-%d").date()
-        cutoff = bot.datetime.strptime("2026-11-07", "%Y-%m-%d").date()
-        after = bot.datetime.strptime("2026-11-08", "%Y-%m-%d").date()
-
-        self.assertFalse(bot.pb_date_eligible(before))
-        self.assertTrue(bot.pb_date_eligible(cutoff))
-        self.assertTrue(bot.pb_date_eligible(after))
+    def test_pb_rules_require_membership_without_fixed_cutoff(self):
+        self.assertIn("during your Novus membership", bot.PB_RULES_TEXT)
+        self.assertNotIn("November 7", bot.PB_RULES_TEXT)
+        self.assertEqual(bot.parse_pb_date("11/06/2026").isoformat(), "2026-11-06")
+        self.assertIn("1st: 5 pts\n2nd: 3 pts\n3rd: 1 pt", bot.PB_RULES_TEXT)
 
     def test_paired_bosses_stay_adjacent_in_submission_order(self):
         bosses = list(bot.BOSSES)
