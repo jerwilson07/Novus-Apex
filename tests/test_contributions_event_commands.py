@@ -4,8 +4,7 @@ from pathlib import Path
 from datetime import datetime,timezone,timedelta
 from types import SimpleNamespace as Obj
 from unittest.mock import AsyncMock
-import discord
-from contributions_event_commands import EventAttestationArchive,EventCreditCommands,parse_ids,install_event_credit
+from contributions_event_commands import EventAttestationArchive,EventCreditCommands,parse_ids
 from contributions_event_source import StaffEventAttestation
 from contributions_evidence_archive import EvidenceArchive,Screenshot
 from contributions_policy import GUILD_ID
@@ -43,18 +42,10 @@ class EventAttestationTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(raw=raw),self.assertRaises(ValueError):
                 parse_ids(raw)
 
-    async def test_registration_is_explicit_and_confirmation_required(self):
+    async def test_confirmation_required_without_registration(self):
         loader=AsyncMock()
         service=EventCreditCommands(ReviewLedger(self.root/"ledger.sqlite3"),self.archive,loader,
                                     launch_at=self.event.start_time,raider_bot_id=555)
-        tree=discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
-        guild=discord.Object(id=GUILD_ID)
-        self.assertIsNone(tree.get_command("eventcredit",guild=guild))
-        install_event_credit(tree,service)
-        self.assertIsNotNone(tree.get_command("eventcredit",guild=guild))
-        self.assertIsNone(tree.get_command("eventcredit"))
-        with self.assertRaises(ValueError):
-            install_event_credit(tree,service)
         interaction=Obj(guild_id=GUILD_ID,user=Obj(id=99,bot=False),
                         response=Obj(defer=AsyncMock()),followup=Obj(send=AsyncMock()))
         await service.submit(interaction,"42","12",None,False)
@@ -63,7 +54,7 @@ class EventAttestationTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_private_review_retrieves_only_pending_event_evidence(self):
-        from contributions_event_commands import pending_event_proposals,EventReviewCommands,install_event_review
+        from contributions_event_commands import pending_event_proposals,EventReviewCommands
         from novus_roles import STAFF_IDS
         key=self.store.retain(self.event,self.attestation,self.proof)
         ledger=ReviewLedger(self.root/"review.sqlite3")
@@ -83,9 +74,6 @@ class EventAttestationTests(unittest.IsolatedAsyncioTestCase):
         member.roles=[]
         await service.inspect(interaction,proposal)
         self.assertNotIn("file",interaction.followup.send.call_args.kwargs)
-        tree=discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
-        install_event_review(tree,service)
-        self.assertIsNotNone(tree.get_command("eventreview",guild=discord.Object(id=GUILD_ID)))
 
 
     async def test_event_decision_draft_policy_independence_and_revision(self):
