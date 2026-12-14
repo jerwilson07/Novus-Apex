@@ -27,7 +27,8 @@ class WOMCompetitionTests(unittest.TestCase):
             frozenset({1}),"wom:verified:42",True,True)
 
     def queue(self,event=None):
-        return queue_competition(self.ledger,event or self.event,self.snapshot,now=self.now)
+        return queue_competition(self.ledger,event or self.event,self.snapshot,now=self.now,
+                                 launch_at=datetime.fromtimestamp(1800,timezone.utc))
 
     def test_winner_not_stacked_trial_and_minimum_participation(self):
         result=self.queue()
@@ -53,3 +54,11 @@ class WOMCompetitionTests(unittest.TestCase):
                       replace(self.event,activity="rotw")):
             with self.assertRaises(ValueError):
                 self.queue(event)
+
+
+    def test_prelaunch_competition_never_queues(self):
+        result=queue_competition(self.ledger,self.event,self.snapshot,now=self.now,
+                                 launch_at=datetime.fromtimestamp(1901,timezone.utc))
+        self.assertEqual(result,{"status":"historical_excluded","queued":[],"held":[]})
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
