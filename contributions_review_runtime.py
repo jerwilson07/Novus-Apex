@@ -8,6 +8,7 @@ from contributions_evidence_archive import EvidenceArchive
 from contributions_review_discord import DiscordReviewAdapter
 from contributions_review_delivery import ReviewDeliveryWorker
 from contributions_review_controller import ReviewController
+from contributions_event_notifications import EventNotificationWorker
 from contributions_membership import fetch_membership, fetch_membership_https
 
 logger = logging.getLogger(__name__)
@@ -31,7 +32,7 @@ class VolumeLease:
             os.close(fd)
 
 class ReviewRuntime:
-    def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60):
+    def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60, event_notifications=False):
         if type(interval) is not int or not 15 <= interval <= 3600:
             raise ValueError("Invalid review recovery interval")
         adapter = DiscordReviewAdapter(bot)
@@ -41,6 +42,8 @@ class ReviewRuntime:
         self.controller = ReviewController(bot, ledger, worker, load_membership=load_membership,
                                            approved_policy_versions=approved_policy_versions)
         self.worker = worker
+        self.event_notifications = EventNotificationWorker(bot,ledger) if event_notifications is True else None
+        self.notification_after = ""
         self.interval = interval
         self.task = None
         self.lease = None
@@ -57,6 +60,13 @@ class ReviewRuntime:
         holds = sum(status != "done" for _,status in page["results"])
         if holds:
             logger.info("CP review recovery: %d jobs require reconciliation or retry", holds)
+        notifications=getattr(self,"event_notifications",None)
+        if notifications is not None:
+            page=await notifications.recover_page(after=self.notification_after,limit=25)
+            self.notification_after=page["next_after"]
+            holds=sum(status!="sent" for _,status in page["results"])
+            if holds:
+                logger.info("CP event notifications: %d require reconciliation or retry",holds)
 
     async def run(self):
         await self.bot.wait_until_ready()
@@ -117,7 +127,8 @@ def configured_runtime(bot, environ=None):
     try:
         runtime=ReviewRuntime(bot,ReviewLedger(directory/"review.sqlite3"),
                              EvidenceArchive(directory/"proof.sqlite3"),
-                             load_membership=load,approved_policy_versions=())
+                             load_membership=load,approved_policy_versions=(),
+                             event_notifications=env.get("CP_EVENT_NOTIFICATION_RECOVERY_ENABLED")=="true")
         runtime.lease=lease
         return runtime
     except BaseException:
