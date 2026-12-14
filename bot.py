@@ -1953,8 +1953,9 @@ async def on_ready():
                    [size for size in ("4-Man","5-Man","6-Man") if f"[{size} ↓](" in board_text])
     for i,total in enumerate(runner_ups):
      verified_runner_up_slots[i]+=total
-    if runner_ups!=(count,count) or (count and not {2,3}.issubset(loaded)):
-     runner_up_slot_issues.append(f"{activity} ({runner_ups[0]}/{count}, {runner_ups[1]}/{count})")
+    expected_runner_ups=expected_runner_up_trophies(blocks)
+    if runner_ups!=expected_runner_ups or any(total and rank not in loaded for rank,total in zip((2,3),expected_runner_ups)):
+     runner_up_slot_issues.append(f"{activity} ({runner_ups[0]}/{expected_runner_ups[0]}, {runner_ups[1]}/{expected_runner_ups[1]})")
     if activity in BOSSES and 1 in loaded:
      boss_trophies+=matched
     if matched!=count or (count and 1 not in loaded):
@@ -4613,10 +4614,14 @@ def count_first_place_slots(message,icon,*,heading=PB_FEATURED_HEADING):
  )
 
 
+def expected_runner_up_trophies(blocks):
+ return tuple(sum(rank==target for _,rows in blocks for rank,_ in competition_ranked(rows)) for target in (2,3))
+
+
 def count_runner_up_trophies(message,guild_id):
  lines=old_announcement_text(message).splitlines()
  return tuple(
-  sum(line.startswith(podium_icon(rank,guild_id)+" ") for line in lines)
+  sum(line.startswith(podium_icon(rank,guild_id)+" ") and line.removeprefix(podium_icon(rank,guild_id)+" ").strip() not in ("Empty","No record") for line in lines)
   for rank in (2,3)
  )
 
