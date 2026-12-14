@@ -10,7 +10,6 @@
   "drop": {
     "gp_per_point": 1000000,
     "minimum_points": 2,
-    "maximum_points_per_drop": 200,
     "manual_window_days": 7,
     "review": {
       "required": true,
@@ -36,11 +35,12 @@
       "retain_denied_evidence_private": true,
       "denial_award_points": 0
     },
-    "cap_scope": "whole_drop_before_split",
+    "cap_scope": "per_eligible_person_after_split",
     "rounding": "half_up_total_pool_once",
     "remainder_order": "recipient_then_eligible_discord_id",
     "minimum_effective_gp": 1000000,
-    "minimum_award_scope": "individual_after_split"
+    "minimum_award_scope": "individual_after_split",
+    "maximum_points_per_person_per_drop": 250
   },
   "rank_gates": [
     {
