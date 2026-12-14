@@ -277,6 +277,34 @@ class ReviewLedger:
             db.execute("UPDATE reviewed_submissions SET state='pending',revision=? WHERE event_key=?",(revision,event_key))
             return revision
 
+    def correct_attested_event(self,event_key,actor,expected_revision,*,staff_ids,expected_evidence_ref,new_evidence_ref):
+        """Replace proof only, preserving the original attestor, award and policy.
+        The trusted staff adapter verifies the archived replacement before calling.
+        """
+        if not positive_int(actor) or actor not in staff_ids or not positive_int(expected_revision):
+            raise PermissionError("Current source attestor required")
+        new_ref=text(new_evidence_ref,500,"new evidence")
+        if not new_ref.startswith("event-attestation:") or new_ref==expected_evidence_ref:
+            raise ValueError("New independently retained event evidence required")
+        with self.transaction() as db:
+            row=db.execute("SELECT * FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
+            attestor=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
+            if not row or row["category"]!="events" or not attestor or attestor[0]!=actor or actor==row["submitter"]:
+                raise PermissionError("Original source attestor required")
+            if row["state"]!="correction" or row["revision"]!=expected_revision:
+                raise ValueError("Stale correction request")
+            prior=db.execute("SELECT * FROM reviewed_proposals WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
+            if not prior or prior["evidence_ref"]!=expected_evidence_ref or not expected_evidence_ref.startswith("event-attestation:"):
+                raise ValueError("Correction evidence changed")
+            if db.execute("SELECT 1 FROM reviewed_message_bindings WHERE event_key=?",(event_key,)).fetchone():
+                raise ValueError("Bound cards require the drop review workflow")
+            if not db.execute("SELECT 1 FROM reviewed_actions WHERE event_key=? AND revision=? AND action='correction'",(event_key,expected_revision)).fetchone():
+                raise ValueError("Independent correction request required")
+            revision=expected_revision+1
+            db.execute("INSERT INTO reviewed_proposals VALUES (?,?,?,?,?)",(event_key,revision,prior["allocation"],prior["policy_version"],new_ref))
+            db.execute("UPDATE reviewed_submissions SET state='pending',revision=? WHERE event_key=?",(revision,event_key))
+            return revision
+
     def decide(self,event_key,action_id,actor,decision,expected_revision,*,staff_ids,active_recipient_ids,reason="",approved_policy_versions=(),bound_message=None,reviewer_name=None,expected_evidence_ref=None,require_unbound=False):
         """Atomic explicit staff decision. Authorization is supplied by a trusted adapter.
         No self-approval; no awarding under a draft/unapproved policy.
