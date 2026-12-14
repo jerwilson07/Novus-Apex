@@ -30,7 +30,7 @@ class AddedBossesLayoutTests(TestCase):
         self.assertEqual(divider.items[0].media.url, bot.PB_DIRECTORY_DIVIDER_URL)
         self.assertIsNone(divider.items[0].description)
         asset = Path(bot.__file__).parent / "assets" / "pb-directory-divider.png"
-        with Image.open(asset) as spacer, Image.open(bot.PB_BANNER_GIF) as banner:
+        with Image.open(asset) as spacer, Image.open(bot.PB_BANNER_WEBP) as banner:
             self.assertEqual(spacer.width, banner.width)
             self.assertLessEqual(spacer.height, 16)
 
