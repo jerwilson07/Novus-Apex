@@ -190,3 +190,46 @@ def verify_competition_proposal(ledger,row,snapshot,*,now):
             "gain":gain,"winner":wid in record["winner_wom_ids"],"points":reward["points"],
             "activity":record["activity"],"content_type":record["content_type"],
             "attestor_id":record["attestor_id"],"historical_proof":record["historical_proof"]}
+
+
+def observe_published_results(ledger,document,*,now,launch_at):
+    """Automatically retain final standings; unresolved eligibility never awards CP.
+
+    Repeated identical results are idempotent. A changed published result
+    is retained as a conflict and does not overwrite prior evidence.
+    """
+    if not isinstance(ledger,ReviewLedger) or not positive_int(now):
+        raise ValueError("Trusted ledger and time required")
+    if (not isinstance(document,dict) or document.get("schema_version")!=1
+            or document.get("group_id")!=GROUP_ID or document.get("coverage_complete") is not True
+            or type(document.get("generated_at")) is not int
+            or not 0<=now-document["generated_at"]<=MAX_AGE_SECONDS):
+        raise ValueError("Incomplete or stale published results")
+    rows=document.get("results")
+    if not isinstance(rows,list) or len(rows)>8 or any(not isinstance(r,dict) for r in rows):
+        raise ValueError("Invalid weekly result list")
+    ids=[r.get("competition_id") for r in rows]
+    if any(not positive_int(cid) for cid in ids) or len(ids)!=len(set(ids)):
+        raise ValueError("Ambiguous competition identity")
+    records=[normalized_published_result(document,cid,now=now,launch_at=launch_at) for cid in ids]
+    summary={"observed":0,"unchanged":0,"conflicts":0,"historical_excluded":0}
+    with ledger.transaction() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS reviewed_weekly_observations(
+            competition_id INTEGER NOT NULL,evidence_digest TEXT NOT NULL,record_json TEXT NOT NULL,
+            first_seen INTEGER NOT NULL,PRIMARY KEY(competition_id,evidence_digest))""")
+        for record in records:
+            if record is None:
+                summary["historical_excluded"]+=1
+                continue
+            raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
+            digest=hashlib.sha256(raw.encode()).hexdigest()
+            cid=record["competition_id"]
+            previous=db.execute("SELECT evidence_digest,record_json FROM reviewed_weekly_observations WHERE competition_id=?",(cid,)).fetchall()
+            if any(hashlib.sha256(r[1].encode()).hexdigest()!=r[0] for r in previous):
+                raise ValueError("Stored weekly observation integrity mismatch")
+            if any(r[0]==digest for r in previous):
+                summary["unchanged"]+=1
+                continue
+            db.execute("INSERT INTO reviewed_weekly_observations VALUES (?,?,?,?)",(cid,digest,raw,now))
+            summary["conflicts" if previous else "observed"]+=1
+    return summary
