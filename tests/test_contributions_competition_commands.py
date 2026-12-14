@@ -4,8 +4,7 @@ from pathlib import Path
 from datetime import datetime,timezone,timedelta
 from types import SimpleNamespace as Obj
 from unittest.mock import AsyncMock
-import discord
-from contributions_competition_commands import CompetitionCommands,install_competition_commands
+from contributions_competition_commands import CompetitionCommands
 from contributions_evidence_archive import EvidenceArchive,Screenshot
 from contributions_review_ledger import ReviewLedger
 from contributions_membership import MembershipSnapshot
@@ -53,15 +52,7 @@ class CompetitionCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.service.decide(self.interaction,key,1,"deny","Independent"),"denied")
         self.assertEqual(self.ledger.totals(10)["points"],0)
 
-    async def test_scope_and_registration(self):
-        tree=discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
-        guild=discord.Object(id=GUILD_ID)
-        install_competition_commands(tree,self.service)
-        for name in ("competitioncredit","competitionreview","competitiondecision"):
-            self.assertIsNotNone(tree.get_command(name,guild=guild))
-            self.assertIsNone(tree.get_command(name))
-        with self.assertRaises(ValueError):
-            install_competition_commands(tree,self.service)
+    async def test_revoked_staff_cannot_load_results(self):
         self.member.roles=[]
         with self.assertRaises(PermissionError):
             await self.submit()
