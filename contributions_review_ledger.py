@@ -382,6 +382,17 @@ class ReviewLedger:
             elif bound_message is not None:
                 raise ValueError("Unexpected bound message")
             awards=dict(json.loads(proposal["allocation"]))
+            valuation=db.execute("SELECT digest,record_json FROM reviewed_drop_valuations WHERE event_key=?",(event_key,)).fetchone()
+            if valuation:
+                if hashlib.sha256(valuation[1].encode()).hexdigest()!=valuation[0]:
+                    raise ValueError("Drop valuation integrity mismatch")
+                record=json.loads(valuation[1])
+                if (record["policy_version"]!=proposal["policy_version"]
+                        or record["evidence_ref"]!=proposal["evidence_ref"]
+                        or record["awards"]!=json.loads(proposal["allocation"])):
+                    raise ValueError("Retained drop valuation differs from proposal")
+                if any(p[1]==actor for p in record["party"]):
+                    raise PermissionError("Reviewer cannot be a participant in this drop")
             attestor=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
             if proposal["evidence_ref"].startswith(("event-attestation:","competition-evidence:")) and attestor is None:
                 raise ValueError("Unbound source attestation; reconcile before review")
