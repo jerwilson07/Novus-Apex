@@ -1915,7 +1915,7 @@ PB_RULES_TEXT=(
  "**4. Precise Timing**\nEnable precise timing in-game. All times are rounded to the nearest 0.6-second game tick using the displayed time.\n\n"
  "**5. Raid Timing**\nUse overall completion time, except Normal Mode ToB, which uses total room time.\n\n"
  "**6. Proof Requirements**\nFull-screen screenshots must show the completion time, RSN, run date and all participants, where applicable. Loot-room raid scoreboards are accepted if all required details are visible.\n\n"
- "**7. Scoring**\n1st: 5 pts  |  2nd: 3 pts  |  3rd: 1 pt\n\n"
+ "**7. Scoring**\n1st: 5 pts\n2nd: 3 pts\n3rd: 1 pt\n\n"
  "**8. Verification**\nAll submissions require staff approval. Insufficient or misleading proof may result in rejection or removal."
 )
 
