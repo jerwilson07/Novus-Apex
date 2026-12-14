@@ -54,3 +54,10 @@ Dink is the primary submission source; optional manual /drop is fallback. Apex p
 
 ## Dec 14: Shared drop CP pool
 The 200 CP cap applies to the whole GP-derived item reward before splitting, not to each member. The total is rounded once, then divided across the verified party (including confirmed guests, who earn no CP). Indivisible whole-point remainders go to the drop recipient and then stable Discord IDs. Preserve the existing minimum per share and individual fixed rewards. Card displays total allocated CP and each share. This remains an offline proposal.
+
+
+## Dec 14: Membership transport and delivery recovery
+- Apex now has a read-only schema-2 membership client using the existing restricted bearer-authenticated Sync transport. It checks the exact private endpoint, refuses redirects/proxies, bounds JSON, rejects duplicate keys and validates current member/trial eligibility and stable primary WOM IDs. No new member verification or point awards.
+- The review ledger exposes a bounded restart-recovery page of unfinished card edits and private DM outcomes. Uncertain or failed DMs remain visible for reconciliation, not blind resend.
+- Production Sync and Apex currently belong to separate Railway projects. Do not assume their private DNS networks are mutually reachable. Verify an authorized secure transport or same-environment topology before enabling either registry endpoint or making live requests. Do not publish an unauthenticated endpoint, move services, or distribute shared secrets as part of this staging change.
+- Live genuine Dink evidence, durable screenshot archival, actual review delivery worker, membership transport verification and Council-approved activation policy remain release gates.
