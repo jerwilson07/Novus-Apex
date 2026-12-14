@@ -117,3 +117,27 @@ class LaunchPreviewTests(unittest.TestCase):
         doc["rank_evidence"][0]["prestige_wom_id"]=3
         with self.assertRaises(ValueError):
             MembershipSnapshot(doc,now=int(self.now.timestamp()))
+
+
+    def test_prestige_kc_import_requires_same_primary_and_exact_metrics(self):
+        from contributions_launch_preview import simulate_sync_snapshot
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":1,"rsn":"Main"},{"wom_id":2,"rsn":"Trial"},{"wom_id":3,"rsn":"Third"}],
+             "links":[{"wom_id":1,"discord_id":10,"primary":True},{"wom_id":2,"discord_id":20,"primary":True},
+                      {"wom_id":3,"discord_id":30,"primary":True}],
+             "active_discord_ids":[10,30],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+             "rank_evidence":[
+                 {"discord_id":10,"current_rank":"paladin","completed_months":18,"held_skill_ranks":[],
+                  "ca_tier":"master","prestige_wom_id":1,
+                  "raid_kc":{"cox_cm":25,"tob_hm":25,"toa_expert":25,"tfa":25}},
+                 {"discord_id":20,"current_rank":None,"completed_months":None,"held_skill_ranks":[]},
+                 {"discord_id":30,"current_rank":None,"completed_months":None,"held_skill_ranks":[]}]}
+        snap=MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        self.assertEqual(simulate_sync_snapshot(self.reports,snap,now=self.now)["members"][0]["next_gate"]["status"],"review_required")
+        doc["rank_evidence"][0]["raid_kc"]["tfa"]=None
+        snap=MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        self.assertEqual(simulate_sync_snapshot(self.reports,snap,now=self.now)["members"][0]["next_gate"]["status"],"pending_policy_or_evidence")
+        doc["rank_evidence"][0]["raid_kc"]["tfa"]=True
+        with self.assertRaises(ValueError):
+            MembershipSnapshot(doc,now=int(self.now.timestamp()))
