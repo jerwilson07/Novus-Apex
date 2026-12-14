@@ -10,7 +10,8 @@ from contributions_membership import MembershipSnapshot
 from contributions_policy import normalize_rsn, positive_int, utc
 from contributions_ranking_preview import Participant, load_draft, preview_drop
 from contributions_review_ledger import ReviewLedger, identifier, text
-from contributions_valuation import CatalogueEntry, Quote
+from contributions_valuation import CatalogueEntry, Quote, quote_from_latest, WIKI_BASE
+from contributions_catalogue_review import preview_catalogue_entry
 
 @dataclass(frozen=True)
 class VerifiedDropEvidence:
@@ -29,7 +30,7 @@ class VerifiedDropEvidence:
     membership_at_event_verified: bool
 
 def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
-                     now, launch_at, category="drops"):
+                     now, launch_at, category="drops", _catalogue_attestor=None, _catalogue_group=None):
     """Queue one verified item for offline staff review; never credit points."""
     if not isinstance(ledger, ReviewLedger):
         raise TypeError("Review ledger required")
@@ -115,7 +116,52 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
         return {"status": "below_minimum", "awards": {}}
     # Stable across transport and name changes; item ID separates distinct loot.
     key = "drop:" + hashlib.sha256(event_id.encode()).hexdigest() + ":" + str(entry.item_id)
+    record=None
+    if _catalogue_attestor is not None:
+        if _catalogue_attestor==recipient.discord_id or _catalogue_attestor in preview["awards"] or any(
+                p.identity is not None and p.identity.discord_id==_catalogue_attestor for p in participants):
+            return hold("independent source attestor required")
+        if entry.fixed_points is not None or category!="drops":
+            raise ValueError("Catalogue GP valuation required")
+        record={"policy_version":config["version"],"evidence_ref":proof,"source_group":_catalogue_group,
+                "source":evidence.source,"item_id":entry.item_id,"quantity":evidence.quantity,
+                "minimum_gp":entry.minimum_gp,"quote":{"source":WIKI_BASE+"/latest","item_id":quote.item_id,
+                "gp":quote.gp,"high_time":quote.high_time,"low_time":quote.low_time},
+                "effective_gp":preview["effective_gp"],"team_size":len(participants),
+                "point_pool":preview["point_pool"],"per_person_cap":preview["per_person_cap"],
+                "party":[[p.rsn,p.identity.discord_id if p.identity else None,
+                          p.identity.wom_id if p.identity else None] for p in sorted(participants,key=lambda p:p.rsn)],
+                "awards":[list(row) for row in sorted(preview["awards"].items())]}
     state = ledger.submit(key, recipient.discord_id, category, occurred, preview["awards"],
-                          config["version"], proof)
+                          config["version"], proof,attestor_id=_catalogue_attestor,drop_valuation=record)
     return {"status": state, "event_key": key, "awards": preview["awards"],
             "policy_version": config["version"]}
+
+
+def queue_catalogued_drop(ledger,observation,evidence,snapshot,*,source_group,verified_encounter,
+                           attestor_id,staff_ids,latest_prices,now,launch_at):
+    """Trusted offline adapter: exact catalogue lookup, independent staff, Wiki quote.
+
+    The caller authenticates the attestor and actual encounter. This function
+    never interprets client-supplied values or staff flags as authentication.
+    The legacy queue_draft_drop remains an offline primitive for tests and
+    separately verified fixed rewards, not a live intake endpoint.
+    """
+    if not isinstance(evidence,VerifiedDropEvidence) or not isinstance(snapshot,MembershipSnapshot):
+        raise TypeError("Verified drop and membership required")
+    if not positive_int(attestor_id) or attestor_id not in staff_ids:
+        return {"status":"needs_review","reason":"independent staff attestor required","awards":{}}
+    if not positive_int(now):
+        raise ValueError("Valid valuation clock required")
+    if utc(evidence.occurred_at)<utc(launch_at):
+        return {"status":"historical_excluded","awards":{}}
+    resolved=preview_catalogue_entry(source_group,evidence.item_id,
+                                     verified_encounter=verified_encounter,encounter_name=evidence.source)
+    if resolved["entry"] is None:
+        return {"status":"needs_review","reason":resolved["status"],"awards":{}}
+    quote=quote_from_latest(latest_prices,evidence.item_id,now)
+    if quote is None:
+        return {"status":"needs_review","reason":"valuation unavailable or stale","awards":{}}
+    return queue_draft_drop(ledger,observation,evidence,snapshot,resolved["entry"],quote,
+                            now=now,launch_at=launch_at,_catalogue_attestor=attestor_id,
+                            _catalogue_group=source_group)
