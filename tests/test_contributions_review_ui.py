@@ -40,6 +40,8 @@ class ReviewCardTests(unittest.IsolatedAsyncioTestCase):
             await notify_denial(user,"Missing proof",committed_state="pending")
         user.send.side_effect=discord.Forbidden(Obj(status=403,reason="Forbidden"),"Closed")
         self.assertEqual(await notify_denial(user,"Missing proof",committed_state="denied"),"dm_failed")
+        user.send.side_effect=discord.HTTPException(Obj(status=503,reason="Unavailable"),"Server error")
+        self.assertEqual(await notify_denial(user,"Missing proof",committed_state="denied"),"dm_unknown")
 
     async def test_reject_uncommitted_approval(self):
         message=Obj(edit=AsyncMock())
