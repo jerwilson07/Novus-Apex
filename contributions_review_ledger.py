@@ -243,7 +243,7 @@ class ReviewLedger:
         proposal=(allocation(awards),identifier(policy_version,80,"policy version"),text(evidence_ref,500,"evidence reference"))
         if attestor_id is not None and (not positive_int(attestor_id) or attestor_id==submitter or attestor_id in awards):
             raise ValueError("Independent source attestor required")
-        if proposal[2].startswith("event-attestation:") and attestor_id is None:
+        if proposal[2].startswith(("event-attestation:","competition-evidence:")) and attestor_id is None:
             raise ValueError("Event evidence requires recorded source attestor")
         at=stamp(occurred_at)
         with self.transaction() as db:
@@ -274,7 +274,7 @@ class ReviewLedger:
             # The generic submitter-only correction flow cannot authenticate
             # a fresh independent source attestation. Keep these rows held until
             # the dedicated staff correction workflow is implemented.
-            if attestor is not None or prior[0].startswith("event-attestation:") or proposal[2].startswith("event-attestation:"):
+            if attestor is not None or prior[0].startswith(("event-attestation:","competition-evidence:")) or proposal[2].startswith(("event-attestation:","competition-evidence:")):
                 raise ValueError("Staff-attested evidence requires a dedicated correction workflow")
             revision=expected_revision+1
             db.execute("INSERT INTO reviewed_proposals VALUES (?,?,?,?,?)",(event_key,revision,*proposal))
@@ -346,7 +346,7 @@ class ReviewLedger:
                 raise ValueError("Unexpected bound message")
             awards=dict(json.loads(proposal["allocation"]))
             attestor=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
-            if proposal["evidence_ref"].startswith("event-attestation:") and attestor is None:
+            if proposal["evidence_ref"].startswith(("event-attestation:","competition-evidence:")) and attestor is None:
                 raise ValueError("Unbound source attestation; reconcile before review")
             if actor==row["submitter"] or actor in awards or (attestor is not None and actor==attestor[0]):
                 raise PermissionError("Reviewer cannot be submitter, recipient or source attestor")
