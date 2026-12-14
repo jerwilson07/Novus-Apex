@@ -265,6 +265,13 @@ class ReviewLedger:
             row=db.execute("SELECT * FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
             if not row or row["state"]!="correction" or row["submitter"]!=submitter or row["revision"]!=expected_revision:
                 raise ValueError("Stale or unauthorized correction")
+            prior=db.execute("SELECT evidence_ref FROM reviewed_proposals WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
+            attestor=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
+            # The generic submitter-only correction flow cannot authenticate
+            # a fresh independent source attestation. Keep these rows held until
+            # the dedicated staff correction workflow is implemented.
+            if attestor is not None or prior[0].startswith("event-attestation:") or proposal[2].startswith("event-attestation:"):
+                raise ValueError("Staff-attested evidence requires a dedicated correction workflow")
             revision=expected_revision+1
             db.execute("INSERT INTO reviewed_proposals VALUES (?,?,?,?,?)",(event_key,revision,*proposal))
             db.execute("UPDATE reviewed_submissions SET state='pending',revision=? WHERE event_key=?",(revision,event_key))
