@@ -56,7 +56,9 @@ class ReportCommands:
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
             snapshot=await self._context(interaction)
-            profile=await asyncio.to_thread(self.reports.profile,interaction.user.id,snapshot)
+            row=(snapshot.rank_evidence or {}).get(interaction.user.id,{})
+            profile=await asyncio.to_thread(self.reports.profile,interaction.user.id,snapshot,
+                rank=row.get("current_rank"),completed_months=row.get("completed_months"))
             embed=profile_embed(profile)
         except Exception:
             await interaction.followup.send("Clan Points are unavailable for your current membership.",ephemeral=True)
