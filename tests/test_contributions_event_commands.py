@@ -161,3 +161,41 @@ class EventAttestationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await service.decide(interaction,proposal,1,"approve")
         self.assertEqual(ledger.totals(10)["points"],20)
+
+
+    async def test_attested_proof_correction_preserves_allocation_and_original_archive(self):
+        from contributions_event_commands import EventDecisionCommands
+        from contributions_membership import MembershipSnapshot
+        from novus_roles import STAFF_IDS
+        key=self.store.retain(self.event,self.attestation,self.proof)
+        ledger=ReviewLedger(self.root/"correction.sqlite3")
+        proposal="community:attendance:discord-event:42:10"
+        ledger.submit(proposal,10,"events",self.event.end_time,{10:20},"council-draft-test",key,attestor_id=99)
+        ledger.decide(proposal,"request:1",98,"correction",1,staff_ids={98},
+                      active_recipient_ids={10},reason="Clarify screenshot")
+        now=int(datetime.now(timezone.utc).timestamp())
+        snapshot=MembershipSnapshot({"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+            "generated_at":now,"complete":True,"roster":[{"wom_id":1,"rsn":"Main"}],
+            "links":[{"wom_id":1,"discord_id":10,"primary":True}],
+            "active_discord_ids":[10],"trial_discord_ids":[],"ineligible_wom_ids":[]},now=now)
+        service=EventDecisionCommands(ledger,self.archive,AsyncMock(return_value=snapshot))
+        member=Obj(id=98,bot=False,roles=[Obj(id=next(iter(STAFF_IDS)))])
+        interaction=Obj(id=123,guild_id=GUILD_ID,user=member,guild=Obj(fetch_member=AsyncMock(return_value=member)))
+        replacement=Screenshot("image/png",b"\x89PNG\r\n\x1a\nreplacement")
+        with self.assertRaises(PermissionError):
+            await service.correct_proof(interaction,proposal,1,replacement,True)
+        member.id=99
+        with self.assertRaises(ValueError):
+            await service.correct_proof(interaction,proposal,1,self.proof,True)
+        self.assertEqual(await service.correct_proof(interaction,proposal,1,replacement,True),2)
+        with ledger.transaction() as db:
+            rows=db.execute("SELECT allocation,policy_version,evidence_ref FROM reviewed_proposals ORDER BY revision").fetchall()
+        self.assertEqual(len(rows),2)
+        self.assertEqual(tuple(rows[0])[:2],tuple(rows[1])[:2])
+        self.assertEqual(self.store.read(rows[0][2])[1],self.proof)
+        self.assertEqual(self.store.read(rows[1][2])[1],replacement)
+        self.assertEqual(ledger.totals(10)["points"],0)
+        with self.assertRaises(PermissionError):
+            await service.decide(interaction,proposal,2,"deny","Not independent")
+        member.id=98
+        self.assertEqual(await service.decide(interaction,proposal,2,"deny","Independent review"),"denied")
