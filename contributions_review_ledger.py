@@ -10,7 +10,7 @@ import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from contributions_policy import CATEGORIES, positive_int, stamp
+from contributions_policy import CATEGORIES, DROPS_CHANNEL_ID, positive_int, stamp
 
 def text(value, limit, name):
     if not isinstance(value,str) or not value.strip() or len(value)>limit:
@@ -61,6 +61,90 @@ class ReviewLedger:
                 PRIMARY KEY(event_key,discord_id,direction)
             )""")
 
+            db.execute("""CREATE TABLE IF NOT EXISTS reviewed_message_bindings (
+                event_key TEXT NOT NULL REFERENCES reviewed_submissions(event_key),
+                revision INTEGER NOT NULL, channel_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL UNIQUE, bot_id INTEGER NOT NULL,
+                original_embed TEXT NOT NULL, archive_ref TEXT NOT NULL,
+                PRIMARY KEY(event_key,revision)
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS reviewed_delivery (
+                action_id TEXT PRIMARY KEY REFERENCES reviewed_actions(action_id),
+                event_key TEXT NOT NULL, revision INTEGER NOT NULL,
+                kind TEXT NOT NULL CHECK(kind IN ('approve','deny')),
+                reviewer_name TEXT NOT NULL,
+                dm_state TEXT NOT NULL DEFAULT 'not_required',
+                card_state TEXT NOT NULL DEFAULT 'pending',
+                FOREIGN KEY(event_key,revision) REFERENCES reviewed_message_bindings(event_key,revision)
+            )""")
+
+    def bind_message(self,event_key,revision,*,channel_id,message_id,bot_id,original_embed,archive_ref):
+        """Persist the exact bot-owned card and an independently retained evidence reference.
+
+        The caller must verify bot ownership and archive durability before binding.
+        No Discord calls occur here. Never replace an existing binding.
+        """
+        if (channel_id!=DROPS_CHANNEL_ID or not all(positive_int(v) for v in
+                                                    (revision,message_id,bot_id))):
+            raise ValueError("Invalid drop card identity")
+        if not isinstance(original_embed,dict):
+            raise ValueError("Original embed required")
+        raw=json.dumps(original_embed,sort_keys=True,separators=(",",":"),allow_nan=False)
+        if len(raw)>64000:
+            raise ValueError("Original embed too large")
+        archive_ref=text(archive_ref,500,"durable evidence archive")
+        values=(event_key,revision,channel_id,message_id,bot_id,raw,archive_ref)
+        with self.transaction() as db:
+            row=db.execute("SELECT state,revision FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
+            if not row or row["state"]!="pending" or row["revision"]!=revision:
+                raise ValueError("Unknown or stale pending submission")
+            old=db.execute("SELECT * FROM reviewed_message_bindings WHERE event_key=? AND revision=?",(event_key,revision)).fetchone()
+            if old:
+                if tuple(old)!=values:
+                    raise ValueError("Conflicting message binding")
+                return
+            if db.execute("SELECT 1 FROM reviewed_message_bindings WHERE message_id=?",(message_id,)).fetchone():
+                raise ValueError("Message already bound")
+            db.execute("INSERT INTO reviewed_message_bindings VALUES (?,?,?,?,?,?,?)",values)
+
+    def delivery(self,action_id):
+        """Return committed delivery work, including private denial reason."""
+        with self.transaction() as db:
+            row=db.execute("""SELECT d.*,b.channel_id,b.message_id,b.bot_id,b.original_embed,
+                b.archive_ref,a.actor,a.reason,a.occurred_at,s.submitter,s.state,p.allocation
+                FROM reviewed_delivery d JOIN reviewed_message_bindings b
+                ON b.event_key=d.event_key AND b.revision=d.revision
+                JOIN reviewed_actions a ON a.action_id=d.action_id
+                JOIN reviewed_submissions s ON s.event_key=d.event_key
+                JOIN reviewed_proposals p ON p.event_key=d.event_key AND p.revision=d.revision
+                WHERE d.action_id=?""",(action_id,)).fetchone()
+            if not row:
+                return None
+            result=dict(row)
+            result["original_embed"]=json.loads(result["original_embed"])
+            result["allocation"]=dict(json.loads(result["allocation"]))
+            return result
+
+    def record_delivery(self,action_id,step,expected,new):
+        """Compare-and-set durable delivery receipts. An ambiguous DM is not retried blindly."""
+        transitions={
+            "dm_state":{("pending","sending"),("sending","sent"),("sending","failed"),
+                        ("sending","unknown"),("unknown","sent"),("unknown","failed")},
+            "card_state":{("pending","done"),("pending","failed"),("failed","done")},
+        }
+        if step not in transitions or (expected,new) not in transitions[step]:
+            raise ValueError("Invalid delivery transition")
+        with self.transaction() as db:
+            row=db.execute("SELECT * FROM reviewed_delivery WHERE action_id=?",(action_id,)).fetchone()
+            if not row or row[step]!=expected:
+                return False
+            if step=="dm_state" and row["kind"]!="deny":
+                raise ValueError("No DM for approval")
+            if step=="card_state" and row["kind"]=="deny" and row["dm_state"] not in ("sent","failed","unknown"):
+                raise ValueError("Record private DM outcome before removing denied card")
+            db.execute(f"UPDATE reviewed_delivery SET {step}=? WHERE action_id=?",(new,action_id))
+            return True
+
     @contextmanager
     def transaction(self):
         db=sqlite3.connect(self.path,timeout=15)
@@ -106,7 +190,7 @@ class ReviewLedger:
             db.execute("UPDATE reviewed_submissions SET state='pending',revision=? WHERE event_key=?",(revision,event_key))
             return revision
 
-    def decide(self,event_key,action_id,actor,decision,expected_revision,*,staff_ids,active_recipient_ids,reason="",approved_policy_versions=()):
+    def decide(self,event_key,action_id,actor,decision,expected_revision,*,staff_ids,active_recipient_ids,reason="",approved_policy_versions=(),bound_message=None,reviewer_name=None):
         """Atomic explicit staff decision. Authorization is supplied by a trusted adapter.
         No self-approval; no awarding under a draft/unapproved policy.
         """
@@ -130,6 +214,13 @@ class ReviewLedger:
             if not row or row["revision"]!=expected_revision:
                 raise ValueError("Unknown or stale review")
             proposal=db.execute("SELECT * FROM reviewed_proposals WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
+            binding=db.execute("SELECT * FROM reviewed_message_bindings WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
+            if decision in ("approve","deny") and (binding is not None or bound_message is not None):
+                if binding is None or bound_message!=(binding["channel_id"],binding["message_id"],binding["bot_id"]):
+                    raise ValueError("Review does not match bound message")
+                reviewer_name=text(reviewer_name,100,"reviewer name")
+            elif bound_message is not None:
+                raise ValueError("Unexpected bound message")
             awards=dict(json.loads(proposal["allocation"]))
             if actor==row["submitter"] or actor in awards:
                 raise PermissionError("Reviewer cannot be submitter or recipient")
@@ -159,6 +250,10 @@ class ReviewLedger:
             db.execute("INSERT INTO reviewed_actions VALUES (?,?,?,?,?,?,?)",
                 (event_key,action_id,expected_revision,decision,actor,reason,now))
             db.execute("UPDATE reviewed_submissions SET state=? WHERE event_key=?",(state,event_key))
+            if binding is not None and decision in ("approve","deny"):
+                db.execute("INSERT INTO reviewed_delivery VALUES (?,?,?,?,?,?,?)",
+                           (action_id,event_key,expected_revision,decision,reviewer_name,
+                            "pending" if decision=="deny" else "not_required","pending"))
             return state
 
     def totals(self,discord_id):
