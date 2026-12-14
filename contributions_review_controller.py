@@ -4,9 +4,11 @@ No cog registration, scheduling, live scoring policy or startup side effects.
 Only a trusted runtime may supply the membership loader and approved policy set.
 """
 import asyncio
+import time
+from datetime import datetime, timezone
 import discord
 from contributions_policy import GUILD_ID, DROPS_CHANNEL_ID, positive_int
-from contributions_membership import MembershipSnapshot
+from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
 from contributions_review_delivery import ReviewDeliveryWorker
 from contributions_review_ledger import ReviewLedger
 from contributions_review_ui import DropReviewView, staff_interaction, review_card
@@ -90,8 +92,6 @@ class ReviewController:
                 snapshot = await self.load_membership()
                 if not isinstance(snapshot,MembershipSnapshot):
                     raise ValueError("Fresh membership snapshot required")
-                import time
-                from contributions_membership import MAX_AGE_SECONDS
                 if not 0<=int(time.time())-snapshot.generated_at<=MAX_AGE_SECONDS:
                     raise ValueError("Stale membership")
                 active = snapshot.active_members | snapshot.active_trials
@@ -99,15 +99,18 @@ class ReviewController:
                     raise ValueError("Unapproved policy")
                 if not row["fixed_reward"] and not positive_int(row["drop_value_gp"]):
                     raise ValueError("Missing valuation")
-                # Verify the pending layout is renderable before awarding.
-                review_card(discord.Embed.from_dict(row["original_embed"]),row["allocation"],
-                            drop_value_gp=row["drop_value_gp"],fixed_reward=row["fixed_reward"])
             # Fetch current role membership rather than trusting a cached interaction.
             actor = await interaction.guild.fetch_member(interaction.user.id)
             if actor.id != interaction.user.id or actor.bot or not any(r.id in STAFF_IDS for r in actor.roles):
                 raise PermissionError("Current staff authorization required")
-            if decision == "approve" and not 0<=int(time.time())-snapshot.generated_at<=MAX_AGE_SECONDS:
-                raise ValueError("Membership expired during authorization")
+            if decision == "approve":
+                if not 0<=int(time.time())-snapshot.generated_at<=MAX_AGE_SECONDS:
+                    raise ValueError("Membership expired during authorization")
+                # Check the approved layout including footer and checkmark before
+                # the award; pending-only preflight misses title/length overflow.
+                review_card(discord.Embed.from_dict(row["original_embed"]),row["allocation"],
+                            reviewer_name=actor.display_name,reviewed_at=datetime.now(timezone.utc),
+                            drop_value_gp=row["drop_value_gp"],fixed_reward=row["fixed_reward"])
             action_id = "discord:" + str(interaction.id)
             state = await asyncio.to_thread(self.ledger.decide,row["event_key"],action_id,actor.id,
                 decision,row["revision"],staff_ids={actor.id},active_recipient_ids=active,
