@@ -28,7 +28,13 @@ def read_pb_rows(db_path,*,launch_at,limit=10000):
             (GUILD_ID,launch.date().isoformat(),limit+1)).fetchall()
         if len(rows)>limit:
             raise ValueError("PB coverage exceeds observation bound")
-        return [dict(r) for r in rows]
+        records=[dict(r) for r in rows]
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pb_cp_approval_snapshots'").fetchone():
+            for record in records:
+                snapshots=db.execute("SELECT digest,record_json FROM pb_cp_approval_snapshots WHERE pb_id=? ORDER BY digest LIMIT 2",(record["id"],)).fetchall()
+                if snapshots:
+                    record["approval_snapshots"]=[dict(v) for v in snapshots]
+        return records
 
 def observe_pb(ledger,rows,snapshot,*,now,launch_at,validate_record):
     """Capture staff-approved runs and retain changes as conflicts.
@@ -91,6 +97,22 @@ def observe_pb(ledger,rows,snapshot,*,now,launch_at,validate_record):
                             "activity":row["activity"],"variant":variant,"member_ids":sorted(member_ids),
                             "ms":row["ms"],"pb_date":run_date.isoformat(),"reviewer":row["reviewer"],
                             "proof_ref_digest":hashlib.sha256(row["proof"].encode()).hexdigest()}
+                    captures=row.get("approval_snapshots",[])
+                    if captures:
+                        if len(captures)!=1:
+                            raise ValueError("Multiple PB approvals require reconciliation")
+                        raw=captures[0]["record_json"]
+                        digest=captures[0]["digest"]
+                        if hashlib.sha256(raw.encode()).hexdigest()!=digest:
+                            raise ValueError("PB approval snapshot integrity mismatch")
+                        capture=json.loads(raw)
+                        if (capture.get("status")!="awaiting_historical_eligibility"
+                                or capture.get("approved_at")!=row["updated"]
+                                or any(capture.get(k)!=record[k] for k in ("pb_id","category","activity","variant","member_ids","ms","pb_date","reviewer","proof_ref_digest"))):
+                            raise ValueError("PB approval snapshot differs from source")
+                        record["approval_snapshot"]=capture
+                        record["approval_digest"]=digest
+
                 except (ValueError,TypeError,KeyError,AttributeError):
                     summary["held"]+=1
                     if not prior:
