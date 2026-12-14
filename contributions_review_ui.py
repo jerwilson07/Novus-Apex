@@ -163,6 +163,10 @@ async def notify_denial(submitter, reason, *, committed_state):
         raise ValueError("Committed denial required")
     try:
         await submitter.send(denial_dm(reason), allowed_mentions=discord.AllowedMentions.none())
-    except discord.HTTPException:
+    except (discord.Forbidden, discord.NotFound):
         return "dm_failed"
+    except discord.HTTPException:
+        # A transport/server failure may occur after Discord accepted the DM.
+        # Preserve uncertainty instead of treating it as safe to resend.
+        return "dm_unknown"
     return "dm_sent"
