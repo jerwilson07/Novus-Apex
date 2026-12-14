@@ -31,7 +31,7 @@ REVIEW_ID=int(os.getenv("REVIEW_CHANNEL_ID","0"))
 GENERAL_CHAT_ID=int(os.getenv("PB_GENERAL_CHAT_CHANNEL_ID",str(DEFAULT_GENERAL_CHAT_ID)))
 DBPATH=os.getenv("DATABASE_PATH","novus_pb.sqlite3")
 STAFF_ROLES={int(s) for s in os.getenv("STAFF_ROLE_IDS","").split(",") if s.strip().isdigit()}
-GOLD=0xEAC17B
+GOLD=0xD2AA7A
 from apex_branding import load_branding, DEFAULT_ACCENT, live_accent
 TOP10_ACCENT=DEFAULT_ACCENT
 BLUE=0x57B7FF
@@ -1328,7 +1328,7 @@ def render_bingo_registration_dashboard(entries, total_responses, stamp):
  W=1120
  def f(size,bold=False):
   return ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",size)
- fg="#f2f4f8"; muted="#aeb7c7"; green="#69c6a2"; gold="#d9ad73"; track="#303641"
+ fg="#f2f4f8"; muted="#aeb7c7"; green="#69c6a2"; gold="#d2aa7a"; track="#303641"
  def txt(x,y,t,size=26,color=fg,bold=False,anchor=None):
   d.text((x,y),str(t),font=f(size,bold),fill=color,anchor=anchor)
  def norm(v):return " ".join(str(v).strip().casefold().split())
