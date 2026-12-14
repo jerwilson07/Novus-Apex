@@ -277,7 +277,7 @@ class ReviewLedger:
             db.execute("UPDATE reviewed_submissions SET state='pending',revision=? WHERE event_key=?",(revision,event_key))
             return revision
 
-    def decide(self,event_key,action_id,actor,decision,expected_revision,*,staff_ids,active_recipient_ids,reason="",approved_policy_versions=(),bound_message=None,reviewer_name=None):
+    def decide(self,event_key,action_id,actor,decision,expected_revision,*,staff_ids,active_recipient_ids,reason="",approved_policy_versions=(),bound_message=None,reviewer_name=None,expected_evidence_ref=None,require_unbound=False):
         """Atomic explicit staff decision. Authorization is supplied by a trusted adapter.
         No self-approval; no awarding under a draft/unapproved policy.
         """
@@ -302,6 +302,10 @@ class ReviewLedger:
                 raise ValueError("Unknown or stale review")
             proposal=db.execute("SELECT * FROM reviewed_proposals WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
             binding=db.execute("SELECT * FROM reviewed_message_bindings WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
+            if type(require_unbound) is not bool or (require_unbound and binding is not None):
+                raise ValueError("Review must remain unbound")
+            if expected_evidence_ref is not None and proposal["evidence_ref"]!=expected_evidence_ref:
+                raise ValueError("Review evidence changed")
             if decision in ("approve","deny") and (binding is not None or bound_message is not None):
                 if binding is None or bound_message!=(binding["channel_id"],binding["message_id"],binding["bot_id"]):
                     raise ValueError("Review does not match bound message")
