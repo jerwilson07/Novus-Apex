@@ -11,6 +11,7 @@ from contributions_review_ledger import ReviewLedger
 from contributions_policy import GUILD_ID,positive_int,stamp
 from contributions_membership import MembershipSnapshot
 from novus_roles import STAFF_IDS
+from novus_brand_palette import BLUE
 
 class EventAttestationArchive:
     def __init__(self,archive):
@@ -175,7 +176,7 @@ class EventReviewCommands:
                     raise ValueError("Proposal and proof disagree")
                 ext={"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[proof.media_type]
                 amount=sum(row["allocation"].values())
-                embed=discord.Embed(title="NOVUS | Event contribution review",
+                embed=discord.Embed(title="NOVUS | Event contribution review",colour=discord.Colour(BLUE),
                     description=f"Proposal: `{row['event_key']}`\nRecipient: <@{row['submitter']}>\nProposed CP: **{amount:,}**\nAttested by: <@{metadata['reviewer_id']}>\nEvent ID: {metadata['event_id']}")
                 embed.set_footer(text="Draft policy · no points awarded")
                 await interaction.followup.send(embed=embed,file=discord.File(io.BytesIO(proof.data),filename=f"event-proof.{ext}"),
