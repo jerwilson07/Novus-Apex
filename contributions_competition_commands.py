@@ -4,22 +4,18 @@ Published results come only from the configured authenticated Sync loader.
 Historical eligibility is explicitly attested, with screenshot evidence retained.
 """
 import asyncio
-import io
 import json
 import time
 import hashlib
-import discord
-from discord import app_commands
 from contributions_event_commands import parse_ids
 from contributions_policy import GUILD_ID,positive_int
 from contributions_membership import MembershipSnapshot
 from contributions_review_ledger import ReviewLedger,identifier
-from contributions_evidence_archive import EvidenceArchive,Screenshot,MAX_IMAGE_BYTES
+from contributions_evidence_archive import EvidenceArchive
 from contributions_published_competitions import (
     queue_published_result,pending_competition_proposals,verify_competition_proposal,
     read_competition_evidence)
 from novus_roles import STAFF_IDS
-from novus_brand_palette import BLUE
 
 class CompetitionCommands:
     def __init__(self,ledger,archive,load_membership,load_results,*,launch_at):
@@ -117,60 +113,3 @@ class CompetitionCommands:
             return await asyncio.to_thread(self.ledger.decide,event_key,"competition-review:"+str(interaction.id),
                 staff.id,decision,revision,staff_ids={staff.id},active_recipient_ids=set(),reason=reason,
                 approved_policy_versions=(),expected_evidence_ref=row["evidence_ref"],require_unbound=True)
-
-def install_competition_commands(tree,service):
-    if not isinstance(service,CompetitionCommands):
-        raise TypeError("Trusted competition services required")
-    guild=discord.Object(id=GUILD_ID)
-    names=("competitioncredit","competitionreview","competitiondecision")
-    if any(tree.get_command(name,guild=guild) or tree.get_command(name) for name in names):
-        raise ValueError("Competition command already exists")
-
-    @app_commands.choices(content_type=[app_commands.Choice(name="Standard boss",value="standard_boss"),
-        app_commands.Choice(name="Long/wave boss",value="long_or_wave_boss"),app_commands.Choice(name="Raid",value="raid")])
-    async def credit(interaction:discord.Interaction,competition_id:str,content_type:str,
-                     historical_wom_ids:str,proof:discord.Attachment,confirmed:bool):
-        await interaction.response.defer(ephemeral=True,thinking=True)
-        try:
-            await service.staff(interaction)
-            if confirmed is not True or not 1<=proof.size<=MAX_IMAGE_BYTES or proof.content_type not in ("image/png","image/jpeg","image/webp"):
-                raise ValueError("Confirmed historical screenshot required")
-            result=await service.submit_evidence(interaction,competition_id,content_type,historical_wom_ids,
-                Screenshot(proof.content_type,await proof.read()),confirmed)
-            await interaction.followup.send(f"Competition intake: {result['status']}. {len(result['queued'])} proposals; {len(result['held'])} held. No CP awarded.",ephemeral=True)
-        except Exception:
-            await interaction.followup.send("Competition intake not confirmed. Check existing proposals and verified historical evidence before retrying.",ephemeral=True)
-
-    async def review(interaction:discord.Interaction,event_key:str="",after:str=""):
-        await interaction.response.defer(ephemeral=True,thinking=True)
-        try:
-            result=await service.inspect(interaction,event_key,after)
-            rows=result["rows"]
-            if "detail" in result:
-                d=result["detail"]
-                shot=result["screenshot"]
-                ext={"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[shot.media_type]
-                embed=discord.Embed(title="NOVUS | Competition contribution review",colour=discord.Colour(BLUE),
-                    description=f"Proposal: `{rows[0]['event_key']}`\nRevision: {rows[0]['revision']}\nRecipient: <@{d['discord_id']}>\n{d['activity'].upper()}: {d['gain']:,} KC\nProposed CP: **{d['points']:,}**\nAttested by: <@{d['attestor_id']}>")
-                embed.set_footer(text="Draft policy · no points awarded")
-                await interaction.followup.send(embed=embed,file=discord.File(io.BytesIO(shot.data),filename=f"weekly-proof.{ext}"),
-                    ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
-            else:
-                msg="**Pending competition contributions**\n"+"\n".join(f"`{r['event_key']}`" for r in rows) if rows else "No matching pending proposals."
-                if len(rows)==10:
-                    msg+=f"\nNext page cursor: `{rows[-1]['event_key']}`"
-                await interaction.followup.send(msg,ephemeral=True)
-        except Exception:
-            await interaction.followup.send("Competition review unavailable or proof could not be verified.",ephemeral=True)
-
-    @app_commands.choices(decision=[app_commands.Choice(name="Deny",value="deny"),app_commands.Choice(name="Request correction",value="correction")])
-    async def decide(interaction:discord.Interaction,event_key:str,revision:int,decision:str,reason:str):
-        await interaction.response.defer(ephemeral=True,thinking=True)
-        try:
-            result=await service.decide(interaction,event_key,revision,decision,reason)
-            await interaction.followup.send(f"Competition decision: {result}. No CP awarded.",ephemeral=True)
-        except Exception:
-            await interaction.followup.send("Decision not confirmed. Verify current proposal and independent staff authorization.",ephemeral=True)
-
-    for name,description,callback in zip(names,("Stage verified weekly competition credit","Inspect weekly competition proof","Record independent draft competition decision"),(credit,review,decide)):
-        tree.add_command(app_commands.Command(name=name,description=description,callback=callback),guild=guild)
