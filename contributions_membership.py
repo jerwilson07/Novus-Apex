@@ -50,6 +50,20 @@ class MembershipSnapshot:
         if not self.ineligible <= self.roster.keys():
             raise ValueError("Ineligible identity outside roster")
 
+        self.external_trial_accounts = {}
+        external = document.get("external_trial_accounts",[])
+        if not isinstance(external,list):
+            raise ValueError("Invalid external trial accounts")
+        for row in external:
+            if not isinstance(row,dict) or set(row)!={"wom_id","rsn"}:
+                raise ValueError("Invalid external trial row")
+            wid,name=row["wom_id"],normalize_rsn(row["rsn"])
+            if not positive_int(wid) or wid in self.roster or wid in self.external_trial_accounts or name in names:
+                raise ValueError("Ambiguous external trial identity")
+            self.external_trial_accounts[wid]=name
+            names.add(name)
+        self.account_names={**self.roster,**self.external_trial_accounts}
+
         links = document.get("links")
         if not isinstance(links, list):
             raise ValueError("Missing links")
@@ -61,7 +75,8 @@ class MembershipSnapshot:
                 raise ValueError("Invalid link row")
             wid, did, primary = row["wom_id"], row["discord_id"], row["primary"]
             if (not positive_int(wid) or not positive_int(did) or type(primary) is not bool
-                    or wid not in self.roster or wid in self.ineligible
+                    or wid not in self.account_names or wid in self.ineligible
+                    or (wid in self.external_trial_accounts and (did not in self.active_trials or not primary))
                     or wid in self.identities or did not in eligible):
                 raise ValueError("Invalid or ambiguous linked identity")
             if primary:
@@ -71,6 +86,8 @@ class MembershipSnapshot:
                 primary_ids[did]=wid
             self.identities[wid] = VerifiedIdentity(
                 did, wid, did in self.active_members, did in self.active_trials)
+        if not self.external_trial_accounts.keys() <= self.identities.keys():
+            raise ValueError("Unlinked external trial profile")
         if primary_owners != eligible:
             raise ValueError("Eligible identity requires exactly one current primary")
         self.rank_evidence = None
