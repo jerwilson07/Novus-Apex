@@ -8,6 +8,7 @@ import sys
 
 import discord
 from discord import app_commands
+from novus_emojis import EMOJI_DATA
 from novus_config import GUILD_ID as _NOVUS_GUILD, NOVUS_CHECK, STAFF_IDS as _CANONICAL_STAFF_IDS
 
 
@@ -444,7 +445,7 @@ def start_check_migration(client):
 
 # Exact replacement only: never change another emoji or user-authored posts.
 _TFA_OLD_ID = "1571026951001342044"
-_TFA_NEW_ID = "1577916989454811240"
+_TFA_NEW_ID = str(EMOJI_DATA["tfa"][1])
 
 def _replace_tfa_text(value):
     return value.replace(f"<:tfa:{_TFA_OLD_ID}>", f"<:tfa:{_TFA_NEW_ID}>").replace(
@@ -547,7 +548,7 @@ async def migrate_replaced_tfa_emoji(client):
 
 # Verified against Novus server export 2026-12-13; retain old ID only for migration.
 _COX_OLD_ID = "1579020583470104626"
-_COX_NEW_ID = "1581514640800620696"
+_COX_NEW_ID = str(EMOJI_DATA["cox"][1])
 
 def _replace_cox_fields(value):
     if isinstance(value, str):
