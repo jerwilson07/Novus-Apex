@@ -116,6 +116,95 @@ class EventCreditCommands:
             f"Event review: {result['status']}. {len(result['queued'])} proposal results; {len(result['held'])} held. No CP awarded.",
             ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
+def pending_event_proposals(ledger, *, after="", limit=10, event_key=None):
+    """Staff-only caller; list unbound pending event proposals without mutation."""
+    from contributions_review_ledger import identifier
+    if not isinstance(ledger,ReviewLedger) or type(limit) is not int or not 1<=limit<=25:
+        raise ValueError("Invalid event review page")
+    if after:
+        identifier(after,160,"cursor")
+    if event_key is not None:
+        identifier(event_key,160,"event key")
+    with ledger.transaction() as db:
+        rows=db.execute("""SELECT s.event_key,s.revision,s.occurred_at,s.submitter,
+            p.allocation,p.evidence_ref,p.policy_version
+            FROM reviewed_submissions s JOIN reviewed_proposals p
+                ON s.event_key=p.event_key AND s.revision=p.revision
+            LEFT JOIN reviewed_message_bindings b
+                ON b.event_key=s.event_key AND b.revision=s.revision
+            WHERE s.state='pending' AND s.category='events' AND b.message_id IS NULL
+                AND p.evidence_ref LIKE 'event-attestation:%'
+                AND s.event_key>? AND (? IS NULL OR s.event_key=?)
+            ORDER BY s.event_key LIMIT ?""",(after,event_key,event_key,limit)).fetchall()
+        result=[]
+        for row in rows:
+            record=dict(row)
+            record["allocation"]=dict(json.loads(record["allocation"]))
+            result.append(record)
+        return result
+
+class EventReviewCommands:
+    def __init__(self,ledger,archive):
+        if not isinstance(ledger,ReviewLedger):
+            raise TypeError("Trusted review ledger required")
+        self.ledger=ledger
+        self.archive=EventAttestationArchive(archive)
+
+    async def inspect(self,interaction,event_key="",after=""):
+        import io
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            if interaction.guild_id!=GUILD_ID or interaction.user.bot:
+                raise PermissionError("Novus staff only")
+            staff=await interaction.guild.fetch_member(interaction.user.id)
+            if staff.id!=interaction.user.id or staff.bot or not any(r.id in STAFF_IDS for r in staff.roles):
+                raise PermissionError("Current staff required")
+            if event_key and after:
+                raise ValueError("Use a proposal key or a page cursor, not both")
+            rows=await asyncio.to_thread(pending_event_proposals,self.ledger,after=after,limit=10,
+                                         event_key=event_key or None)
+            if event_key and rows:
+                row=rows[0]
+                metadata,proof=await asyncio.to_thread(self.archive.read,row["evidence_ref"])
+                # Require a consistent canonical event key before displaying proof.
+                parts=row["event_key"].split(":")
+                if (len(parts)!=5 or parts[:1]!=["community"]
+                        or parts[1] not in ("attendance","event_host")
+                        or parts[2]!="discord-event" or parts[3]!=str(metadata["event_id"])
+                        or parts[4]!=str(row["submitter"])):
+                    raise ValueError("Proposal and proof disagree")
+                ext={"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[proof.media_type]
+                amount=sum(row["allocation"].values())
+                embed=discord.Embed(title="NOVUS | Event contribution review",
+                    description=f"Proposal: `{row['event_key']}`\nRecipient: <@{row['submitter']}>\nProposed CP: **{amount:,}**\nAttested by: <@{metadata['reviewer_id']}>\nEvent ID: {metadata['event_id']}")
+                embed.set_footer(text="Draft policy · no points awarded")
+                await interaction.followup.send(embed=embed,file=discord.File(io.BytesIO(proof.data),filename=f"event-proof.{ext}"),
+                    ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+                return
+            if event_key:
+                message="No matching pending event proposal."
+            elif rows:
+                message="**Pending event contributions (draft)**\n"+"\n".join(
+                    f"`{r['event_key']}` · {sum(r['allocation'].values()):,} CP" for r in rows)
+                if len(rows)==10:
+                    message+=f"\nNext page cursor: `{rows[-1]['event_key']}`"
+            else:
+                message="No pending event contributions on this page."
+            await interaction.followup.send(message,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+        except Exception:
+            await interaction.followup.send("Event review unavailable or evidence could not be verified.",ephemeral=True)
+
+def install_event_review(tree,service):
+    if not isinstance(service,EventReviewCommands):
+        raise TypeError("Trusted event review required")
+    guild=discord.Object(id=GUILD_ID)
+    if tree.get_command("eventreview",guild=guild) or tree.get_command("eventreview"):
+        raise ValueError("Event review command already exists")
+    @app_commands.describe(event_key="Exact proposal key to inspect archived proof",after="Optional next page cursor")
+    async def eventreview(interaction:discord.Interaction,event_key:str="",after:str=""):
+        await service.inspect(interaction,event_key,after)
+    tree.add_command(app_commands.Command(name="eventreview",description="Inspect pending event contributions and proof",callback=eventreview),guild=guild)
+
 def install_event_credit(tree,service):
     """Explicit future registration only; no automatic tree sync."""
     if not isinstance(service,EventCreditCommands):
