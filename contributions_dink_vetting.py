@@ -115,7 +115,7 @@ def safe_dynamic_config(settings):
 
 def fetch_private_document(url,token,*,endpoint):
     """Fetch only a known private Sync endpoint; refuse redirects and proxies."""
-    if endpoint not in ("/ranking/registry","/contributions/membership"):
+    if endpoint not in ("/ranking/registry","/contributions/membership","/contributions/competitions"):
         raise ValueError("Unknown registry endpoint")
     from urllib.parse import urlsplit
     from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
