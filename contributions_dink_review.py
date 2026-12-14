@@ -29,7 +29,7 @@ class VerifiedDropEvidence:
     membership_at_event_verified: bool
 
 def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
-                     now, category="drops"):
+                     now, launch_at, category="drops"):
     """Queue one verified item for offline staff review; never credit points."""
     if not isinstance(ledger, ReviewLedger):
         raise TypeError("Review ledger required")
@@ -46,6 +46,8 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
     occurred = utc(evidence.occurred_at)
     if occurred.timestamp() > now:
         raise ValueError("Future event")
+    if occurred < utc(launch_at):
+        return {"status":"historical_excluded","awards":{}}
     def hold(reason):
         return {"status": "needs_review", "reason": reason, "awards": {}}
     if evidence.claimed_reward is not True or evidence.membership_at_event_verified is not True:
