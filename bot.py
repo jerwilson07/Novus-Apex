@@ -1950,14 +1950,14 @@ def is_council_or_founder(i):
  return any(role.id in COUNCIL_IDS for role in i.user.roles)
 
 PB_RULES_TEXT=(
- "**1. Eligibility**\nPBs must be achieved during your Novus membership.\n\n"
- "**2. Team Composition**\nAll participants must be Novus members at the time of completion.\n\n"
- "**3. Member Departures**\nGroup PBs remain valid while a majority of the original team remains in Novus.\n\n"
- "**4. Precise Timing**\nEnable precise timing in-game. All times are rounded to the nearest 0.6-second game tick using the displayed time.\n\n"
- "**5. Raid Timing**\nUse overall completion time, except Normal Mode ToB, which uses total room time.\n\n"
- "**6. Proof Requirements**\nFull-screen screenshots must show the completion time, RSN, run date and all participants, where applicable. Loot-room raid scoreboards are accepted if all required details are visible.\n\n"
- "**7. Scoring**\n1st: 5 pts\n2nd: 3 pts\n3rd: 1 pt\n\n"
- "**8. Verification**\nAll submissions require staff approval. Insufficient or misleading proof may result in rejection or removal."
+ "**1\\. Eligibility**\nPBs must be achieved during your Novus membership.\n\n"
+ "**2\\. Team Composition**\nAll participants must be Novus members at the time of completion.\n\n"
+ "**3\\. Member Departures**\nGroup PBs remain valid while a majority of the original team remains in Novus.\n\n"
+ "**4\\. Precise Timing**\nEnable precise timing in-game. All times are rounded to the nearest 0.6-second game tick using the displayed time.\n\n"
+ "**5\\. Raid Timing**\nUse overall completion time, except Normal Mode ToB, which uses total room time.\n\n"
+ "**6\\. Proof Requirements**\nFull-screen screenshots must show the completion time, RSN, run date and all participants, where applicable. Loot-room raid scoreboards are accepted if all required details are visible.\n\n"
+ "**7\\. Scoring**\n1st: 5 pts\n2nd: 3 pts\n3rd: 1 pt\n\n"
+ "**8\\. Verification**\nAll submissions require staff approval. Insufficient or misleading proof may result in rejection or removal."
 )
 
 class RulesModal(LoggedModal,title="PB Rules"):
