@@ -141,3 +141,32 @@ class LaunchPreviewTests(unittest.TestCase):
         doc["rank_evidence"][0]["raid_kc"]["tfa"]=True
         with self.assertRaises(ValueError):
             MembershipSnapshot(doc,now=int(self.now.timestamp()))
+
+
+class CohortDiaryPreviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_diary_enrichment_is_bounded_read_only_and_reports_missing_source(self):
+        from unittest.mock import AsyncMock,patch
+        from contributions_launch_preview import simulate_with_diary
+        now=datetime.now(timezone.utc)
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ledger=ReviewLedger(Path(tmp.name)/"review.sqlite3")
+        reports=ContributionReports(ledger)
+        snap=MembershipSnapshot({"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+            "generated_at":int(now.timestamp()),"complete":True,
+            "roster":[{"wom_id":1,"rsn":"Main"},{"wom_id":2,"rsn":"Trial"}],
+            "links":[{"wom_id":1,"discord_id":10,"primary":True},{"wom_id":2,"discord_id":20,"primary":True}],
+            "active_discord_ids":[10],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+            "rank_evidence":[{"discord_id":10,"current_rank":"squire","completed_months":3,"held_skill_ranks":[]},
+                {"discord_id":20,"current_rank":None,"completed_months":None,"held_skill_ranks":[]}]},now=int(now.timestamp()))
+        result=await simulate_with_diary(reports,snap,None,now=now)
+        self.assertEqual(result["summary"]["diary_lookup_failed_or_skipped"],1)
+        async def enrich(cog,snapshot,row,**kwargs):
+            return replace(row,verified_achievements=frozenset({"diary_4"}))
+        with patch("contributions_diary_evidence.enrich_diary_evidence",side_effect=enrich) as adapter:
+            result=await simulate_with_diary(reports,snap,object(),now=now)
+            adapter.assert_awaited_once()
+        self.assertEqual(result["summary"]["diary_lookup_failed_or_skipped"],0)
+        self.assertFalse(result["approved"])
+        self.assertTrue(all(not row["authorized_role_changes"] for row in result["members"]))
+        self.assertEqual(ledger.totals(10)["points"],0)
