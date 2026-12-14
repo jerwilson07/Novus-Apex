@@ -192,3 +192,27 @@ class ExternalTrialMembershipTests(unittest.TestCase):
         doc["external_trial_accounts"][0]["rsn"]=doc["roster"][0]["rsn"]
         with self.assertRaises(ValueError):
             MembershipSnapshot(doc,now=1000)
+
+
+class ApexEvidenceHTTPSTests(unittest.TestCase):
+    def test_membership_and_rank_scope_are_not_interchangeable(self):
+        from unittest.mock import patch
+        from contributions_membership import fetch_membership_https,fetch_apex_rank_https,fetch_evidence_https
+        host="sync-apex.up.railway.app"
+        token="b"*64
+        url="https://"+host+"/contributions/rank-evidence"
+        with patch("urllib.request.build_opener") as build:
+            with self.assertRaises(ValueError):
+                fetch_membership_https(url,token,expected_host=host)
+            with self.assertRaises(ValueError):
+                fetch_evidence_https(url,token,expected_host=host,endpoint="/ranking/registry")
+            build.assert_not_called()
+        with patch("contributions_membership.fetch_evidence_https",return_value=fixture()) as fetch, patch("contributions_membership.time.time",return_value=1000):
+            with self.assertRaises(ValueError):
+                fetch_apex_rank_https(url,token,expected_host=host)
+            fetch.assert_called_once_with(url,token,expected_host=host,endpoint="/contributions/rank-evidence")
+        doc=fixture()
+        doc["rank_evidence"]=[]
+        with patch("contributions_membership.fetch_evidence_https",return_value=doc):
+            with self.assertRaises(ValueError):
+                fetch_membership_https("https://"+host+"/contributions/membership",token,expected_host=host)
