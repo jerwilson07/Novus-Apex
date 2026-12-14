@@ -11,6 +11,8 @@ from dotenv import load_dotenv
 from novus_logging import check, notice, bind_novus_ui, start_check_migration
 from novus_logging import (LoggedCommandTree, LoggedModal, LoggedView, configure_logging,
                            handle_interaction_error, start_logged_task)
+from novus_artwork import PB_BANNER_WEBP, PB_BANNER_URL, PB_DIRECTORY_DIVIDER_URL
+from novus_brand_palette import BLUE as NOVUS_BLUE, CHAMPAGNE
 from novus_config import (GUILD_ID as NOVUS_GUILD_ID, GENERAL_CHAT_ID as DEFAULT_GENERAL_CHAT_ID,
                           COUNCIL_IDS, NOVUS_ADDED_BOSS_EMOJIS, NOVUS_PB_TROPHY_IDS)
 from proof_archive import (
@@ -31,16 +33,13 @@ REVIEW_ID=int(os.getenv("REVIEW_CHANNEL_ID","0"))
 GENERAL_CHAT_ID=int(os.getenv("PB_GENERAL_CHAT_CHANNEL_ID",str(DEFAULT_GENERAL_CHAT_ID)))
 DBPATH=os.getenv("DATABASE_PATH","novus_pb.sqlite3")
 STAFF_ROLES={int(s) for s in os.getenv("STAFF_ROLE_IDS","").split(",") if s.strip().isdigit()}
-GOLD=0xD2AA7A
+GOLD=CHAMPAGNE
 from apex_branding import load_branding, DEFAULT_ACCENT, live_accent
 TOP10_ACCENT=DEFAULT_ACCENT
-BLUE=0x00A8E1
-PB_CARD_CYAN=0x00A8E1
+BLUE=NOVUS_BLUE
+PB_CARD_CYAN=NOVUS_BLUE
 RED=0xFF626A
 # The canonical banner lives in Apex; never fall back to superseded artwork.
-PB_BANNER_WEBP=Path(__file__).parent / "assets" / "Novus_Animated_Banner.webp"
-PB_BANNER_URL="https://raw.githubusercontent.com/jerwilson07/Novus-Apex/main/assets/Novus_Animated_Banner.webp"
-PB_DIRECTORY_DIVIDER_URL="https://raw.githubusercontent.com/jerwilson07/Novus-Apex/main/assets/pb-directory-divider.png"
 REGULAR_RAID_SIZES=("Solo","Duo","Trio","4-Man","5-Man")
 SHARED_SIZE_RAIDS=("The Fractured Archive","Theatre of Blood","Chambers of Xeric")
 RAIDS={

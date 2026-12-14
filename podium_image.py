@@ -12,7 +12,7 @@ import cinematic_podium
 FILENAME = "novus-live-podium.png"
 ANIMATED_FILENAME = "novus-live-podium.webp"
 LEGACY_ANIMATED_FILENAME = "novus-live-podium.gif"
-ASSETS = Path(__file__).parent / "assets" / "podium"
+from novus_artwork import PODIUM_ASSETS as ASSETS
 FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 # The approved Medal Hall composition, rasterized at production size.
 SCALE = 1674 / 1200

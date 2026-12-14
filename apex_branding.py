@@ -11,7 +11,9 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-DEFAULT_ACCENT = 0xD2AA7A
+from novus_brand_palette import CHAMPAGNE
+
+DEFAULT_ACCENT = CHAMPAGNE
 log = logging.getLogger(__name__)
 
 
