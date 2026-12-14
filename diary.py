@@ -18,6 +18,10 @@ from novus_logging import check, notice, STATUS_INCOMPLETE, STATUS_WARNING, STAT
 from discord import app_commands, ui
 from discord.ext import commands, tasks
 
+from novus_channels import SUPPORT_CHANNEL, LEGACY_DIARY_PANEL_MESSAGE
+from novus_roles import DIARY_REVIEW_NOTIFY_ROLES
+from novus_emojis import EMOJIS
+from novus_brand_palette import DIARY_RED
 from novus_config import (
     GUILD_ID as GUILD, SYNC_BOT_ID as SYNC, COUNCIL_CHAT_ID as BRIDGE_PARENT,
     MEMBERSHIP_BRIDGE_THREAD_ID as BRIDGE_THREAD_ID, COUNCIL_IDS as COUNCIL_ROLES,
@@ -27,9 +31,8 @@ from novus_config import (
 BRIDGE_THREAD = "Apex verification • internal"
 BRIDGE_MARKER = "Novus Sync • Apex membership verification v1"
 BRIDGE_FILENAME = "apex-membership.json"
-PANEL = "https://discord.com/channels/1532817291048124466/1533481323883401216/1565518684263293022"
-PUBLIC_PANEL_CHANNEL = "https://discord.com/channels/1532817291048124466/1533481323883401216"
-DIARY_REVIEW_NOTIFY_ROLES = frozenset((1532830356875513906,1532830960062693396,1533587986204069908))
+PUBLIC_PANEL_CHANNEL = f"https://discord.com/channels/{GUILD}/{SUPPORT_CHANNEL}"
+PANEL = f"{PUBLIC_PANEL_CHANNEL}/{LEGACY_DIARY_PANEL_MESSAGE}"
 
 def diary_panel_url():
     if os.environ.get("NATIVE_DIARY_PUBLIC_ENABLED")!="true":
@@ -39,7 +42,7 @@ def diary_panel_url():
 
 MEE6_ID = 159985870458322944
 RANKS = ("Challenger", "Vanguard", "Paragon")
-COLORS = (0xC7CED8, 0x60C7F3, 0xFF626A)
+COLORS = (0xC7CED8, 0x60C7F3, DIARY_RED)
 # Exactly the ten published diary challenges; no HMT, ordinary CoX, or other raid sizes.
 CHALLENGES = (
     ("ToB Duo","tob","Raids","Theatre of Blood","Duo",2,("25:00","24:00","23:00")),
@@ -73,7 +76,7 @@ def native_diary_receipt(message,channel_id,member_id,*,public=False):
     if not any(getattr(item,"custom_id",None)==control and not getattr(item,"disabled",True)
                for row in message.components for item in row.children):
         return False
-    return any(e.title in ("NOVUS | PvM Diary Application","NOVUS | <:paragon:1537938580008206357> PvM Diary Application") and
+    return any(e.title in ("NOVUS | PvM Diary Application",f"NOVUS | {EMOJIS['paragon']} PvM Diary Application") and
                any(f.name=="Applicant" and f.value==f"<@{member_id}>" for f in e.fields)
                for e in message.embeds)
 
