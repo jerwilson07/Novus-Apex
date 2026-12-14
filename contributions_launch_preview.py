@@ -100,3 +100,15 @@ def simulate_launch(reports,snapshot,evidence,*,now=None):
              "next_gate_ready":sum((r.get("next_gate") or {}).get("status") in ("eligible_preview","review_required") for r in results),
              "trial_review_ready":sum(r.get("trial",{}).get("status")=="review_required" for r in results)}
     return {"policy_version":config["version"],"approved":False,"summary":summary,"members":results}
+
+
+def simulate_sync_snapshot(reports, snapshot, *, now=None):
+    """Use authenticated Sync rank and tenure rows without inferring skill proof.
+
+    CA, Diary, raid KC and trial pathway evidence remain unresolved until their
+    authoritative adapters supply those inputs. No roles are authorized.
+    """
+    if not isinstance(snapshot,MembershipSnapshot) or snapshot.rank_evidence is None:
+        raise ValueError("Authoritative Sync rank evidence unavailable")
+    evidence=[MemberRankEvidence(did,**row) for did,row in snapshot.rank_evidence.items()]
+    return simulate_launch(reports,snapshot,evidence,now=now)
