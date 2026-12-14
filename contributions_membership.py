@@ -166,12 +166,8 @@ def fetch_membership(url, token):
     return MembershipSnapshot(document)
 
 
-def fetch_membership_https(url, token, *, expected_host):
-    """Optional dedicated cross-project TLS transport; not enabled by default.
-
-    Only the explicitly configured Railway HTTPS hostname and schema-2 route
-    are accepted. The separate 256-bit credential is never sent via redirects.
-    """
+def fetch_evidence_https(url, token, *, expected_host, endpoint):
+    """Read only a configured TLS evidence endpoint without redirects or proxies."""
     import re
     import json
     from urllib.parse import urlsplit
@@ -179,7 +175,9 @@ def fetch_membership_https(url, token, *, expected_host):
     from contributions_dink_receiver import unique_object, invalid_constant
     if not isinstance(expected_host,str) or not re.fullmatch(r"[a-z0-9-]+\.up\.railway\.app",expected_host):
         raise ValueError("Explicit Railway HTTPS host required")
-    if url != "https://" + expected_host + "/contributions/membership":
+    if endpoint not in ("/contributions/membership","/contributions/rank-evidence","/contributions/competitions"):
+        raise ValueError("Unsupported evidence endpoint")
+    if url != "https://" + expected_host + endpoint:
         raise ValueError("Unexpected membership HTTPS URL")
     parts=urlsplit(url)
     if parts.hostname!=expected_host or parts.scheme!="https":
@@ -197,4 +195,19 @@ def fetch_membership_https(url, token, *, expected_host):
         raw=response.read(1024*1024+1)
     if len(raw)>1024*1024:
         raise ValueError("Membership response too large")
-    return MembershipSnapshot(json.loads(raw,object_pairs_hook=unique_object,parse_constant=invalid_constant))
+    return json.loads(raw,object_pairs_hook=unique_object,parse_constant=invalid_constant)
+
+
+def fetch_membership_https(url,token,*,expected_host):
+    document=fetch_evidence_https(url,token,expected_host=expected_host,endpoint="/contributions/membership")
+    if "rank_evidence" in document:
+        raise ValueError("Membership-only endpoint returned private rank evidence")
+    return MembershipSnapshot(document)
+
+
+def fetch_apex_rank_https(url,token,*,expected_host):
+    document=fetch_evidence_https(url,token,expected_host=expected_host,endpoint="/contributions/rank-evidence")
+    snapshot=MembershipSnapshot(document)
+    if snapshot.rank_evidence is None:
+        raise ValueError("Authoritative rank evidence unavailable")
+    return snapshot
