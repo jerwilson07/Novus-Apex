@@ -333,3 +333,32 @@ def preview_trial_approval(pathway, completed_months, points, *,
             "months_remaining":months_remaining,"points_remaining":points_remaining,
             "pathway_completed":pathway_completed,"staff_approval_required":True,
             "deadline_policy":rule["deadline_policy"]}
+
+
+def preview_pb_reward(placement,run_ms,prior_best_ms,*,verified_active=False,
+                      verified_evidence=False,historical=False,already_awarded=False,config=None):
+    """Pure per-member preview. Placement is frozen at the original approval."""
+    config=load_draft() if config is None else validate_offline_config(config)
+    rules=config["pb"]
+    if (rules["stack"] is not False or rules["full_reward_per_eligible_participant"] is not True
+            or rules["require_personal_improvement"] is not True or rules["placement_at"]!="approval"):
+        raise ValueError("Unsupported PB reward policy")
+    if verified_active is not True or verified_evidence is not True:
+        return {"status":"pending_evidence","points":0}
+    if historical is True and rules["historical"] is False:
+        return {"status":"historical_excluded","points":0}
+    if already_awarded is True:
+        return {"status":"duplicate","points":0}
+    if (not positive_int(run_ms) or run_ms%600 or
+            (prior_best_ms is not None and (not positive_int(prior_best_ms) or prior_best_ms%600))):
+        return {"status":"pending_evidence","points":0}
+    if prior_best_ms is not None and run_ms>=prior_best_ms:
+        return {"status":"not_improved","points":0}
+    if placement is None or (positive_int(placement) and placement>5):
+        return {"status":"outside_top_five","points":0}
+    if not positive_int(placement):
+        raise ValueError("Invalid PB placement")
+    points=rules["placement_points"][str(placement)]
+    if not positive_int(points):
+        raise ValueError("Invalid PB reward")
+    return {"status":"preview","points":points}
