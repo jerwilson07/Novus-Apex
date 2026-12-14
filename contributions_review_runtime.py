@@ -1,0 +1,90 @@
+"""Opt-in CP review lifecycle. Off by default; no ingestion or new scoring policy."""
+import asyncio
+import logging
+import os
+from pathlib import Path
+from contributions_review_ledger import ReviewLedger
+from contributions_evidence_archive import EvidenceArchive
+from contributions_review_discord import DiscordReviewAdapter
+from contributions_review_delivery import ReviewDeliveryWorker
+from contributions_review_controller import ReviewController
+from contributions_membership import fetch_membership
+
+logger = logging.getLogger(__name__)
+
+class ReviewRuntime:
+    def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60):
+        if type(interval) is not int or not 15 <= interval <= 3600:
+            raise ValueError("Invalid review recovery interval")
+        adapter = DiscordReviewAdapter(bot)
+        worker = ReviewDeliveryWorker(ledger, archive=archive, approve_card=adapter.approve_card,
+                                      deny_dm=adapter.deny_dm, remove_denied_card=adapter.remove_denied_card)
+        self.bot = bot
+        self.controller = ReviewController(bot, ledger, worker, load_membership=load_membership,
+                                           approved_policy_versions=approved_policy_versions)
+        self.worker = worker
+        self.interval = interval
+        self.task = None
+        self.register_after = 0
+        self.delivery_after = None
+
+    async def tick(self):
+        if not self.bot.is_ready():
+            return
+        self.register_after = await self.controller.register_page(after=self.register_after,limit=100) or 0
+        page = await self.worker.recover_page(after=self.delivery_after,limit=100)
+        self.delivery_after = page["next_after"]
+        # Aggregate only, no member identifiers, proof URLs or private denial reasons.
+        holds = sum(status != "done" for _,status in page["results"])
+        if holds:
+            logger.info("CP review recovery: %d jobs require reconciliation or retry", holds)
+
+    async def run(self):
+        await self.bot.wait_until_ready()
+        while not self.bot.is_closed():
+            try:
+                await self.tick()
+            except Exception:
+                logger.warning("CP review recovery unavailable; retrying later")
+            await asyncio.sleep(self.interval)
+
+    def start(self):
+        if self.task is None or self.task.done():
+            self.task = asyncio.create_task(self.run(),name="cp-review-recovery")
+
+    async def close(self):
+        if self.task is not None:
+            self.task.cancel()
+            await asyncio.gather(self.task,return_exceptions=True)
+            self.task = None
+        for view in self.controller.views.values():
+            view.stop()
+        self.controller.views.clear()
+
+def configured_runtime(bot, environ=None):
+    """Explicit isolated-volume recovery mode. No approved scoring policies."""
+    env = os.environ if environ is None else environ
+    if env.get("CP_REVIEW_RUNTIME_ENABLED") != "true":
+        return None
+    if env.get("CP_REVIEW_RUNTIME_MODE") != "recovery_only":
+        raise ValueError("Only staged recovery-only mode is supported")
+    # The volume must be present; never silently write to ephemeral storage.
+    root = Path("/data").resolve()
+    if not os.path.ismount(root):
+        raise ValueError("Persistent CP review volume required")
+    directory = root / "clan_points"
+    if directory.is_symlink():
+        raise ValueError("Dedicated CP review directory required")
+    directory.mkdir(mode=0o700,exist_ok=True)
+    for name in ("review.sqlite3","proof.sqlite3"):
+        if (directory/name).is_symlink():
+            raise ValueError("Unexpected CP database symlink")
+    url = env.get("CP_MEMBERSHIP_URL","")
+    token = env.get("RANKING_REGISTRY_TOKEN","")
+    async def load():
+        return await asyncio.to_thread(fetch_membership,url,token)
+    # Recovery-only permits processing previously committed decisions. It
+    # cannot approve new awards because the allowlist is intentionally empty.
+    return ReviewRuntime(bot,ReviewLedger(directory/"review.sqlite3"),
+                         EvidenceArchive(directory/"proof.sqlite3"),
+                         load_membership=load,approved_policy_versions=())
