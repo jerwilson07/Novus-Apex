@@ -3908,7 +3908,13 @@ class Review(PBLayoutView):
     style=discord.ButtonStyle.primary,
     custom_id=f"pb:review:request:{self.sid}"
    )
-   async def request_clicked(i):await decide(i,self.sid,"request")
+   async def request_clicked(i):
+    if not is_staff(i):
+     return await notice(i,False,"Staff only.",ephemeral=True)
+    latest=await store.one("SELECT * FROM submissions WHERE id=? AND guild=?",(self.sid,i.guild_id))
+    if not latest or latest["status"] not in ("pending","awaiting_proof"):
+     return await notice(i,False,"This PB has already been resolved.",ephemeral=True)
+    return await i.response.send_modal(RequestPBProofModal(self.sid,latest["proof"]))
    request.callback=request_clicked
    decision_row.add_item(approve)
    decision_row.add_item(deny)
@@ -5319,9 +5325,9 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
  if not r or r["guild"]!=i.guild_id:return await notice(i, False, "Record not found.",ephemeral=True)
  if r["status"] not in ("pending","awaiting_proof"):return await notice(i, False, "Already resolved.",ephemeral=True)
  normalized_date=None
+ if choice in ("approve","request") and expected_proof is not None and r["proof"]!=expected_proof:
+  return await notice(i,False,"Proof changed. Open the current review again.",ephemeral=True)
  if choice=="approve":
-  if expected_proof is not None and r["proof"]!=expected_proof:
-   return await notice(i,False,"Proof changed. Open the current review again.",ephemeral=True)
   if not valid_tick_time(r["ms"]):
    return await notice(i,False,"This older PB has an invalid stored tick time. Request a new submission.",ephemeral=True)
   if not verified_date:
@@ -5344,10 +5350,12 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
     f"Proof is missing or expired. Try `/pbviewproof {sid}` to recover it, or use Request Proof for a new upload.",
     ephemeral=True,
    )
- if choice=="request" and r["status"]=="awaiting_proof":
-  return await notice(i, False, "Already awaiting proof.",ephemeral=True)
+ if choice=="request":
+  reason=(reason or "").strip()
+  if not reason:
+   return await notice(i,False,"Enter a note explaining what proof is needed.",ephemeral=True)
  target={"approve":"approved","deny":"denied","request":"awaiting_proof"}[choice]
- if not await store.change(sid,r["status"],target,i.user.id,pb_date=normalized_date,expected_proof=r["proof"] if choice=="approve" else None):
+ if not await store.change(sid,r["status"],target,i.user.id,pb_date=normalized_date,expected_proof=r["proof"] if choice in ("approve","request") else None):
   return await notice(i, False, "Another reviewer updated this record.",ephemeral=True)
  updated=await store.one("SELECT * FROM submissions WHERE id=?",(sid,))
  await i.response.edit_message(view=await Review.make(updated),allowed_mentions=discord.AllowedMentions.none())
@@ -5370,6 +5378,20 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
   except discord.HTTPException:
    logging.warning("PB #%s %s DM could not be delivered to submitter %s",sid,choice,r["submitter"])
    await i.followup.send(f"PB #{sid} updated, but the member could not receive a DM. Please contact them directly.",ephemeral=True)
+
+class RequestPBProofModal(LoggedModal,title="✦ NOVUS | Request Proof"):
+ def __init__(self,sid,expected_proof=None):
+  super().__init__(timeout=300)
+  self.sid=sid
+  self.expected_proof=expected_proof
+  self.reason=ui.TextInput(label="Note to submitter",style=discord.TextStyle.paragraph,required=True,max_length=500,placeholder="Explain what is missing or needs to be corrected.")
+  self.add_item(self.reason)
+ async def on_submit(self,i):
+  reason=self.reason.value.strip()
+  if not reason:
+   return await notice(i,False,"Enter a note explaining what proof is needed.",ephemeral=True)
+  await decide(i,self.sid,"request",expected_proof=self.expected_proof,reason=reason)
+
 
 class DenyPBModal(LoggedModal,title="✦ NOVUS | Deny PB"):
  def __init__(self,sid):
