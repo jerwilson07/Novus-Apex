@@ -6,6 +6,7 @@ Evidence is supplied by a trusted independent verifier, never by webhook claims.
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
+import json
 from contributions_membership import MembershipSnapshot
 from contributions_policy import normalize_rsn, positive_int, utc
 from contributions_ranking_preview import Participant, load_draft, preview_drop
@@ -123,7 +124,8 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
             return hold("independent source attestor required")
         if entry.fixed_points is not None or category!="drops":
             raise ValueError("Catalogue GP valuation required")
-        record={"policy_version":config["version"],"evidence_ref":proof,"source_group":_catalogue_group,
+        record={"policy_version":config["version"],"policy_digest":hashlib.sha256(json.dumps(config,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest(),
+                "evidence_ref":proof,"source_group":_catalogue_group,
                 "source":evidence.source,"item_id":entry.item_id,"quantity":evidence.quantity,
                 "minimum_gp":entry.minimum_gp,"quote":{"source":WIKI_BASE+"/latest","item_id":quote.item_id,
                 "gp":quote.gp,"high_time":quote.high_time,"low_time":quote.low_time},
