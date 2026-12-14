@@ -24,16 +24,15 @@ class TickDateTests(unittest.TestCase):
 
 
 class RulesDisplayTests(unittest.IsolatedAsyncioTestCase):
- async def test_rules_are_private_and_read_only(self):
+ async def test_rules_keep_minimal_modal_title(self):
   from types import SimpleNamespace
   from unittest.mock import AsyncMock
-  from bot import PB_RULES_TEXT,show_pb_rules
-  response=SimpleNamespace(send_message=AsyncMock())
+  from bot import PB_RULES_TEXT,RulesModal,show_pb_rules
+  response=SimpleNamespace(send_modal=AsyncMock())
   await show_pb_rules(SimpleNamespace(response=response))
-  response.send_message.assert_awaited_once()
-  args,kwargs=response.send_message.await_args
-  self.assertEqual(args,(PB_RULES_TEXT,))
-  self.assertTrue(kwargs["ephemeral"])
+  response.send_modal.assert_awaited_once()
+  modal=response.send_modal.await_args.args[0]
+  self.assertIsInstance(modal,RulesModal)
+  self.assertEqual(modal.title,"PB Rules")
   self.assertTrue(PB_RULES_TEXT.startswith("**1. Eligibility**"))
-  self.assertLessEqual(len(PB_RULES_TEXT),2000)
   self.assertNotIn("November 7",PB_RULES_TEXT)
