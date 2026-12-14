@@ -80,3 +80,14 @@ class MembershipSnapshot:
         if not positive_int(wom_id):
             raise ValueError("Stable WOM identity required")
         return self.identities.get(wom_id)
+
+
+def fetch_membership(url, token):
+    """Fetch schema 2 over the restricted private Sync transport.
+
+    Fail closed on transport errors or invalid/stale snapshots. This is a
+    read-only integration primitive, not a live listener or award authorization.
+    """
+    from contributions_dink_vetting import fetch_private_document
+    document = fetch_private_document(url, token, endpoint="/contributions/membership")
+    return MembershipSnapshot(document)
