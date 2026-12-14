@@ -968,6 +968,14 @@ class PB(commands.Bot):
   else:await self.tree.sync()
 
  async def close(self):
+  health_task=getattr(self,"_scheduler_health_task",None)
+  if health_task:
+   health_task.cancel()
+   await asyncio.gather(health_task,return_exceptions=True)
+  daily_task=getattr(self,"_daily_pb_cleanup_task",None)
+  if daily_task:
+   daily_task.cancel()
+   await asyncio.gather(daily_task,return_exceptions=True)
   backup_task=getattr(self,"_db_backup_task",None)
   if backup_task:
    backup_task.cancel()
@@ -2047,6 +2055,14 @@ async def on_ready():
 
  if not getattr(bot,"_daily_pb_cleanup_task",None):
   bot._daily_pb_cleanup_task=start_logged_task(daily_pb_cleanup_loop(),name="pb-daily-cosmetic-cleanup")
+
+ if not getattr(bot,"_scheduler_health_task",None):
+  from novus_task_health import monitor_health,task_state
+  def scheduler_snapshot():
+   return {"database_backup":task_state(getattr(bot,"_db_backup_task",None)),
+           "proof_refresh":task_state(getattr(bot,"_proof_links_task",None)),
+           "daily_pb_cleanup":task_state(getattr(bot,"_daily_pb_cleanup_task",None))}
+  bot._scheduler_health_task=start_logged_task(monitor_health(bot,"Apex",scheduler_snapshot),name="apex-scheduler-health")
 
  # Refresh legacy staff cards in-place, including approved and denied reviews.
  # This runs after proof-card recovery to avoid racing existing proof edits.
