@@ -382,6 +382,8 @@ class ProofArchiveTests(unittest.IsolatedAsyncioTestCase):
         match = original.template.fullmatch(original.custom_id)
         restored = await bot.BoardProofSelect.from_custom_id(None, original.item, match)
         restored._refresh_state(None, {"values": ["26"]})
-        with patch.object(bot, "show_record_proof", new=AsyncMock()) as show:
+        with patch.object(bot, "show_record_proof", new=AsyncMock()) as show, \
+             patch.object(bot, "reset_public_proof_picker", new=AsyncMock()) as reset:
             await restored.callback("interaction")
             show.assert_awaited_once_with("interaction", 26)
+            reset.assert_awaited_once_with("interaction", restored.item.custom_id)
