@@ -123,6 +123,123 @@
       "valuation_status": "draft_floor_review_required"
     },
     {
+      "source": "tob",
+      "item": "Justiciar faceguard",
+      "item_id": 22326,
+      "reference": "https://oldschool.runescape.wiki/w/Justiciar_faceguard",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Justiciar chestguard",
+      "item_id": 22327,
+      "reference": "https://oldschool.runescape.wiki/w/Justiciar_chestguard",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Justiciar legguards",
+      "item_id": 22328,
+      "reference": "https://oldschool.runescape.wiki/w/Justiciar_legguards",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Ghrazi rapier",
+      "item_id": 22324,
+      "reference": "https://oldschool.runescape.wiki/w/Ghrazi_rapier",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Sanguinesti staff",
+      "item_id": 22481,
+      "reference": "https://oldschool.runescape.wiki/w/Sanguinesti_staff",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Scythe of Vitur",
+      "item_id": 22486,
+      "reference": "https://oldschool.runescape.wiki/w/Scythe_of_Vitur_%28uncharged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Lightbearer",
+      "item_id": 25975,
+      "reference": "https://oldschool.runescape.wiki/w/Lightbearer",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Osmumten’s fang",
+      "item_id": 26219,
+      "reference": "https://oldschool.runescape.wiki/w/Osmumten%27s_fang",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Elidinis’ ward",
+      "item_id": 25985,
+      "reference": "https://oldschool.runescape.wiki/w/Elidinis%27_ward",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Masori mask",
+      "item_id": 27226,
+      "reference": "https://oldschool.runescape.wiki/w/Masori_mask",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Masori body",
+      "item_id": 27229,
+      "reference": "https://oldschool.runescape.wiki/w/Masori_body",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Masori chaps",
+      "item_id": 27232,
+      "reference": "https://oldschool.runescape.wiki/w/Masori_chaps",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Tumeken’s shadow",
+      "item_id": 27277,
+      "reference": "https://oldschool.runescape.wiki/w/Tumeken%27s_shadow_%28uncharged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
       "source": "tfa",
       "item": "Rondache",
       "item_id": 34719,
@@ -196,6 +313,24 @@
     },
     {
       "source": "nex",
+      "item": "Ancient hilt",
+      "item_id": 26370,
+      "reference": "https://oldschool.runescape.wiki/w/Ancient_hilt",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nex",
+      "item": "Zaryte vambraces",
+      "item_id": 26235,
+      "reference": "https://oldschool.runescape.wiki/w/Zaryte_vambraces",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nex",
       "item": "Torva full helm",
       "item_id": 26376,
       "reference": "https://oldschool.runescape.wiki/w/Torva_full_helm_%28damaged%29",
@@ -226,6 +361,78 @@
       "item": "Nihil horn",
       "item_id": 26372,
       "reference": "https://oldschool.runescape.wiki/w/Nihil_horn",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Nightmare staff",
+      "item_id": 24422,
+      "reference": "https://oldschool.runescape.wiki/w/Nightmare_staff",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Inquisitor’s great helm",
+      "item_id": 24419,
+      "reference": "https://oldschool.runescape.wiki/w/Inquisitor%27s_great_helm",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Inquisitor’s hauberk",
+      "item_id": 24420,
+      "reference": "https://oldschool.runescape.wiki/w/Inquisitor%27s_hauberk",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Inquisitor’s plateskirt",
+      "item_id": 24421,
+      "reference": "https://oldschool.runescape.wiki/w/Inquisitor%27s_plateskirt",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Inquisitor’s mace",
+      "item_id": 24417,
+      "reference": "https://oldschool.runescape.wiki/w/Inquisitor%27s_mace",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Eldritch orb",
+      "item_id": 24517,
+      "reference": "https://oldschool.runescape.wiki/w/Eldritch_orb",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Volatile orb",
+      "item_id": 24514,
+      "reference": "https://oldschool.runescape.wiki/w/Volatile_orb",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Harmonised orb",
+      "item_id": 24511,
+      "reference": "https://oldschool.runescape.wiki/w/Harmonised_orb",
       "identity_status": "wiki_item_id_documented",
       "encounter_binding": "requires_independent_source_verification",
       "valuation_status": "draft_floor_review_required"
@@ -262,6 +469,33 @@
       "item": "Oathplate legs",
       "item_id": 30756,
       "reference": "https://oldschool.runescape.wiki/w/Oathplate_legs",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "dt2",
+      "item": "Virtus mask",
+      "item_id": 26241,
+      "reference": "https://oldschool.runescape.wiki/w/Virtus_mask",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "dt2",
+      "item": "Virtus robe top",
+      "item_id": 26243,
+      "reference": "https://oldschool.runescape.wiki/w/Virtus_robe_top",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "dt2",
+      "item": "Virtus robe bottom",
+      "item_id": 26245,
+      "reference": "https://oldschool.runescape.wiki/w/Virtus_robe_bottom",
       "identity_status": "wiki_item_id_documented",
       "encounter_binding": "requires_independent_source_verification",
       "valuation_status": "draft_floor_review_required"
