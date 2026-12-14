@@ -18,10 +18,10 @@ class ApexBrandingTests(unittest.TestCase):
         return load_branding(self.db,self.manifest)
 
     def test_persistence_and_explicit_rollback(self):
-        self.assertEqual(self.apply(0,"#EAC17B"),(0,DEFAULT_ACCENT))
+        self.assertEqual(self.apply(0,"#D2AA7A"),(0,DEFAULT_ACCENT))
         self.assertEqual(self.apply(1,"#123456"),(1,0x123456))
-        self.assertEqual(self.apply(0,"#EAC17B"),(1,0x123456))
-        self.assertEqual(self.apply(2,"#EAC17B"),(2,DEFAULT_ACCENT))
+        self.assertEqual(self.apply(0,"#D2AA7A"),(1,0x123456))
+        self.assertEqual(self.apply(2,"#D2AA7A"),(2,DEFAULT_ACCENT))
         with sqlite3.connect(self.db) as conn:
             self.assertEqual(conn.execute("SELECT revision FROM apex_branding_revisions ORDER BY revision").fetchall(),[(0,),(1,),(2,)])
 
@@ -34,17 +34,18 @@ class ApexBrandingTests(unittest.TestCase):
         self.manifest.unlink()
         self.assertEqual(load_branding(self.db,self.manifest),(1,0x123456))
 
-    def test_invalid_first_manifest_preserves_original_accent(self):
+    def test_invalid_first_manifest_preserves_approved_accent(self):
+        self.assertEqual(DEFAULT_ACCENT,0xD2AA7A)
         self.assertEqual(self.apply(0,"#123456"),(0,DEFAULT_ACCENT))
 
 
     def test_live_update_persists_and_rejects_stale_deployment(self):
-        self.apply(0,"#EAC17B")
+        self.apply(0,"#D2AA7A")
         actor=1532830356875513906
         self.assertEqual(live_accent(self.db),(0,DEFAULT_ACCENT))
         self.assertEqual(live_accent(self.db,expected_revision=0,color="#123abc",
                                      actor_id=actor,reason="Council color update"),(1,0x123ABC))
-        self.assertEqual(self.apply(0,"#EAC17B"),(1,0x123ABC))
+        self.assertEqual(self.apply(0,"#D2AA7A"),(1,0x123ABC))
         with self.assertRaises(ValueError):
             live_accent(self.db,expected_revision=0,color="#123456",actor_id=actor,reason="stale")
         self.assertEqual(live_accent(self.db,expected_revision=1,color="#123ABC",
@@ -52,11 +53,11 @@ class ApexBrandingTests(unittest.TestCase):
         with sqlite3.connect(self.db) as conn:
             self.assertEqual(conn.execute("SELECT revision,actor_id,reason FROM apex_branding_live_audit").fetchall(),
                              [(1,str(actor),"Council color update")])
-        self.assertEqual(live_accent(self.db,expected_revision=1,color="#EAC17B",
+        self.assertEqual(live_accent(self.db,expected_revision=1,color="#D2AA7A",
                                      actor_id=actor,reason="rollback"),(2,DEFAULT_ACCENT))
 
     def test_live_update_rejects_invalid_inputs(self):
-        self.apply(0,"#EAC17B")
+        self.apply(0,"#D2AA7A")
         for overrides in ({"color":"red"},{"actor_id":1},{"reason":""},{"expected_revision":True}):
             args=dict(expected_revision=0,color="#123456",actor_id=1532830356875513906,reason="test")
             args.update(overrides)
