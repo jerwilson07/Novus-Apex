@@ -37,7 +37,7 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     """
     config=load_draft() if config is None else validate_offline_config(config)
     rules=config["drop"]
-    unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_member"))
+    unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_drop"))
     if not all(positive_int(v) for v in (unit,minimum,cap,quantity)) or minimum>cap:
         raise ValueError("Invalid scoring settings")
     if not isinstance(entry,CatalogueEntry):
@@ -73,11 +73,19 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     gp=value_entry(entry,quote)
     if gp is None:
         return {"status":"missing_valuation","awards":{}}
-    # Half-up rounding after dividing by all verified participants.
-    denominator=unit*len(party)
-    points=min(cap,(2*gp*quantity+denominator)//(2*denominator))
+    # Round the total GP-derived pool once, then cap BEFORE splitting.
+    # Guests remain in the denominator but receive no CP. Whole-point
+    # remainders go first to the recipient, then stable Discord IDs.
+    pool=min(cap,(2*gp*quantity+unit)//(2*unit))
+    base,remainder=divmod(pool,len(party))
+    ordered=[owner.identity.discord_id]+sorted(ids-{owner.identity.discord_id})
+    awards={}
+    for index,did in enumerate(ordered):
+        points=base+int(index<remainder)
+        if points>=minimum:
+            awards[did]=points
     return {"status":"preview","effective_gp":gp*quantity,"team_size":len(party),
-            "awards":{i:points for i in sorted(ids)} if points>=minimum else {}}
+            "point_pool":pool,"awards":awards}
 
 def preview_rank(rank,completed_months,points,*,verified_active=False,achievement_verified=False,ca_tier=None,raid_kc=None,config=None):
     """Check a single rank gate; existing tenure rules remain Sync's authority.

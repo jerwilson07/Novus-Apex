@@ -32,6 +32,7 @@ def review_card(original, awards, *, reviewer_name=None, reviewed_at=None,
         lines.append("**Drop value:** Fixed reward")
     elif drop_value_gp is not None:
         lines.append(f"**Drop value:** {drop_value_gp:,} gp")
+    lines.append(f"**Total CP:** {sum(awards.values()):,} CP")
     if len(set(awards.values())) == 1:
         points = next(iter(awards.values()))
         lines.append(f"**Split points:** {points:,} CP" + (" each" if len(awards) > 1 else ""))

@@ -200,18 +200,35 @@ class RankingSystemTests(unittest.TestCase):
         entry=CatalogueEntry(123,"fixture")
         quote=Quote(123,300000000,1000,1000)
         result=preview_drop(entry,quote,1,"Vecs",team,verified_party=True)
-        self.assertEqual(result["awards"],{MEMBER:100,MEMBER+1:100})
+        self.assertEqual(result["awards"],{MEMBER:67,MEMBER+1:67})
+        self.assertEqual(result["point_pool"],200)
         result=preview_drop(entry,Quote(123,1200000000,1000,1000),1,"Vecs",team,verified_party=True)
-        self.assertEqual(result["awards"],{MEMBER:200,MEMBER+1:200})
+        self.assertEqual(result["awards"],{MEMBER:67,MEMBER+1:67})
+        self.assertEqual(result["point_pool"],200)
         self.assertEqual(preview_drop(entry,quote,1,"Vecs",team)["status"],"needs_review")
         self.assertEqual(preview_drop(entry,quote,1,"Vecs",team+[Participant("Unknown",None)],verified_party=True)["status"],"needs_review")
+
+    def test_shared_drop_cap_and_remainder(self):
+        from contributions_ranking_preview import Participant,preview_drop
+        from contributions_valuation import CatalogueEntry,Quote
+        entry=CatalogueEntry(123,"fixture")
+        quote=Quote(123,1500000000,1000,1000)
+        for count in range(1,7):
+            team=[Participant(f"Player{i}",VerifiedIdentity(MEMBER+i,456+i,True)) for i in range(count)]
+            result=preview_drop(entry,quote,1,"Player0",team,verified_party=True)
+            self.assertEqual(result["point_pool"],200)
+            self.assertEqual(sum(result["awards"].values()),200)
+            self.assertLessEqual(max(result["awards"].values())-min(result["awards"].values()),1)
+            self.assertEqual(result,preview_drop(entry,quote,1,"Player0",list(reversed(team)),verified_party=True))
+        result=preview_drop(entry,Quote(123,100000000,1000,1000),1,"Player0",team[:2],verified_party=True)
+        self.assertEqual(result["awards"],{MEMBER:50,MEMBER+1:50})
 
     def test_floor_rounding_and_individual_reward(self):
         from contributions_ranking_preview import Participant,preview_drop
         from contributions_valuation import CatalogueEntry,Quote
         team=[Participant("Vecs",IDENTITY),Participant("Member2",VerifiedIdentity(MEMBER+1,457,True))]
         result=preview_drop(CatalogueEntry(123,"fixture",minimum_gp=15000000),Quote(123,1000000,1000,1000),1,"Vecs",team,verified_party=True)
-        self.assertEqual(result["awards"],{MEMBER:8,MEMBER+1:8})
+        self.assertEqual(result["awards"],{MEMBER:8,MEMBER+1:7})
         self.assertEqual(preview_drop(CatalogueEntry(123,"fixture",fixed_points=100),None,1,"Vecs",team,verified_party=True)["awards"],{MEMBER:100})
         self.assertEqual(preview_drop(CatalogueEntry(123,"fixture"),Quote(123,2000000,1000,1000),1,"Vecs",team,verified_party=True)["awards"],{})
 

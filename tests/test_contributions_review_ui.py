@@ -65,6 +65,7 @@ class ReviewCardTests(unittest.IsolatedAsyncioTestCase):
                          reviewer_name="Reviewer",reviewed_at=datetime(2026,12,14,13,25,tzinfo=timezone.utc),
                          reviewer_avatar_url=avatar)
         self.assertIn("200,000,000 gp",card.fields[-1].value)
+        self.assertIn("**Total CP:** 200 CP",card.fields[-1].value)
         self.assertIn("100 CP each",card.fields[-1].value)
         self.assertIn("<@11> <@12>",card.fields[-1].value)
         self.assertEqual(card.author.name,"Player")
