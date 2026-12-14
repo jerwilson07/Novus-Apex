@@ -68,7 +68,7 @@ class EventAttestationTests(unittest.IsolatedAsyncioTestCase):
         key=self.store.retain(self.event,self.attestation,self.proof)
         ledger=ReviewLedger(self.root/"review.sqlite3")
         proposal="community:attendance:discord-event:42:10"
-        ledger.submit(proposal,10,"events",self.event.end_time,{10:20},"council-draft-test",key)
+        ledger.submit(proposal,10,"events",self.event.end_time,{10:20},"council-draft-test",key,attestor_id=99)
         ledger.submit("drop:1",10,"drops",self.event.end_time,{10:10},"council-draft-test","proof")
         self.assertEqual([r["event_key"] for r in pending_event_proposals(ledger)],[proposal])
         service=EventReviewCommands(ledger,self.archive)
