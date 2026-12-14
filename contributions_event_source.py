@@ -23,7 +23,7 @@ class StaffEventAttestation:
     evidence_ref: str
     membership_at_event_verified: bool
 
-async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,raider_bot_id,now=None):
+async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,raider_bot_id,now=None,retain_attestation=None):
     """Fetch the completed Discord event and stage reviewed CP proposals.
 
     No event mutation, user notification, attendance inference or live awards.
@@ -60,6 +60,13 @@ async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,ra
             creator=await guild.fetch_member(event.creator_id)
             if creator.bot or not any(r.id in STAFF_IDS for r in creator.roles):
                 raise PermissionError("Unverified event creator")
+    if utc(event.end_time)<utc(launch_at):
+        return {"status":"historical_excluded","queued":[],"held":[]}
+    proof_ref=attestation.evidence_ref
+    if retain_attestation is not None:
+        # Archive the independently authenticated staff record before queuing
+        # any proposals. The runtime intake always supplies this callback.
+        proof_ref=await retain_attestation(event,attestation)
     roles=[(wid,"geotw_attendance" if geotw else "standard_event_attendance") for wid in ids]
     if attestation.actual_host_wom_id is not None:
         roles.append((attestation.actual_host_wom_id,"event_host"))
@@ -81,6 +88,6 @@ async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,ra
         seen.add(key)
         result=queue_community(ledger,VerifiedCommunityEvent(
             f"discord-event:{event.id}",activity,wid,utc(event.end_time),
-            attestation.evidence_ref,True,True),snapshot,now=epoch,launch_at=launch_at)
+            proof_ref,True,True),snapshot,now=epoch,launch_at=launch_at)
         queued.append(result)
     return {"status":"preview","queued":queued,"held":held}
