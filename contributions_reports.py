@@ -1,0 +1,77 @@
+"""Read-only CP profiles and standings from the staff-approved review ledger.
+
+All ranking data are scoped to a fresh verified membership snapshot. Pending,
+denied and reversed points are never counted as positive credit.
+"""
+from datetime import datetime, timezone
+from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
+from contributions_policy import positive_int, month_bounds, stamp, utc
+from contributions_review_ledger import ReviewLedger
+from contributions_ranking_preview import preview_member_progress
+import time
+
+class ContributionReports:
+    def __init__(self, ledger):
+        if not isinstance(ledger,ReviewLedger):
+            raise TypeError("Approved review ledger required")
+        self.ledger=ledger
+
+    @staticmethod
+    def _eligible(snapshot, now):
+        if not isinstance(snapshot,MembershipSnapshot):
+            raise ValueError("Verified membership snapshot required")
+        if not 0<=int(now.timestamp())-snapshot.generated_at<=MAX_AGE_SECONDS:
+            raise ValueError("Membership snapshot expired")
+        return snapshot.active_members | snapshot.active_trials
+
+    def _totals(self,now):
+        start,end=month_bounds(now)
+        as_of=stamp(now)
+        with self.ledger.transaction() as db:
+            rows=db.execute("""SELECT discord_id,category,
+              SUM(direction*points) AS lifetime,
+              SUM(CASE WHEN occurred_at>=? AND occurred_at<? THEN direction*points ELSE 0 END) AS monthly
+              FROM reviewed_points WHERE occurred_at<=?
+              GROUP BY discord_id,category""",(start,end,as_of)).fetchall()
+        totals={}
+        for row in rows:
+            lifetime,monthly= row["lifetime"],row["monthly"]
+            if min(lifetime,monthly)<0:
+                raise ValueError("Invalid net ledger total")
+            target=totals.setdefault(row["discord_id"],{"lifetime":0,"monthly":0,"categories":{}})
+            target["lifetime"]+=lifetime
+            target["monthly"]+=monthly
+            if lifetime or monthly:
+                target["categories"][row["category"]]={"lifetime":lifetime,"monthly":monthly}
+        return totals
+
+    def profile(self, discord_id, snapshot, *, now=None, rank=None, completed_months=None,
+                ca_tier=None, raid_kc=None):
+        now=utc(now or datetime.now(timezone.utc))
+        if not positive_int(discord_id) or discord_id not in self._eligible(snapshot,now):
+            raise PermissionError("Current eligible membership required")
+        totals=self._totals(now).get(discord_id,{"lifetime":0,"monthly":0,"categories":{}})
+        trial=discord_id in snapshot.active_trials
+        return {"discord_id":discord_id,"membership":"trial" if trial else "member",
+                "as_of":stamp(now),**totals,
+                "rank_progress":None if trial or rank is None else preview_member_progress(
+                    rank,completed_months,totals["lifetime"],verified_active=True,
+                    ca_tier=ca_tier,raid_kc=raid_kc)}
+
+    def standings(self,snapshot,*,period="monthly",now=None,limit=10):
+        now=utc(now or datetime.now(timezone.utc))
+        if period not in ("monthly","lifetime") or type(limit) is not int or not 1<=limit<=100:
+            raise ValueError("Invalid standings request")
+        eligible=self._eligible(snapshot,now)
+        totals=self._totals(now)
+        entries=sorted(((did,totals[did][period]) for did in eligible
+                        if did in totals and totals[did][period]>0),key=lambda r:(-r[1],r[0]))
+        result=[]
+        previous=None
+        for index,(did,points) in enumerate(entries[:limit],1):
+            if points!=previous:
+                rank=index
+            result.append({"rank":rank,"discord_id":did,"points":points,
+                           "membership":"trial" if did in snapshot.active_trials else "member"})
+            previous=points
+        return {"period":period,"as_of":stamp(now),"eligible_count":len(eligible),"entries":result}
