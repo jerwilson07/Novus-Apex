@@ -77,3 +77,20 @@ class PublishedCompetitionTests(unittest.TestCase):
             db.execute("UPDATE reviewed_competition_evidence SET record_json='{}'")
         with self.assertRaises(ValueError):
             verify_competition_proposal(self.ledger,rows[0],self.snapshot,now=self.now)
+
+
+    def test_automatic_weekly_capture_retains_changes_without_awarding(self):
+        from contributions_published_competitions import observe_published_results
+        args={"now":self.now,"launch_at":datetime.fromtimestamp(1800,timezone.utc)}
+        result=observe_published_results(self.ledger,self.document,**args)
+        self.assertEqual(result["observed"],1)
+        self.assertEqual(observe_published_results(self.ledger,self.document,**args)["unchanged"],1)
+        changed=deepcopy(self.document)
+        changed["results"][0]["participants"][0][1]=51
+        self.assertEqual(observe_published_results(self.ledger,changed,**args)["conflicts"],1)
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_weekly_observations").fetchone()[0],2)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
+        self.assertEqual(self.ledger.totals(10)["points"],0)
+        self.assertEqual(observe_published_results(self.ledger,self.document,now=self.now,
+            launch_at=datetime.fromtimestamp(1950,timezone.utc))["historical_excluded"],1)
