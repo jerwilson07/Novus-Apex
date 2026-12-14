@@ -38,6 +38,12 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     config=load_draft() if config is None else validate_offline_config(config)
     rules=config["drop"]
     unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_drop"))
+    if (rules.get("cap_scope")!="whole_drop_before_split"
+            or rules.get("rounding")!="half_up_total_pool_once"
+            or rules.get("remainder_order")!="recipient_then_eligible_discord_id"
+            or rules.get("minimum_award_scope")!="individual_after_split"
+            or not positive_int(rules.get("minimum_effective_gp"))):
+        raise ValueError("Unsupported drop allocation policy")
     if not all(positive_int(v) for v in (unit,minimum,cap,quantity)) or minimum>cap:
         raise ValueError("Invalid scoring settings")
     if not isinstance(entry,CatalogueEntry):
@@ -76,7 +82,7 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     # Round the total GP-derived pool once, then cap BEFORE splitting.
     # Guests remain in the denominator but receive no CP. Whole-point
     # remainders go first to the recipient, then stable Discord IDs.
-    pool=min(cap,(2*gp*quantity+unit)//(2*unit))
+    pool=min(cap,(2*gp*quantity+unit)//(2*unit)) if gp*quantity>=rules["minimum_effective_gp"] else 0
     base,remainder=divmod(pool,len(party))
     ordered=[owner.identity.discord_id]+sorted(ids-{owner.identity.discord_id})
     awards={}
