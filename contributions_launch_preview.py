@@ -149,5 +149,5 @@ async def simulate_with_diary(reports,snapshot,diary_cog,*,now=None):
     if not 0<=int(datetime.now(timezone.utc).timestamp())-snapshot.generated_at<=MAX_AGE_SECONDS:
         raise ValueError("Cohort snapshot expired; use a fresh bounded preview")
     result=simulate_launch(reports,snapshot,[row for row,_ in values],now=now)
-    result["summary"]["diary_source_unavailable"]=sum(held for _,held in values)
+    result["summary"]["diary_lookup_failed_or_skipped"]=sum(held for _,held in values)
     return result
