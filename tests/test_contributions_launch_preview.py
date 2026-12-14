@@ -1,0 +1,63 @@
+import tempfile
+import unittest
+from datetime import datetime,timezone
+from pathlib import Path
+from dataclasses import replace
+from contributions_policy import GUILD_ID
+from contributions_membership import MembershipSnapshot
+from contributions_review_ledger import ReviewLedger
+from contributions_reports import ContributionReports
+from contributions_launch_preview import MemberRankEvidence,simulate_launch
+
+class LaunchPreviewTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ledger=ReviewLedger(Path(tmp.name)/"review.sqlite3")
+        self.reports=ContributionReports(self.ledger)
+        self.now=datetime(2026,12,14,14,tzinfo=timezone.utc)
+        self.snapshot=MembershipSnapshot({"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+            "generated_at":int(self.now.timestamp()),"complete":True,
+            "roster":[{"wom_id":1,"rsn":"Main"},{"wom_id":2,"rsn":"Trial"},{"wom_id":3,"rsn":"Third"}],
+            "links":[{"wom_id":1,"discord_id":10,"primary":True},{"wom_id":2,"discord_id":20,"primary":True},
+                     {"wom_id":3,"discord_id":30,"primary":True}],
+            "active_discord_ids":[10,30],"trial_discord_ids":[20],"ineligible_wom_ids":[]},
+            now=int(self.now.timestamp()))
+        self.ledger.submit("fixture:1",10,"drops",self.now,{10:8000,20:300},"test-policy","fixture")
+        self.ledger.decide("fixture:1","approve:1",99,"approve",1,staff_ids={99},
+                           active_recipient_ids={10,20},approved_policy_versions={"test-policy"})
+
+    def test_launch_cap_is_preview_not_role_change_and_trials_separate(self):
+        result=simulate_launch(self.reports,self.snapshot,[
+            MemberRankEvidence(10,"paladin",18,("challenger","master"),frozenset({"master_ca"})),
+            MemberRankEvidence(20,"squire",1,trial_pathway="raid_trial",trial_pathway_completed=True)
+        ],now=self.now)
+        a,b,c=result["members"]
+        self.assertFalse(result["approved"])
+        self.assertEqual(a["actual_rank"],"paladin")
+        self.assertEqual(a["launch_transition"],{"status":"launch_cap","starting_rank":"inquisitor"})
+        self.assertEqual(a["authorized_role_changes"],[])
+        self.assertEqual(a["skills"]["challenger"]["status"],"grandfathered")
+        self.assertEqual(a["skills"]["master"]["status"],"review_required")
+        self.assertEqual(b["trial"]["status"],"review_required")
+        self.assertEqual(c["status"],"missing_evidence")
+        self.assertEqual(result["summary"]["proposed_launch_caps"],1)
+        self.assertEqual(result["summary"]["missing_evidence"],1)
+
+    def test_prestige_requires_linked_account_and_staff_gate(self):
+        evidence=MemberRankEvidence(10,"paladin",18,ca_tier="master",
+            raid_kc={"cox_cm":25,"tob_hm":25,"toa_expert":25,"tfa":25},prestige_wom_id=1)
+        ready=simulate_launch(self.reports,self.snapshot,[evidence],now=self.now)["members"][0]
+        self.assertEqual(ready["next_gate"]["rank"],"templar")
+        self.assertEqual(ready["next_gate"]["status"],"review_required")
+        missing=simulate_launch(self.reports,self.snapshot,[replace(evidence,prestige_wom_id=3)],now=self.now)["members"][0]
+        self.assertEqual(missing["next_gate"]["status"],"pending_policy_or_evidence")
+        self.assertEqual(missing["authorized_role_changes"],[])
+
+    def test_no_skipping_rank_and_duplicate_evidence_held(self):
+        row=MemberRankEvidence(10,"squire",24)
+        result=simulate_launch(self.reports,self.snapshot,[row],now=self.now)
+        self.assertEqual(result["members"][0]["next_gate"]["rank"],"duellist")
+        with self.assertRaises(ValueError):
+            simulate_launch(self.reports,self.snapshot,[row,row],now=self.now)
+        self.assertEqual(self.ledger.totals(10)["points"],8000)
