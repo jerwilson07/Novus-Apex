@@ -8,7 +8,7 @@ from contributions_evidence_archive import EvidenceArchive
 from contributions_review_discord import DiscordReviewAdapter
 from contributions_review_delivery import ReviewDeliveryWorker
 from contributions_review_controller import ReviewController
-from contributions_membership import fetch_membership
+from contributions_membership import fetch_membership, fetch_membership_https
 
 logger = logging.getLogger(__name__)
 
@@ -80,8 +80,11 @@ def configured_runtime(bot, environ=None):
         if (directory/name).is_symlink():
             raise ValueError("Unexpected CP database symlink")
     url = env.get("CP_MEMBERSHIP_URL","")
-    token = env.get("RANKING_REGISTRY_TOKEN","")
+    https_host = env.get("CP_MEMBERSHIP_HTTPS_HOST","")
+    token = env.get("CP_MEMBERSHIP_HTTPS_TOKEN","") if https_host else env.get("RANKING_REGISTRY_TOKEN","")
     async def load():
+        if https_host:
+            return await asyncio.to_thread(fetch_membership_https,url,token,expected_host=https_host)
         return await asyncio.to_thread(fetch_membership,url,token)
     # Recovery-only permits processing previously committed decisions. It
     # cannot approve new awards because the allowlist is intentionally empty.
