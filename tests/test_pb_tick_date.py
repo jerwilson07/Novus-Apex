@@ -34,5 +34,6 @@ class RulesDisplayTests(unittest.IsolatedAsyncioTestCase):
   modal=response.send_modal.await_args.args[0]
   self.assertIsInstance(modal,RulesModal)
   self.assertEqual(modal.title,"PB Rules")
-  self.assertTrue(PB_RULES_TEXT.startswith("**1. Eligibility**"))
+  self.assertTrue(PB_RULES_TEXT.startswith("**1\\. Eligibility**\n"))
+  self.assertEqual(sum(line.startswith(f"**{n}\\. ") for n in range(1,9) for line in PB_RULES_TEXT.splitlines()),8)
   self.assertNotIn("November 7",PB_RULES_TEXT)
