@@ -61,3 +61,19 @@ class PublishedCompetitionTests(unittest.TestCase):
         result=self.queue(attestor_id=10)
         self.assertEqual([r["discord_id"] for r in result["queued"]],[20])
         self.assertIn({"discord_id":10,"reason":"independent historical eligibility required"},result["held"])
+
+
+    def test_review_rederives_reward_and_verifies_integrity(self):
+        from contributions_published_competitions import pending_competition_proposals,verify_competition_proposal
+        self.queue()
+        rows=pending_competition_proposals(self.ledger)
+        self.assertEqual(len(rows),2)
+        winner=verify_competition_proposal(self.ledger,rows[0],self.snapshot,now=self.now)
+        self.assertEqual((winner["gain"],winner["points"],winner["winner"]),(50,50,True))
+        forged=dict(rows[0],allocation={10:500})
+        with self.assertRaises(ValueError):
+            verify_competition_proposal(self.ledger,forged,self.snapshot,now=self.now)
+        with self.ledger.transaction() as db:
+            db.execute("UPDATE reviewed_competition_evidence SET record_json='{}'")
+        with self.assertRaises(ValueError):
+            verify_competition_proposal(self.ledger,rows[0],self.snapshot,now=self.now)
