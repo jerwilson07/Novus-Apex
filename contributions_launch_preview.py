@@ -113,3 +113,41 @@ def simulate_sync_snapshot(reports, snapshot, *, now=None):
         raise ValueError("Authoritative Sync rank evidence unavailable")
     evidence=[MemberRankEvidence(did,**row) for did,row in snapshot.rank_evidence.items()]
     return simulate_launch(reports,snapshot,evidence,now=now)
+
+
+async def simulate_with_diary(reports,snapshot,diary_cog,*,now=None):
+    """Read-only cohort simulation with optional existing proof-verified Diary data.
+
+    Preserve source freshness; unavailable Diary evidence is counted and held,
+    never converted to a verified achievement. No member or role is changed.
+    """
+    import asyncio
+    from contributions_diary_evidence import enrich_diary_evidence
+    from contributions_membership import MAX_AGE_SECONDS
+    now=utc(now or datetime.now(timezone.utc))
+    if not isinstance(snapshot,MembershipSnapshot) or snapshot.rank_evidence is None:
+        raise ValueError("Authoritative Sync rank evidence required")
+    rows=[MemberRankEvidence(did,**row) for did,row in sorted(snapshot.rank_evidence.items())]
+    if len(rows)>1000:
+        raise ValueError("Cohort exceeds bounded preview")
+    sem=asyncio.Semaphore(3)
+    async def enrich(row):
+        if row.discord_id not in snapshot.active_members:
+            return row,False
+        async with sem:
+            if not 0<=int(datetime.now(timezone.utc).timestamp())-snapshot.generated_at<=MAX_AGE_SECONDS:
+                return row,True
+            try:
+                verified=await asyncio.wait_for(enrich_diary_evidence(diary_cog,snapshot,row,now=now),timeout=5)
+                return verified,False
+            except Exception:
+                return row,True
+    if diary_cog is not None:
+        values=await asyncio.gather(*(enrich(row) for row in rows))
+    else:
+        values=[(row,row.discord_id in snapshot.active_members) for row in rows]
+    if not 0<=int(datetime.now(timezone.utc).timestamp())-snapshot.generated_at<=MAX_AGE_SECONDS:
+        raise ValueError("Cohort snapshot expired; use a fresh bounded preview")
+    result=simulate_launch(reports,snapshot,[row for row,_ in values],now=now)
+    result["summary"]["diary_source_unavailable"]=sum(held for _,held in values)
+    return result
