@@ -196,6 +196,20 @@ def main():
             raise ValueError("Choose one registry source")
         registry_token=os.environ["RANKING_REGISTRY_TOKEN"]
         loader=lambda: fetch_registry(registry_url,registry_token)
+    membership_url=os.environ.get("DINK_PILOT_MEMBERSHIP_URL")
+    if membership_url:
+        if registry_url or registry_path:
+            raise ValueError("Choose exactly one pilot registry source")
+        from contributions_membership import fetch_membership,fetch_membership_https
+        from contributions_dink_vetting import Schema2PilotRegistry
+        https_host=os.environ.get("CP_MEMBERSHIP_HTTPS_HOST")
+        if https_host:
+            membership_token=os.environ["CP_MEMBERSHIP_HTTPS_TOKEN"]
+            loader=lambda: Schema2PilotRegistry(fetch_membership_https(
+                membership_url,membership_token,expected_host=https_host))
+        else:
+            membership_token=os.environ["RANKING_REGISTRY_TOKEN"]
+            loader=lambda: Schema2PilotRegistry(fetch_membership(membership_url,membership_token))
     settings_path=os.environ.get("DINK_PILOT_CONFIG")
     settings=json.loads(Path(settings_path).read_text(encoding="utf-8")) if settings_path else None
     web.run_app(make_app(os.environ["DINK_PILOT_TOKEN"],os.environ.get("DINK_PILOT_RSN"),path,
