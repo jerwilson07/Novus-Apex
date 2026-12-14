@@ -119,3 +119,42 @@ class MembershipTransportTests(unittest.TestCase):
                 build.return_value.open.return_value=response
                 with self.assertRaises(ValueError):
                     fetch_membership(self.URL,self.TOKEN)
+
+
+class MembershipHTTPSTransportTests(unittest.TestCase):
+    HOST = "sync-example.up.railway.app"
+    URL = "https://" + HOST + "/contributions/membership"
+    TOKEN = "a" * 64
+
+    def test_tls_transport_uses_separate_token_and_schema(self):
+        import json
+        from unittest.mock import patch, MagicMock
+        from contributions_membership import fetch_membership_https
+        response=MagicMock()
+        response.__enter__.return_value=response
+        response.status=200
+        response.headers.get_content_type.return_value="application/json"
+        response.read.return_value=json.dumps(fixture()).encode()
+        with patch("urllib.request.build_opener") as build, patch("contributions_membership.time.time",return_value=1000):
+            build.return_value.open.return_value=response
+            snapshot=fetch_membership_https(self.URL,self.TOKEN,expected_host=self.HOST)
+            request=build.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url,self.URL)
+            self.assertEqual(request.get_header("Authorization"),"Bearer "+self.TOKEN)
+            self.assertTrue(snapshot.identity(2,now=1000).eligible_for_cp())
+            self.assertEqual(response.read.call_args.args[0],1024*1024+1)
+
+    def test_wrong_origin_path_and_credential_never_connect(self):
+        from unittest.mock import patch
+        from contributions_membership import fetch_membership_https
+        cases=[(self.URL.replace("https:","http:"),self.TOKEN,self.HOST),
+               (self.URL+"?x=1",self.TOKEN,self.HOST),
+               (self.URL.replace("sync-example","other"),self.TOKEN,self.HOST),
+               (self.URL.replace("membership","registry"),self.TOKEN,self.HOST),
+               (self.URL,"x"*64,self.HOST),
+               ("https://example.org/contributions/membership",self.TOKEN,"example.org")]
+        with patch("urllib.request.build_opener") as build:
+            for url,token,host in cases:
+                with self.subTest(url=url),self.assertRaises(ValueError):
+                    fetch_membership_https(url,token,expected_host=host)
+            build.assert_not_called()
