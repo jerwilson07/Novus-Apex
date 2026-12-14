@@ -88,6 +88,6 @@ async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,ra
         seen.add(key)
         result=queue_community(ledger,VerifiedCommunityEvent(
             f"discord-event:{event.id}",activity,wid,utc(event.end_time),
-            proof_ref,True,True),snapshot,now=epoch,launch_at=launch_at)
+            proof_ref,True,True,attestor_id=reviewer.id),snapshot,now=epoch,launch_at=launch_at)
         queued.append(result)
     return {"status":"preview","queued":queued,"held":held}
