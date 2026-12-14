@@ -1919,8 +1919,16 @@ PB_RULES_TEXT=(
  "**8. Verification**\nAll submissions require staff approval. Insufficient or misleading proof may result in rejection or removal."
 )
 
+class RulesModal(LoggedModal,title="PB Rules"):
+ def __init__(self):
+  super().__init__(timeout=300)
+  self.add_item(ui.TextDisplay(PB_RULES_TEXT))
+
+ async def on_submit(self,i):
+  await i.response.defer(ephemeral=True)
+
 async def show_pb_rules(i):
- await i.response.send_message(PB_RULES_TEXT,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+ await i.response.send_modal(RulesModal())
 
 
 def top10_standings_parts(points,guild_id,*,text_limit=4000,title=PB_TOP10_TITLE):
