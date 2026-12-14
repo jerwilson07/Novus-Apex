@@ -1290,6 +1290,46 @@ async def edit_if_changed(message, **kwargs):
   pass
  return await message.edit(**kwargs)
 
+def normalize_verified_podium_media(value,source,filename):
+ # Rewrite only the exact CDN URL whose bytes have been verified.
+ if isinstance(value,list):
+  return [normalize_verified_podium_media(v,source,filename) for v in value]
+ if isinstance(value,dict):
+  return {k:(f"attachment://{filename}" if k=="url" and v==source else normalize_verified_podium_media(v,source,filename))
+          for k,v in value.items()}
+ return value
+
+async def refresh_top10_if_changed(message,view):
+ # Preserve the existing message and uploaded media when absolutely identical.
+ # Missing or uncertain readback falls through to the usual verified update.
+ try:
+  if message.author.id==bot.user.id and not message.webhook_id:
+   if view.podium_image is None:
+    if not any(a.filename in PODIUM_ATTACHMENTS for a in message.attachments) and podium_gallery_tile(ui.LayoutView.from_message(message)) is None:
+     return await edit_if_changed(message,view=view,allowed_mentions=discord.AllowedMentions.none())
+   else:
+    old_view=ui.LayoutView.from_message(message)
+    tile=podium_gallery_tile(old_view)
+    if tile is not None:
+     source=tile.media.url
+     parsed=urlparse(source)
+     if (parsed.scheme=="https" and parsed.hostname=="cdn.discordapp.com" and not parsed.username and not parsed.password
+         and parsed.path.startswith("/attachments/") and podium_attachment_name(source)==view.podium_filename):
+      actual=normalize_verified_podium_media([c.to_dict() for c in message.components],source,view.podium_filename)
+      if comparable_components(actual)==comparable_components(view.to_components()):
+       picture=await asyncio.wait_for(bot.http.get_from_cdn(source),timeout=8)
+       if picture==view.podium_image:
+        return message
+ except (AttributeError,TypeError,ValueError,discord.DiscordException,aiohttp.ClientError,TimeoutError):
+  logging.debug("Top 10 unchanged check unavailable; using normal refresh",exc_info=True)
+ return await message.edit(**view.edit_options(message),allowed_mentions=discord.AllowedMentions.none())
+
+async def paced_top10_refresh(message,view):
+ result=await refresh_top10_if_changed(message,view)
+ if result is not message:
+  await asyncio.sleep(2.0)
+ return result
+
 async def paced_startup_edit(message, **kwargs):
  # Leave headroom for other bots and skip identical persisted content.
  result=await edit_if_changed(message,**kwargs)
@@ -1829,7 +1869,7 @@ async def on_ready():
     message=await ch.fetch_message(home["message"])
     points=await calculate_pb_points(guild.id)
     view=await public_home_view(guild.id,points=points,records=records,directory=directory)
-    await paced_startup_edit(message, **view.edit_options(message),allowed_mentions=discord.AllowedMentions.none())
+    await paced_top10_refresh(message,view)
     confirmed=await ch.fetch_message(message.id)
     rendered_home=ui.LayoutView.from_message(confirmed)
     body=old_announcement_text(confirmed,components=confirmed.components[:1])
@@ -1892,7 +1932,7 @@ async def on_ready():
      raids_channel=bot.get_channel(raids_post["channel"]) or await bot.fetch_channel(raids_post["channel"])
      raids_message=await raids_channel.fetch_message(raids_post["message"])
      raids_view=await RaidTop10.make(guild.id)
-     await paced_startup_edit(raids_message,**raids_view.edit_options(raids_message),allowed_mentions=discord.AllowedMentions.none())
+     await paced_top10_refresh(raids_message,raids_view)
     except discord.HTTPException:
      logging.exception("Failed to refresh separate raids Top 10 post")
    start_logged_task(clear_old_podium_badges(guild),name="pb-podium-badge-backfill")
@@ -3946,10 +3986,7 @@ async def _refresh_panel(g,activity=None):
    ch=bot.get_channel(home["channel"]) or await bot.fetch_channel(home["channel"])
    msg=await ch.fetch_message(home["message"])
    view=await public_home_view(g)
-   await msg.edit(
-    **view.edit_options(msg),
-    allowed_mentions=discord.AllowedMentions.none()
-   )
+   await refresh_top10_if_changed(msg,view)
   except discord.HTTPException:
    success=False
    logging.exception("Unable to refresh PB points panel")
@@ -3961,7 +3998,7 @@ async def _refresh_panel(g,activity=None):
     ch=bot.get_channel(raids["channel"]) or await bot.fetch_channel(raids["channel"])
     msg=await ch.fetch_message(raids["message"])
     view=await RaidTop10.make(g)
-    await msg.edit(**view.edit_options(msg),allowed_mentions=discord.AllowedMentions.none())
+    await refresh_top10_if_changed(msg,view)
    except discord.HTTPException:
     success=False
     logging.exception("Unable to refresh raids-only PB Top 10 panel")

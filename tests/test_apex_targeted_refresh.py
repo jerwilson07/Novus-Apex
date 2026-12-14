@@ -16,3 +16,12 @@ class TargetedRefreshTests(unittest.TestCase):
   for msg in (message(PB_RAIDS_TITLE,owner=99),message(PB_RAIDS_TITLE,["unexpected"]),message(PB_TOP10_TITLE)):
    with self.assertRaises(ValueError):
     apex_panel_identity(msg,42,"raids")
+
+
+class PodiumRefreshComparisonTests(unittest.TestCase):
+ def test_only_exact_verified_podium_url_is_normalized(self):
+  from bot import normalize_verified_podium_media
+  src="https://cdn.discordapp.com/attachments/1/2/podium.webp"
+  value=[{"media":{"url":src},"label":src},{"media":{"url":src+"?other"}}]
+  self.assertEqual(normalize_verified_podium_media(value,src,"podium.webp"),
+   [{"media":{"url":"attachment://podium.webp"},"label":src},{"media":{"url":src+"?other"}}])
