@@ -257,6 +257,73 @@ class EventDecisionCommands:
                 staff.id,decision,revision,staff_ids={staff.id},active_recipient_ids=active,reason=reason,
                 approved_policy_versions=self.approved,expected_evidence_ref=row["evidence_ref"],require_unbound=True)
 
+    async def correct_proof(self,interaction,event_key,revision,screenshot,confirmed):
+        """Original staff attestor may clarify proof, never alter the allocation."""
+        from types import SimpleNamespace
+        from contributions_membership import MAX_AGE_SECONDS
+        from contributions_evidence_archive import image_digest
+        from contributions_review_ledger import identifier
+        import time
+        if confirmed is not True or not positive_int(revision):
+            raise ValueError("Explicit correction confirmation required")
+        identifier(event_key,160,"event key")
+        async with self.lock:
+            staff=await self._staff(interaction)
+            def load():
+                with self.ledger.transaction() as db:
+                    row=db.execute("""SELECT s.submitter,s.occurred_at,p.evidence_ref,a.attestor_id
+                        FROM reviewed_submissions s JOIN reviewed_proposals p
+                        ON s.event_key=p.event_key AND s.revision=p.revision
+                        JOIN reviewed_source_attestors a ON a.event_key=s.event_key
+                        WHERE s.event_key=? AND s.category='events' AND s.state='correction'
+                          AND s.revision=?""",(event_key,revision)).fetchone()
+                    return dict(row) if row else None
+            row=await asyncio.to_thread(load)
+            if not row or row["attestor_id"]!=staff.id or row["submitter"]==staff.id:
+                raise PermissionError("Original independent staff attestor required")
+            metadata,old=await asyncio.to_thread(self.archive.read,row["evidence_ref"])
+            parts=event_key.split(":")
+            if (len(parts)!=5 or parts[0]!="community" or parts[1] not in ("attendance","event_host")
+                    or parts[2]!="discord-event" or parts[3]!=str(metadata["event_id"])
+                    or parts[4]!=str(row["submitter"]) or metadata["guild_id"]!=GUILD_ID
+                    or metadata["reviewer_id"]!=staff.id or metadata["event_end"]!=row["occurred_at"]
+                    or metadata["membership_at_event_verified"] is not True):
+                raise ValueError("Original event evidence mismatch")
+            if image_digest(screenshot)==image_digest(old):
+                raise ValueError("Replacement proof must differ")
+            snapshot=await self.load_membership()
+            if not isinstance(snapshot,MembershipSnapshot):
+                raise ValueError("Current membership required")
+            wid=snapshot.primary_wom_ids.get(row["submitter"])
+            eligible=metadata["attended_wom_ids"] if parts[1]=="attendance" else [metadata["actual_host_wom_id"]]
+            if wid is None or wid not in eligible:
+                raise ValueError("Current identity no longer matches event evidence")
+            event=SimpleNamespace(id=metadata["event_id"],start_time=datetime.fromisoformat(metadata["event_start"]),
+                end_time=datetime.fromisoformat(metadata["event_end"]))
+            attestation=StaffEventAttestation(event.id,staff.id,tuple(metadata["attended_wom_ids"]),
+                metadata["actual_host_wom_id"],row["evidence_ref"],True)
+            new_ref=await asyncio.to_thread(self.archive.retain,event,attestation,screenshot)
+            staff=await self._staff(interaction)
+            if not 0<=int(time.time())-snapshot.generated_at<=MAX_AGE_SECONDS:
+                raise ValueError("Membership expired during correction")
+            return await asyncio.to_thread(self.ledger.correct_attested_event,event_key,staff.id,revision,
+                staff_ids={staff.id},expected_evidence_ref=row["evidence_ref"],new_evidence_ref=new_ref)
+
+    async def submit_correction(self,interaction,event_key,revision,proof,confirmed):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            await self._staff(interaction)
+            if (confirmed is not True or not isinstance(proof,discord.Attachment)
+                    or not 1<=proof.size<=MAX_IMAGE_BYTES
+                    or proof.content_type not in ("image/png","image/jpeg","image/webp")):
+                raise ValueError("Confirmed replacement screenshot required")
+            screenshot=Screenshot(proof.content_type,await proof.read())
+            result=await self.correct_proof(interaction,event_key,revision,screenshot,confirmed)
+        except Exception:
+            await interaction.followup.send("Correction not confirmed. Check the current revision and retained evidence before retrying.",ephemeral=True)
+            return
+        await interaction.followup.send(f"Replacement proof retained. Revision {result} is pending independent review. No CP awarded.",ephemeral=True)
+
     async def submit(self,interaction,event_key,revision,decision,reason=""):
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
@@ -278,6 +345,16 @@ def install_event_decision(tree,service):
     async def eventdecision(interaction:discord.Interaction,event_key:str,revision:int,decision:str,reason:str=""):
         await service.submit(interaction,event_key,revision,decision,reason)
     tree.add_command(app_commands.Command(name="eventdecision",description="Record independent staff event decision",callback=eventdecision),guild=guild)
+
+def install_event_correction(tree,service):
+    if not isinstance(service,EventDecisionCommands):
+        raise TypeError("Trusted event decision service required")
+    guild=discord.Object(id=GUILD_ID)
+    if tree.get_command("eventcorrect",guild=guild) or tree.get_command("eventcorrect"):
+        raise ValueError("Event correction command already exists")
+    async def eventcorrect(interaction:discord.Interaction,event_key:str,revision:int,proof:discord.Attachment,confirmed:bool):
+        await service.submit_correction(interaction,event_key,revision,proof,confirmed)
+    tree.add_command(app_commands.Command(name="eventcorrect",description="Replace proof for an event correction request",callback=eventcorrect),guild=guild)
 
 def install_event_review(tree,service):
     if not isinstance(service,EventReviewCommands):
