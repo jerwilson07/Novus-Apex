@@ -16,3 +16,8 @@ class TickDateTests(unittest.TestCase):
   self.assertIsNone(unique_eligible_date("11/21/2026 11/22/2026",start,today))
   self.assertIsNone(unique_eligible_date("12/01/2026",start,today))
   self.assertIsNone(unique_eligible_date("11/06/2026",start,today))
+
+ def test_older_membership_dates_can_be_suggested(self):
+  today=date(2026,12,14)
+  self.assertEqual(unique_eligible_date("2026-10-21",date.min,today),"2026-10-21")
+  self.assertIsNone(unique_eligible_date("2027-01-01",date.min,today))
