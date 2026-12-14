@@ -91,3 +91,29 @@ class LaunchPreviewTests(unittest.TestCase):
         doc["rank_evidence"].pop()
         with self.assertRaises(ValueError):
             MembershipSnapshot(doc,now=int(self.now.timestamp()))
+
+
+    def test_trial_and_ca_import_uses_correct_membership_and_account(self):
+        from contributions_launch_preview import simulate_sync_snapshot
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":1,"rsn":"Main"},{"wom_id":2,"rsn":"Trial"},{"wom_id":3,"rsn":"Third"}],
+             "links":[{"wom_id":1,"discord_id":10,"primary":True},{"wom_id":2,"discord_id":20,"primary":True},
+                      {"wom_id":3,"discord_id":30,"primary":True}],
+             "active_discord_ids":[10,30],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+             "rank_evidence":[
+                 {"discord_id":10,"current_rank":"paladin","completed_months":18,"held_skill_ranks":[],
+                  "ca_tier":"grandmaster","prestige_wom_id":1},
+                 {"discord_id":20,"current_rank":None,"completed_months":None,"held_skill_ranks":[],
+                  "trial_completed_months":1,"trial_pathway":"raid_trial"},
+                 {"discord_id":30,"current_rank":None,"completed_months":None,"held_skill_ranks":[]}]}
+        snapshot=MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        self.assertEqual(snapshot.rank_evidence[10]["verified_achievements"],frozenset({"master_ca","grandmaster_ca"}))
+        result=simulate_sync_snapshot(self.reports,snapshot,now=self.now)
+        self.assertEqual(result["members"][0]["skills"]["grandmaster"]["status"],"review_required")
+        self.assertEqual(result["members"][1]["status"],"missing_trial_evidence")
+        self.assertEqual(result["members"][1]["completed_months"],1)
+        self.assertIsNone(result["members"][1]["pathway_completed"])
+        doc["rank_evidence"][0]["prestige_wom_id"]=3
+        with self.assertRaises(ValueError):
+            MembershipSnapshot(doc,now=int(self.now.timestamp()))
