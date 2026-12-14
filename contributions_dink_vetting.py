@@ -143,3 +143,36 @@ def fetch_private_document(url,token,*,endpoint):
 
 def fetch_registry(url,token):
     return RegistrySnapshot(fetch_private_document(url,token,endpoint="/ranking/registry"))
+
+
+class Schema2PilotRegistry:
+    """Observation-only adapter for the verified full-member and trial roster."""
+    def __init__(self, snapshot):
+        from contributions_membership import MembershipSnapshot
+        if not isinstance(snapshot,MembershipSnapshot):
+            raise TypeError("Verified schema-2 membership required")
+        self.snapshot=snapshot
+        self.by_name={name:wid for wid,name in snapshot.roster.items()}
+        self.registry=RegistrySnapshot({
+            "generated_at":snapshot.generated_at,"complete":True,
+            "accounts":[{"rsn":snapshot.roster[wid],"wom_id":wid,
+                         "discord_id":identity.discord_id,"active":True,"fingerprint":None}
+                        for wid,identity in snapshot.identities.items()]
+        },now=snapshot.generated_at)
+
+    def vet(self,event,*,now=None):
+        now=int(time.time()) if now is None else now
+        from contributions_membership import MAX_AGE_SECONDS
+        if type(now) is not int or not 0<=now-self.snapshot.generated_at<=MAX_AGE_SECONDS:
+            raise ValueError("Membership snapshot expired")
+        wid=self.by_name.get(event["rsn"])
+        if wid is None or wid in self.snapshot.ineligible:
+            return {"status":"ignored_nonmember","reasons":[]}
+        identity=self.snapshot.identity(wid,now=now)
+        if identity is None:
+            return {"status":"observation_needs_review",
+                    "reasons":["client_report_not_independent_proof","unresolved_roster_identity"],
+                    "recipient_wom_id":wid,"recipient_rsn":event["rsn"]}
+        result=self.registry.vet(event)
+        result["recipient_membership"]="trial" if identity.active_trial else "member"
+        return result
