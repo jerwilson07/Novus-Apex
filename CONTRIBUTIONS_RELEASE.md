@@ -139,3 +139,10 @@ The 200 CP cap applies to the whole GP-derived item reward before splitting, not
 - The source still requires independent staff review before credit. A screenshot format check and staff attestation are not independent game telemetry. Private staff evidence retrieval, the general non-drop review interface and final policy approval remain required. No Discord channel or production event has been changed.
 
 - The separately opt-in `/eventreview` interface lists pending unbound event proposals in bounded pages and retrieves integrity-checked evidence privately for current staff. It is inspection-only; no live decision handler or approved policy is installed.
+
+
+## Dec 14: Staging audit and release blockers
+- Reconciled Sync main into the ranking branch (PR #54, merge 78be21b86e793fd9b98ed5bfa452f2ee3af92466), preserving 13 newer production fixes for application approvals and weekly prize claims. No merge into production main.
+- Dink and WOM competition proposal adapters now require an explicit timezone-aware launch boundary, matching the community and event rule against historical CP backfill. Only separately authorized permanent achievement proposals have the historical exception.
+- Apex configured recovery now takes an exclusive Linux file lock on the existing persistent volume before opening its CP databases. Shutdown stops the worker before releasing the lease. This protects overlapping recovery processes sharing that volume; production still requires one replica, verified mount semantics and tested backup/recovery.
+- Blocking release issues remain: authoritative live rank transport across projects, genuine Dink fixtures and publication/binding, non-drop staff decision controls, live WOM results and remaining event/achievement sources, actual member migration report, Council policy/deadline alignment, and production end-to-end verification. No production feature flags or scoring changed.
