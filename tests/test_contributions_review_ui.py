@@ -57,3 +57,25 @@ class ReviewCardTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(staff_interaction(interaction,message_id=123,bot_id=457))
         interaction.user.roles=[]
         self.assertFalse(staff_interaction(interaction,message_id=123,bot_id=456))
+
+    async def test_reference_layout_equal_splits_and_fixed_rewards(self):
+        original=self.original().set_author(name="Player").set_thumbnail(url="https://example.com/item.png")
+        avatar="https://cdn.discordapp.com/avatars/123/abc.png"
+        card=review_card(original,{11:100,12:100},drop_value_gp=200_000_000,
+                         reviewer_name="Reviewer",reviewed_at=datetime(2026,12,14,13,25,tzinfo=timezone.utc),
+                         reviewer_avatar_url=avatar)
+        self.assertIn("200,000,000 gp",card.fields[-1].value)
+        self.assertIn("100 CP each",card.fields[-1].value)
+        self.assertIn("<@11> <@12>",card.fields[-1].value)
+        self.assertEqual(card.author.name,"Player")
+        self.assertEqual(card.thumbnail.url,"https://example.com/item.png")
+        self.assertEqual(card.footer.icon_url,avatar)
+        self.assertEqual(card.footer.text,"Approved by @Reviewer | Dec 14, 2026 at 08:25 AM ET")
+        fixed=review_card(original,{11:100},fixed_reward=True)
+        self.assertIn("Fixed reward",fixed.fields[-1].value)
+        self.assertNotIn("0 gp",fixed.fields[-1].value)
+        with self.assertRaises(ValueError):
+            review_card(original,{11:100},drop_value_gp=0,fixed_reward=True)
+        with self.assertRaises(ValueError):
+            review_card(original,{11:100},reviewer_name="Reviewer",
+                        reviewed_at=datetime.now(timezone.utc),reviewer_avatar_url="https://example.com/avatar.png")

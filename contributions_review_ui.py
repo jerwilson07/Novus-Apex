@@ -4,7 +4,8 @@ The runtime adapter must bind bot-owned messages to durable ledger records and
 revalidate staff, evidence, membership, policy and revision at decision time.
 """
 import discord
-from contributions_policy import GUILD_ID, DROPS_CHANNEL_ID, positive_int, utc
+from urllib.parse import urlsplit
+from contributions_policy import GUILD_ID, DROPS_CHANNEL_ID, ET, positive_int, utc
 from contributions_review_ledger import allocation, text
 from novus_brand_palette import BLUE
 from novus_emojis import NOVUS_CHECK
@@ -12,7 +13,8 @@ from novus_roles import STAFF_IDS
 
 POINTS_FIELD = "Clan Points"
 
-def review_card(original, awards, *, reviewer_name=None, reviewed_at=None):
+def review_card(original, awards, *, reviewer_name=None, reviewed_at=None,
+                reviewer_avatar_url=None, drop_value_gp=None, fixed_reward=False):
     """Preserve drop evidence and use the shared cyan palette in both states."""
     if not isinstance(original, discord.Embed):
         raise TypeError("Original drop embed required")
@@ -22,7 +24,21 @@ def review_card(original, awards, *, reviewer_name=None, reviewed_at=None):
     for i in range(len(card.fields)-1, -1, -1):
         if card.fields[i].name == POINTS_FIELD:
             card.remove_field(i)
-    lines = [f"<@{did}> · {points:,} CP" for did, points in sorted(awards.items())]
+    if type(fixed_reward) is not bool or (drop_value_gp is not None
+            and (type(drop_value_gp) is not int or drop_value_gp < 0 or fixed_reward)):
+        raise ValueError("Use either a verified GP value or a fixed reward")
+    lines = []
+    if fixed_reward:
+        lines.append("**Drop value:** Fixed reward")
+    elif drop_value_gp is not None:
+        lines.append(f"**Drop value:** {drop_value_gp:,} gp")
+    if len(set(awards.values())) == 1:
+        points = next(iter(awards.values()))
+        lines.append(f"**Split points:** {points:,} CP" + (" each" if len(awards) > 1 else ""))
+        lines.append(" ".join(f"<@{did}>" for did in sorted(awards)))
+    else:
+        lines.append("**Split points:**")
+        lines.extend(f"<@{did}> · {points:,} CP" for did, points in sorted(awards.items()))
     value = "\n".join(lines)
     if len(value) > 1024:
         raise ValueError("Allocation requires a separate review layout")
@@ -35,8 +51,19 @@ def review_card(original, awards, *, reviewer_name=None, reviewed_at=None):
         name = text(reviewer_name, 100, "reviewer display name").lstrip("@")
         if not name or reviewed_at is None:
             raise ValueError("Verified reviewer and timestamp required")
-        stamp = utc(reviewed_at)
-        card.set_footer(text=f"Approved by @{name} · {stamp:%b %d, %Y %H:%M} UTC")
+        stamp = utc(reviewed_at).astimezone(ET)
+        footer = f"Approved by @{name} | {stamp:%b %d, %Y at %I:%M %p} ET"
+        if reviewer_avatar_url is not None:
+            if not isinstance(reviewer_avatar_url, str):
+                raise ValueError("Invalid reviewer avatar URL")
+            parts = urlsplit(reviewer_avatar_url)
+            if (parts.scheme != "https" or parts.hostname not in
+                    {"cdn.discordapp.com", "media.discordapp.net"}
+                    or parts.username or parts.password or parts.port not in (None, 443)):
+                raise ValueError("Expected a Discord avatar URL")
+            card.set_footer(text=footer, icon_url=reviewer_avatar_url)
+        else:
+            card.set_footer(text=footer)
         title = card.title or "Drop"
         if not title.startswith(NOVUS_CHECK):
             card.title = f"{NOVUS_CHECK} {title}"
@@ -116,11 +143,14 @@ def denial_dm(reason):
     reason = text(reason, 500, "denial reason")
     return "Your Novus drop submission was denied. No Clan Points were awarded.\n\nReason: " + reason
 
-async def render_approved(message, original, awards, *, reviewer_name, reviewed_at, committed_state):
+async def render_approved(message, original, awards, *, reviewer_name, reviewed_at, committed_state,
+                          reviewer_avatar_url=None, drop_value_gp=None, fixed_reward=False):
     """Use only after a committed approval; remove both buttons in the same edit."""
     if committed_state != "approved":
         raise ValueError("Committed approval required")
-    card = review_card(original, awards, reviewer_name=reviewer_name, reviewed_at=reviewed_at)
+    card = review_card(original, awards, reviewer_name=reviewer_name, reviewed_at=reviewed_at,
+                       reviewer_avatar_url=reviewer_avatar_url, drop_value_gp=drop_value_gp,
+                       fixed_reward=fixed_reward)
     await message.edit(embed=card, view=None, allowed_mentions=discord.AllowedMentions.none())
 
 async def notify_denial(submitter, reason, *, committed_state):
