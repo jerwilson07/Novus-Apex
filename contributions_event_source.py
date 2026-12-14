@@ -28,6 +28,7 @@ async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,ra
 
     No event mutation, user notification, attendance inference or live awards.
     """
+    live_clock=now is None
     now=utc(now or datetime.now(timezone.utc))
     epoch=int(now.timestamp())
     if (guild.id!=GUILD_ID or not isinstance(snapshot,MembershipSnapshot)
@@ -67,6 +68,15 @@ async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,ra
         # Archive the independently authenticated staff record before queuing
         # any proposals. The runtime intake always supplies this callback.
         proof_ref=await retain_attestation(event,attestation)
+    # External event retrieval and proof retention can outlast a snapshot.
+    # Recheck current staff authority after that I/O, before creating proposals.
+    reviewer=await guild.fetch_member(attestation.reviewer_id)
+    if reviewer.id!=attestation.reviewer_id or reviewer.bot or not any(r.id in STAFF_IDS for r in reviewer.roles):
+        raise PermissionError("Staff authorization expired during intake")
+    if live_clock:
+        epoch=int(datetime.now(timezone.utc).timestamp())
+    if not 0<=epoch-snapshot.generated_at<=MAX_AGE_SECONDS:
+        raise ValueError("Membership expired during intake")
     roles=[(wid,"geotw_attendance" if geotw else "standard_event_attendance") for wid in ids]
     if attestation.actual_host_wom_id is not None:
         roles.append((attestation.actual_host_wom_id,"event_host"))
