@@ -316,5 +316,22 @@
     "deadline_policy": "pending_council_alignment",
     "completed_pathway_before_month": "retain_trial_pending_tenure_and_points_proposed",
     "notes": "Conditional on retiring Gnome Child as visible trial rank/icon. Trial and Squire share the bronze icon; retain separate internal access state. A trial transitions to Member and Duellist only after tenure and points gates, pathway completion and staff approval. The existing two-week Raid Trial pathway deadline may precede the one-month rank gate; Council must decide how to handle this before activation."
+  },
+  "pb": {
+    "placement_points": {
+      "1": 50,
+      "2": 35,
+      "3": 25,
+      "4": 10,
+      "5": 10
+    },
+    "placement_at": "approval",
+    "ties": "existing_pb_competition_rank",
+    "full_reward_per_eligible_participant": true,
+    "stack": false,
+    "require_personal_improvement": true,
+    "retain_when_overtaken": true,
+    "historical": false,
+    "repeat_cooldown_days": null
   }
 }
