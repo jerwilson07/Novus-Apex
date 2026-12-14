@@ -54,3 +54,32 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(runtime.task)
         view.stop.assert_called_once()
         self.assertEqual(runtime.controller.views,{})
+
+
+    def test_volume_lease_rejects_second_worker_and_releases(self):
+        import tempfile
+        from pathlib import Path
+        from contributions_review_runtime import VolumeLease
+        with tempfile.TemporaryDirectory() as tmp:
+            lock=Path(tmp)/"review-runtime.lock"
+            first=VolumeLease(lock)
+            try:
+                with self.assertRaises(BlockingIOError):
+                    VolumeLease(lock)
+            finally:
+                first.close()
+            second=VolumeLease(lock)
+            second.close()
+            second.close()
+
+    async def test_close_stops_worker_before_releasing_lease(self):
+        import asyncio
+        runtime=ReviewRuntime.__new__(ReviewRuntime)
+        runtime.task=None
+        runtime.controller=Obj(views={})
+        runtime.worker=Obj(lock=asyncio.Lock(),stopped=False)
+        runtime.lease=Obj(close=Mock(side_effect=lambda:self.assertTrue(runtime.worker.stopped)))
+        lease=runtime.lease
+        await runtime.close()
+        lease.close.assert_called_once()
+        self.assertIsNone(runtime.lease)
