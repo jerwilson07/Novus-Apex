@@ -167,3 +167,36 @@ def queue_catalogued_drop(ledger,observation,evidence,snapshot,*,source_group,ve
     return queue_draft_drop(ledger,observation,evidence,snapshot,resolved["entry"],quote,
                             now=now,launch_at=launch_at,_catalogue_attestor=attestor_id,
                             _catalogue_group=source_group)
+
+
+async def queue_catalogued_drop_cached(ledger,observation,evidence,snapshot,*,price_cache,
+                                        source_group,verified_encounter,attestor_id,staff_ids,
+                                        launch_at,clock=None):
+    """Optional service boundary using the shared Wiki cache.
+
+    Trusted caller must authenticate the staff and encounter independently.
+    Fetch once, then recheck membership and time through the canonical queue.
+    No background tasks, card publication, or live points.
+    """
+    import asyncio
+    import time
+    from contributions_valuation import WikiPriceCache
+    if not isinstance(price_cache,WikiPriceCache):
+        raise TypeError("Shared Wiki price cache required")
+    if not isinstance(evidence,VerifiedDropEvidence) or not isinstance(snapshot,MembershipSnapshot):
+        raise TypeError("Verified drop and membership required")
+    clock=time.time if clock is None else clock
+    if not positive_int(attestor_id) or attestor_id not in staff_ids:
+        return {"status":"needs_review","reason":"independent staff attestor required","awards":{}}
+    if utc(evidence.occurred_at)<utc(launch_at):
+        return {"status":"historical_excluded","awards":{}}
+    resolved=preview_catalogue_entry(source_group,evidence.item_id,
+                                     verified_encounter=verified_encounter,encounter_name=evidence.source)
+    if resolved["entry"] is None:
+        return {"status":"needs_review","reason":resolved["status"],"awards":{}}
+    prices=await price_cache.latest()
+    if prices is None:
+        return {"status":"needs_review","reason":"valuation unavailable or stale","awards":{}}
+    return await asyncio.to_thread(queue_catalogued_drop,ledger,observation,evidence,snapshot,
+        source_group=source_group,verified_encounter=verified_encounter,attestor_id=attestor_id,
+        staff_ids=staff_ids,latest_prices=prices,now=int(clock()),launch_at=launch_at)
