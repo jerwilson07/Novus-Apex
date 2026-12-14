@@ -55,6 +55,7 @@ class MembershipSnapshot:
             raise ValueError("Missing links")
         self.identities = {}
         primary_owners = set()
+        primary_ids = {}
         for row in links:
             if not isinstance(row, dict) or set(row) != {"wom_id", "discord_id", "primary"}:
                 raise ValueError("Invalid link row")
@@ -67,6 +68,7 @@ class MembershipSnapshot:
                 if did in primary_owners:
                     raise ValueError("Duplicate primary")
                 primary_owners.add(did)
+                primary_ids[did]=wid
             self.identities[wid] = VerifiedIdentity(
                 did, wid, did in self.active_members, did in self.active_trials)
         if primary_owners != eligible:
@@ -80,7 +82,9 @@ class MembershipSnapshot:
                 raise ValueError("Invalid rank evidence")
             parsed={}
             for row in rows:
-                if not isinstance(row,dict) or set(row)!={"discord_id","current_rank","completed_months","held_skill_ranks"}:
+                required={"discord_id","current_rank","completed_months","held_skill_ranks"}
+                optional={"trial_completed_months","trial_pathway","ca_tier","prestige_wom_id"}
+                if not isinstance(row,dict) or not required<=set(row) or not set(row)<=required|optional:
                     raise ValueError("Invalid rank evidence row")
                 did,rank,months,held=(row[k] for k in ("discord_id","current_rank","completed_months","held_skill_ranks"))
                 if (not positive_int(did) or did not in eligible or did in parsed
@@ -91,7 +95,24 @@ class MembershipSnapshot:
                     raise ValueError("Ambiguous rank evidence")
                 if did in self.active_trials and months is not None:
                     raise ValueError("Trial tenure requires separate authoritative evidence")
-                parsed[did]={"current_rank":rank,"completed_months":months,"held_skill_ranks":tuple(held)}
+                trial_months=row.get("trial_completed_months")
+                pathway=row.get("trial_pathway")
+                tier=row.get("ca_tier")
+                wid=row.get("prestige_wom_id")
+                if ("trial_completed_months" in row or "trial_pathway" in row) and did not in self.active_trials:
+                    raise ValueError("Trial evidence outside current trial")
+                if trial_months is not None and (type(trial_months) is not int or trial_months<0):
+                    raise ValueError("Invalid trial tenure")
+                if pathway is not None and pathway not in ("kc_requirements","raid_prep_program","raid_trial"):
+                    raise ValueError("Invalid trial pathway")
+                if ("ca_tier" in row or "prestige_wom_id" in row) and (
+                        did not in self.active_members or not positive_int(wid) or wid!=primary_ids[did]
+                        or tier not in ("easy","medium","hard","elite","master","grandmaster")):
+                    raise ValueError("CA evidence must match current primary")
+                achievements=frozenset(("master_ca","grandmaster_ca") if tier=="grandmaster" else ("master_ca",) if tier=="master" else ())
+                parsed[did]={"current_rank":rank,"completed_months":trial_months if did in self.active_trials else months,
+                             "held_skill_ranks":tuple(held),"trial_pathway":pathway,
+                             "ca_tier":tier,"prestige_wom_id":wid,"verified_achievements":achievements}
             if set(parsed)!=eligible:
                 raise ValueError("Incomplete rank evidence coverage")
             self.rank_evidence=parsed
