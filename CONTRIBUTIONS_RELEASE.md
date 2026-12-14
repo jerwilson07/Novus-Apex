@@ -85,3 +85,10 @@ The 200 CP cap applies to the whole GP-derived item reward before splitting, not
 - `contributions_review_controller.py` re-registers current bound pending review views by message ID, in bounded pages, and skips missing archived evidence. Explicit runtime installation is required.
 - Review commits are serialized with delivery, use fresh Discord staff roles and (for approval) a fresh schema-2 membership snapshot, require a Council-approved policy version and preflight the complete approved card. Denial remains available without the membership service; no self-review or public response.
 - Remaining: runtime installation and recovery scheduling, trusted live membership transport, genuine Dink evidence and safe publication/binding, durable reviewer avatar metadata, reversal UI reconciliation and explicit activation. No live changes authorized by this staging work.
+
+
+## Dec 14: Opt-in Apex review runtime
+- The staged runtime is packaged in the Apex Docker image and integrated into bot setup/shutdown. Default is disabled; only explicit recovery_only mode is supported, with an empty approved scoring policy set and a dedicated /data/clan_points directory on a mounted persistent volume.
+- After Discord readiness, bounded pages restore pending review controls and reconcile committed delivery jobs every 60 seconds. Closing the bot cancels recovery and stops registered views. Logs contain aggregate recovery status only.
+- Recovery mode can process previously committed deliveries and staff denials on existing bound cards; it cannot approve new points. No new submissions or backfill are ingested. Do not set the enable flag in production before single-replica ownership, secure transport, volume backups, and Council release approval are verified.
+- Runtime tests cover the disabled default, volume guard, readiness, pagination and shutdown. Production settings and services are unchanged.
