@@ -38,6 +38,7 @@ BLUE=0x00A8E1
 PB_CARD_CYAN=0x00A8E1
 RED=0xFF626A
 # The canonical banner lives in Apex; never fall back to superseded artwork.
+PB_BANNER_WEBP=Path(__file__).parent / "assets" / "Novus_Animated_Banner.webp"
 PB_BANNER_URL="https://raw.githubusercontent.com/jerwilson07/Novus-Apex/main/assets/Novus_Animated_Banner.webp"
 PB_DIRECTORY_DIVIDER_URL="https://raw.githubusercontent.com/jerwilson07/Novus-Apex/main/assets/pb-directory-divider.png"
 REGULAR_RAID_SIZES=("Solo","Duo","Trio","4-Man","5-Man")
