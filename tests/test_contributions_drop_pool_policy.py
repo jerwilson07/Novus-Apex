@@ -1,0 +1,24 @@
+import unittest
+from contributions_policy import VerifiedIdentity
+from contributions_ranking_preview import Participant,load_draft,preview_drop
+from contributions_valuation import CatalogueEntry,Quote
+
+class DropPoolPolicyTests(unittest.TestCase):
+    def preview(self,gp,n,eligible):
+        party=[Participant("p"+str(i),VerifiedIdentity(100+i,200+i,True)) if i<eligible
+               else Participant("p"+str(i),None,True) for i in range(n)]
+        return preview_drop(CatalogueEntry(123,"fixture"),Quote(123,gp,1,1),1,"p0",party,verified_party=True)
+    def test_cap_whole_drop_and_guest_share(self):
+        result=self.preview(1500000000,5,4)
+        self.assertEqual(result["point_pool"],200)
+        self.assertEqual(result["awards"],{100:40,101:40,102:40,103:40})
+    def test_round_once_and_recipient_remainder(self):
+        self.assertEqual(self.preview(5000000,2,2)["awards"],{100:3,101:2})
+        self.assertEqual(self.preview(3000000,2,2)["awards"],{100:2})
+        self.assertEqual(self.preview(990000,1,1)["awards"],{})
+    def test_reject_conflicting_cap_semantics(self):
+        config=load_draft()
+        config["drop"]["cap_scope"]="per_member"
+        with self.assertRaises(ValueError):
+            preview_drop(CatalogueEntry(123,"fixture"),Quote(123,5000000,1,1),1,"p0",
+                         [Participant("p0",VerifiedIdentity(100,200,True))],verified_party=True,config=config)
