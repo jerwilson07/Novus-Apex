@@ -12,6 +12,7 @@ from contributions_review_delivery import ReviewDeliveryWorker
 from contributions_review_controller import ReviewController
 from contributions_event_notifications import EventNotificationWorker
 from contributions_ca_observation import observe_ca
+from contributions_pb_observation import read_pb_rows,observe_pb
 from contributions_published_competitions import observe_published_results,fetch_published_competitions_https
 from contributions_membership import fetch_membership, fetch_membership_https, fetch_apex_rank_https
 
@@ -36,7 +37,7 @@ class VolumeLease:
             os.close(fd)
 
 class ReviewRuntime:
-    def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60, event_notifications=False, weekly_observation=None, ca_observation=None):
+    def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60, event_notifications=False, weekly_observation=None, ca_observation=None, pb_observation=None):
         if type(interval) is not int or not 15 <= interval <= 3600:
             raise ValueError("Invalid review recovery interval")
         adapter = DiscordReviewAdapter(bot)
@@ -52,6 +53,8 @@ class ReviewRuntime:
         self.weekly_next=0
         self.ca_observation=ca_observation
         self.ca_next=0
+        self.pb_observation=pb_observation
+        self.pb_next=0
         self.interval = interval
         self.task = None
         self.lease = None
@@ -96,6 +99,16 @@ class ReviewRuntime:
             except Exception:
                 logger.warning("CP CA evidence unavailable; no points awarded")
 
+        pb=getattr(self,"pb_observation",None)
+        if pb is not None and time.monotonic()>=self.pb_next:
+            self.pb_next=time.monotonic()+900
+            try:
+                summary=await pb()
+                if summary["observed"] or summary["conflicts"] or summary["held"]:
+                    logger.info("CP PB evidence: %d observations, %d conflicts, %d held",summary["observed"],summary["conflicts"],summary["held"])
+            except Exception:
+                logger.warning("CP PB evidence unavailable; no points awarded")
+
     async def run(self):
         await self.bot.wait_until_ready()
         while not self.bot.is_closed():
@@ -124,7 +137,7 @@ class ReviewRuntime:
                 lease.close()
                 self.lease=None
 
-def configured_runtime(bot, environ=None):
+def configured_runtime(bot, environ=None, *, pb_db_path=None, pb_validate=None):
     """Explicit isolated-volume recovery mode. No approved scoring policies."""
     env = os.environ if environ is None else environ
     if env.get("CP_REVIEW_RUNTIME_ENABLED") != "true":
@@ -159,7 +172,11 @@ def configured_runtime(bot, environ=None):
         return await asyncio.to_thread(fetch_membership,url,token)
     weekly_enabled=env.get("CP_WEEKLY_OBSERVATION_ENABLED")=="true"
     ca_enabled=env.get("CP_CA_OBSERVATION_ENABLED")=="true"
-    if weekly_enabled or ca_enabled:
+    pb_enabled=env.get("CP_PB_OBSERVATION_ENABLED")=="true"
+    if pb_enabled and (not apex_host or not callable(pb_validate) or pb_db_path is None
+            or not Path(pb_db_path).is_absolute() or not Path(pb_db_path).resolve().is_relative_to(root)):
+        raise ValueError("Trusted persistent PB source and membership transport required")
+    if weekly_enabled or ca_enabled or pb_enabled:
         from contributions_policy import utc
         launch_at=utc(datetime.fromisoformat(env["CP_LAUNCH_AT"]))
     if ca_enabled and not apex_host:
@@ -181,12 +198,18 @@ def configured_runtime(bot, environ=None):
         async def observe_achievements():
             snapshot=await load()
             return await asyncio.to_thread(observe_ca,ledger,snapshot,now=int(time.time()),launch_at=launch_at)
+        async def observe_personal_bests():
+            snapshot=await load()
+            rows=await asyncio.to_thread(read_pb_rows,pb_db_path,launch_at=launch_at)
+            return await asyncio.to_thread(observe_pb,ledger,rows,snapshot,now=int(time.time()),
+                launch_at=launch_at,validate_record=pb_validate)
         runtime=ReviewRuntime(bot,ledger,
                              EvidenceArchive(directory/"proof.sqlite3"),
                              load_membership=load,approved_policy_versions=(),
                              event_notifications=env.get("CP_EVENT_NOTIFICATION_RECOVERY_ENABLED")=="true",
                              weekly_observation=observe_weekly if weekly_enabled else None,
-                             ca_observation=observe_achievements if ca_enabled else None)
+                             ca_observation=observe_achievements if ca_enabled else None,
+                             pb_observation=observe_personal_bests if pb_enabled else None)
         runtime.lease=lease
         return runtime
     except BaseException:
