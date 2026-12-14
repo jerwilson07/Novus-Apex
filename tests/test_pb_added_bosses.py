@@ -30,7 +30,7 @@ class AddedBossesLayoutTests(TestCase):
         self.assertEqual(divider.items[0].media.url, bot.PB_DIRECTORY_DIVIDER_URL)
         self.assertIsNone(divider.items[0].description)
         asset = Path(bot.__file__).parent / "assets" / "pb-directory-divider.png"
-        with Image.open(asset) as spacer, Image.open(bot.PB_BANNER_GIF) as banner:
+        with Image.open(asset) as spacer, Image.open(bot.PB_BANNER_WEBP) as banner:
             self.assertEqual(spacer.width, banner.width)
             self.assertLessEqual(spacer.height, 16)
 
@@ -61,7 +61,7 @@ class AddedBossesLayoutTests(TestCase):
         self.assertEqual([s for s in first_part.splitlines() if s.startswith("### ")],
                          ["### Minigames","### Raids","### Slayer Bosses"])
         self.assertEqual([s for s in second_part.splitlines() if s.startswith("### ")],
-                         ["### Bosses","### DT2 Bosses"])
+                         ["### Solo & Duo Bosses","### DT2 Bosses"])
         for name,url in links.items():
             comes_first = name in bot.PB_DIRECTORY_FIRST_ACTIVITIES
             part,other = (first_part,second_part) if comes_first else (second_part,first_part)
@@ -97,7 +97,7 @@ class AddedBossesLayoutTests(TestCase):
                     "The Hueycoatl": "<:Huey:1533163524858183860>"}
         for name, emoji in expected.items():
             self.assertIn(f"{emoji} [{name}]({links[name]})", body)
-        boss_lines = body.split("### Bosses\n", 1)[1].split("### DT2 Bosses", 1)[0].splitlines()
+        boss_lines = body.split("### Solo & Duo Bosses\n", 1)[1].split("### DT2 Bosses", 1)[0].splitlines()
         labels = [line.split("[", 1)[1].split("]", 1)[0] for line in boss_lines]
         self.assertEqual(labels, sorted(labels, key=str.casefold))
         self.assertEqual(set(bot.PB_DIRECTORY_ORDER), set(links))
@@ -194,7 +194,7 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
     async def test_modal_enforces_roster_sizes_and_saves_the_exact_bracket(self):
         for name, variant, size in BRACKETS:
             with self.subTest(boss=name, variant=variant):
-                i = SimpleNamespace(guild_id=123, user=SimpleNamespace(id=999),
+                i = SimpleNamespace(id=999001, guild_id=123, user=SimpleNamespace(id=999),
                                     response=SimpleNamespace(send_message=AsyncMock(), defer=AsyncMock()),
                                     followup=SimpleNamespace(send=AsyncMock()))
                 db = SimpleNamespace(add_once=AsyncMock(return_value=(7,True)), attach_review=AsyncMock(),
@@ -202,16 +202,17 @@ class AddedBossesIntegrationTests(IsolatedAsyncioTestCase):
                 channel = SimpleNamespace(id=1, send=AsyncMock(return_value=SimpleNamespace(id=2)))
                 players = [SimpleNamespace(id=100+k, display_name=f"Player {k}") for k in range(size+1)]
                 with (patch.object(bot, "store", db), patch.object(bot.bot, "get_channel", return_value=channel),
-                      patch.object(bot.Review, "make", new_callable=AsyncMock),
+                      patch.object(bot, "ensure_review_delivery", new_callable=AsyncMock, return_value=True) as delivery,
                       patch.object(bot, "datetime", wraps=datetime) as clock):
                     clock.now.return_value = datetime(2026, 11, 19, tzinfo=timezone.utc)
                     await bot.submit(i, "Bosses", name, variant, "46.80", "11/11/2026",
                                      players, proof="https://example.com/proof.png")
-                    self.assertIn(f"Expected {size}", i.response.send_message.await_args.args[0])
+                    self.assertIn(f"Expected {size}", i.response.send_message.await_args.kwargs["embed"].description)
                     db.add_once.assert_not_awaited()
                     await bot.submit(i, "Bosses", name, variant, "46.80", "11/11/2026",
                                      players[:size], proof="https://example.com/proof.png")
                     db.add_once.assert_awaited_once()
+                    delivery.assert_awaited_once_with(7)
                     self.assertEqual(db.add_once.await_args.args[3:6], ("Bosses", name, variant))
                     self.assertEqual(db.add_once.await_args.args[7],
                                      ",".join(str(p.id) for p in players[:size]))

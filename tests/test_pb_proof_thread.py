@@ -83,7 +83,7 @@ class ProofThreadTests(unittest.IsolatedAsyncioTestCase):
             old.edit = AsyncMock(return_value=bot_message(bot.Review(r)))
             review = NS(fetch_message=AsyncMock(return_value=old))
             with (patch.object(bot, "REVIEW_ID", 17),
-                  patch.object(bot, "bot", NS(user=NS(id=5), get_channel=lambda _: review)),
+                  patch.object(bot, "bot", NS(user=NS(id=5), get_channel=lambda _: review, guilds=[])),
                   patch.object(bot.store, "all", new=AsyncMock(return_value=[r])),
                   patch.object(bot.store, "mark_proof_button_card", new=AsyncMock()) as mark,
                   patch.object(bot, "cache_proof_from_thread", new=AsyncMock(return_value=False)) as stage,

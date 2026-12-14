@@ -10,7 +10,9 @@ from discord.ext import commands
 from dotenv import load_dotenv
 from novus_logging import check, notice, bind_novus_ui, start_check_migration
 from novus_logging import (LoggedCommandTree, LoggedModal, LoggedView, configure_logging,
-                           report_interaction_error, handle_interaction_error, start_logged_task)
+                           handle_interaction_error, start_logged_task)
+from novus_artwork import PB_BANNER_WEBP, PB_BANNER_URL, PB_DIRECTORY_DIVIDER_URL
+from novus_brand_palette import BLUE as NOVUS_BLUE, CHAMPAGNE
 from novus_config import (GUILD_ID as NOVUS_GUILD_ID, GENERAL_CHAT_ID as DEFAULT_GENERAL_CHAT_ID,
                           COUNCIL_IDS, NOVUS_ADDED_BOSS_EMOJIS, NOVUS_PB_TROPHY_IDS)
 from proof_archive import (
@@ -31,16 +33,13 @@ REVIEW_ID=int(os.getenv("REVIEW_CHANNEL_ID","0"))
 GENERAL_CHAT_ID=int(os.getenv("PB_GENERAL_CHAT_CHANNEL_ID",str(DEFAULT_GENERAL_CHAT_ID)))
 DBPATH=os.getenv("DATABASE_PATH","novus_pb.sqlite3")
 STAFF_ROLES={int(s) for s in os.getenv("STAFF_ROLE_IDS","").split(",") if s.strip().isdigit()}
-GOLD=0xEAC17B
-BLUE=0x57B7FF
-RED=0xD94A4A
-# Use the uploaded animation when present in the deployed repository.
-# PB_BANNER_URL can override this with another public GIF URL.
-PB_BANNER_GIF=Path(__file__).parent / "assets" / "novus_pb_banner.gif"
-PB_BANNER_STATIC="https://raw.githubusercontent.com/jerwilson07/Novus-PB-Board/e56d115997dde7d1696ef4c535ce366da87ba84b/assets/novus_pb_banner.jpg"
-PB_BANNER_ANIMATED="https://raw.githubusercontent.com/jerwilson07/Novus-PB-Board/main/assets/novus_pb_banner.gif"
-PB_BANNER_URL=os.getenv("PB_BANNER_URL") or (PB_BANNER_ANIMATED if PB_BANNER_GIF.is_file() else PB_BANNER_STATIC)
-PB_DIRECTORY_DIVIDER_URL="https://raw.githubusercontent.com/jerwilson07/Novus-PB-Board/main/assets/pb-directory-divider.png"
+GOLD=CHAMPAGNE
+from apex_branding import load_branding, DEFAULT_ACCENT, live_accent
+TOP10_ACCENT=DEFAULT_ACCENT
+BLUE=NOVUS_BLUE
+PB_CARD_CYAN=NOVUS_BLUE
+RED=0xFF626A
+# The canonical banner lives in Apex; never fall back to superseded artwork.
 REGULAR_RAID_SIZES=("Solo","Duo","Trio","4-Man","5-Man")
 SHARED_SIZE_RAIDS=("The Fractured Archive","Theatre of Blood","Chambers of Xeric")
 RAIDS={
@@ -938,11 +937,18 @@ intents=discord.Intents.default()
 intents.members=True  # Enabled in Discord Developer Portal for complete permission audits.
 class PB(commands.Bot):
  async def setup_hook(self):
+  global TOP10_ACCENT
   await store.open()
-  await onyx_sandbox.init()
-  self.add_view(OnyxPanel(onyx_sandbox))
-  for row in await store.all("SELECT id FROM bingo_test_onyx_claims WHERE status='pending'"):
-   self.add_view(OnyxClaimReviewView(row["id"]))
+  # Back up only the existing database on the persistent volume.
+  if Path(DBPATH).is_absolute() and Path(DBPATH).resolve().is_relative_to(Path('/data')) and os.path.ismount('/data'):
+   from novus_db_backup import run_backups
+   self._db_backup_task=start_logged_task(run_backups([DBPATH]),name="apex-db-backup")
+  try:
+   revision,TOP10_ACCENT=await asyncio.to_thread(
+    load_branding,DBPATH,Path(__file__).with_name("apex_branding.json"))
+   logging.info("Apex Top 10 branding revision=%s accent=#%06X",revision,TOP10_ACCENT)
+  except Exception:
+   logging.exception("Apex branding storage unavailable; using compiled default")
   # Install diary before syncing application commands.
   from diary import install as install_diary
   await install_diary(self,store,fmt,show_record_proof,diary_proof_link,refresh_diary_proofs)
@@ -958,18 +964,18 @@ class PB(commands.Bot):
   else:await self.tree.sync()
 
  async def close(self):
-  drop_task=getattr(onyx_sandbox,"drop_task",None)
-  if drop_task:
-   drop_task.cancel()
-   await asyncio.gather(drop_task,return_exceptions=True)
-  milestone_task=getattr(self,"_bingo_milestone_task",None)
-  if milestone_task:
-   milestone_task.cancel()
-   await asyncio.gather(milestone_task,return_exceptions=True)
-  registration_task=getattr(self,"_bingo_registration_task",None)
-  if registration_task:
-   registration_task.cancel()
-   await asyncio.gather(registration_task,return_exceptions=True)
+  health_task=getattr(self,"_scheduler_health_task",None)
+  if health_task:
+   health_task.cancel()
+   await asyncio.gather(health_task,return_exceptions=True)
+  daily_task=getattr(self,"_daily_pb_cleanup_task",None)
+  if daily_task:
+   daily_task.cancel()
+   await asyncio.gather(daily_task,return_exceptions=True)
+  backup_task=getattr(self,"_db_backup_task",None)
+  if backup_task:
+   backup_task.cancel()
+   await asyncio.gather(backup_task,return_exceptions=True)
   task=getattr(self,"_proof_links_task",None)
   if task:
    task.cancel()
@@ -1271,6 +1277,46 @@ async def edit_if_changed(message, **kwargs):
   pass
  return await message.edit(**kwargs)
 
+def normalize_verified_podium_media(value,source,filename):
+ # Rewrite only the exact CDN URL whose bytes have been verified.
+ if isinstance(value,list):
+  return [normalize_verified_podium_media(v,source,filename) for v in value]
+ if isinstance(value,dict):
+  return {k:(f"attachment://{filename}" if k=="url" and v==source else normalize_verified_podium_media(v,source,filename))
+          for k,v in value.items()}
+ return value
+
+async def refresh_top10_if_changed(message,view):
+ # Preserve the existing message and uploaded media when absolutely identical.
+ # Missing or uncertain readback falls through to the usual verified update.
+ try:
+  if message.author.id==bot.user.id and not message.webhook_id:
+   if view.podium_image is None:
+    if not any(a.filename in PODIUM_ATTACHMENTS for a in message.attachments) and podium_gallery_tile(ui.LayoutView.from_message(message)) is None:
+     return await edit_if_changed(message,view=view,allowed_mentions=discord.AllowedMentions.none())
+   else:
+    old_view=ui.LayoutView.from_message(message)
+    tile=podium_gallery_tile(old_view)
+    if tile is not None:
+     source=tile.media.url
+     parsed=urlparse(source)
+     if (parsed.scheme=="https" and parsed.hostname=="cdn.discordapp.com" and not parsed.username and not parsed.password
+         and parsed.path.startswith("/attachments/") and podium_attachment_name(source)==view.podium_filename):
+      actual=normalize_verified_podium_media([c.to_dict() for c in message.components],source,view.podium_filename)
+      if comparable_components(actual)==comparable_components(view.to_components()):
+       picture=await asyncio.wait_for(bot.http.get_from_cdn(source),timeout=8)
+       if picture==view.podium_image:
+        return message
+ except (AttributeError,TypeError,ValueError,discord.DiscordException,aiohttp.ClientError,TimeoutError):
+  logging.debug("Top 10 unchanged check unavailable; using normal refresh",exc_info=True)
+ return await message.edit(**view.edit_options(message),allowed_mentions=discord.AllowedMentions.none())
+
+async def paced_top10_refresh(message,view):
+ result=await refresh_top10_if_changed(message,view)
+ if result is not message:
+  await asyncio.sleep(2.0)
+ return result
+
 async def paced_startup_edit(message, **kwargs):
  # Leave headroom for other bots and skip identical persisted content.
  result=await edit_if_changed(message,**kwargs)
@@ -1299,2043 +1345,6 @@ async def resolve_royal_titans_35_partner(guild):
  ):
   royal_titans_35_partner_id=member.id
 
-async def post_bingo_council_preview():
- """One-time council-only concept card; no live event state or public changes."""
- from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
- op="novus_bingo_2027_council_concept_v1"
- if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
-  return
- channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
- guild=getattr(channel,"guild",None)
- if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:
-  logging.warning("Bingo concept withheld: council channel identity unavailable")
-  return
- # Fail closed if ordinary members, trial members, guests, or other nonstaff
- # roles are permitted to view the target. Never modify channel permissions.
- if channel.permissions_for(guild.default_role).view_channel:
-  logging.warning("Bingo concept withheld: council channel is visible to everyone")
-  return
- for role in guild.roles:
-  if role.id in STAFF_IDS or role.is_bot_managed():
-   continue
-  if channel.permissions_for(role).view_channel:
-   logging.warning("Bingo concept withheld: nonstaff role can view council channel role=%s",role.id)
-   return
- for target,overwrite in channel.overwrites.items():
-  if overwrite.view_channel is not True or isinstance(target,discord.Role):
-   continue
-  if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):
-   logging.warning("Bingo concept withheld: unverified member-level visibility")
-   return
- if not guild.me or not channel.permissions_for(guild.me).send_messages or not channel.permissions_for(guild.me).read_message_history:
-  logging.warning("Bingo concept withheld: bot lacks council channel permissions")
-  return
- title="✦ NOVUS BINGO 2027 | Council concept"
- async for previous in channel.history(limit=150):
-  if previous.author.id==bot.user.id and previous.embeds and previous.embeds[0].title==title:
-   async with store.lock:
-    await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
-    await store.conn.commit()
-   return
- def card(title,description,color=GOLD):
-  e=discord.Embed(title=title,description=description,color=color)
-  e.remove_footer()
-  return e
- overview=card(title,
-  "**Proposal only.** Google Forms stays as registration; Discord handles the event if Council approves. "
-  "No sign-ups, scores, roles, channels or scheduled reveals are active.\n\n"
-  "**Registration snapshot:** 20 responses in supplied PDF • not live\n"
-  "**Board:** 6 × 6 • 36 main tiles • 10 days\n"
-  "**Staff controls:** import → match RSNs → suggest balanced teams → approve rosters. "
-  "Use playtime, time zone, gear and PvM capability; staff can override.\n"
-  "**Scoring:** 1,285 board + 120 bounties + 50 megarare + 495 pets + 30 milestone + 20 bingo = **2,000 max**.")
- board=card("01 | Team dashboard · Example only",
-  "**Team A** • 6/36 main tiles • **262 / 2,000 points**\n"
-  "🟩 Completed  🟨 Pending proof  ⬛ Open\n\n"
-  "🟩01 🟩02 🟩03 🟩04 🟩05 🟩06\n"
-  "⬛07 🟨08 ⬛09 ⬛10 ⬛11 ⬛12\n"
-  "⬛13 ⬛14 ⬛15 ⬛16 ⬛17 ⬛18\n"
-  "⬛19 ⬛20 ⬛21 ⬛22 ⬛23 ⬛24\n"
-  "⬛25 ⬛26 ⬛27 ⬛28 ⬛29 ⬛30\n"
-  "⬛31 ⬛32 ⬛33 ⬛34 ⬛35 ⬛36\n\n"
-  "**Main board:** 215 pts • **First line:** +20\n"
-  "**Daily bounty:** +12 • **Pet bonus:** +15\n"
-  "Proposed live board: original Novus artwork with tile state overlays, updated in the same Discord message.",BLUE)
- review=card("02 | Staff proof review · Example only",
-  "**Tile 08 • The King’s Ransom** (30 pts)\n"
-  "**Team A** • Demo submission • 4/5 perfect kills verified\n"
-  "Evidence: screenshot or qualifying drop notification (placeholder)\n"
-  "Staff checks event timestamp, account, source and duplicate evidence. "
-  "Approve progress, reject with reason, or request proof. Award points only once tile requirements are met.\n\n"
-  "**Automation:** WOM for KC deltas; Dink for loot/CA evidence where available; manual proof for timing, team size and special mechanics. "
-  "No automated final credit from unverified notifications.",BLUE)
- standings=card("03 | Standings & daily bounty · Example only",
-  "🥇 **Team A** — 262 pts • 6/36\n"
-  "🥈 **Team B** — 175 pts • 5/36\n"
-  "🥉 **Team C** — 120 pts • 3/36\n\n"
-  "**Secret bounty:** 🔒 Locked until scheduled reveal\n"
-  "Reveal only the current objective; preserve event-window evidence, first-to-finish rules and staff verification.\n\n"
-  "**Before activation:** final rules, exact dates/time zone, pet exclusions, stacking/tie rules, "
-  "and the linked response Sheet. The board is provisional; sample teams and scores are fictional.")
- preview=discord.ui.View(timeout=None)
- for label,style in (("Import registrations",discord.ButtonStyle.secondary),("View team board",discord.ButtonStyle.primary),
-                     ("Submit proof",discord.ButtonStyle.success),("Approve / reject",discord.ButtonStyle.secondary)):
-  preview.add_item(discord.ui.Button(label=label,style=style,disabled=True,custom_id="bingo:concept:"+label.split()[0].lower()))
- sent=await channel.send(embeds=[overview,board,review,standings],view=preview,allowed_mentions=discord.AllowedMentions.none())
- confirmed=await channel.fetch_message(sent.id)
- if confirmed.author.id!=bot.user.id or len(confirmed.embeds)!=4 or confirmed.embeds[0].title!=title:
-  logging.warning("Bingo council concept delivery could not be verified message=%s",sent.id)
-  return
- async with store.lock:
-  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
-  await store.conn.commit()
- logging.info("Bingo council-only concept verified channel=%s message=%s",channel.id,sent.id)
-
-
-def render_bingo_preview(art, version, completed, pending):
- """Deterministic image renderer; immutable artwork and independent tile states."""
- from PIL import Image, ImageDraw, ImageFont
- base=Image.open(BytesIO(art)).convert("RGBA")
- if base.size not in ((1536,864),(1536,865)):
-  raise ValueError("Unexpected bingo board dimensions")
- # Pixel-aligned bounds from the two supplied 6×6 boards.
- if version==3:
-  xs=[(65,296),(303,534),(539,766),(772,1001),(1006,1237),(1242,1475)]
-  ys=[(181,274),(278,367),(374,463),(469,554),(560,645),(650,744)]
- else:
-  xs=[(68,297),(304,533),(539,768),(774,1001),(1007,1236),(1242,1474)]
-  ys=[(182,279),(286,378),(383,474),(479,569),(576,663),(670,755)]
- overlay=Image.new("RGBA",base.size)
- draw=ImageDraw.Draw(overlay)
- for index in completed|pending:
-  if not 1<=index<=36:
-   raise ValueError("Invalid tile number")
-  row,col=divmod(index-1,6)
-  x0,x1=xs[col];y0,y1=ys[row]
-  green=index in completed
-  rgb=(88,240,168) if green else (255,208,89)
-  draw.rounded_rectangle((x0+2,y0+2,x1-2,y1-2),radius=12,fill=(*rgb,20),outline=(*rgb,255),width=4)
-  # Place the status seal on the lower left frame, outside the objective text.
-  cx,cy=x0+14,y1-3
-  draw.ellipse((cx-11,cy-11,cx+11,cy+11),fill=(8,22,28,255),outline=(*rgb,255),width=2)
-  if green:
-   draw.line([(cx-5,cy),(cx-1,cy+4),(cx+6,cy-5)],fill=(*rgb,255),width=3,joint="curve")
-  else:
-   draw.line([(cx,cy-6),(cx,cy),(cx+4,cy+3)],fill=(*rgb,255),width=2)
- result=Image.alpha_composite(base,overlay).convert("RGB")
- output=BytesIO()
- result.save(output,format="PNG",optimize=True)
- output.seek(0)
- return output
-
-
-def render_bingo_concept_fallback():
- """Standalone draft board for Council when original art is not accessible."""
- from PIL import Image,ImageDraw,ImageFont
- W,H=1800,1190
- im=Image.new("RGB",(W,H),(8,16,29))
- d=ImageDraw.Draw(im)
- for y in range(H):
-  t=1-abs(y-H/2)/(H/2)
-  d.line((0,y,W,y),fill=(8+int(t*5),16+int(t*8),29+int(t*15)))
- def font(sz,bold=False):
-  for name in (("DejaVuSans-Bold.ttf","LiberationSans-Bold.ttf") if bold else ("DejaVuSans.ttf","LiberationSans-Regular.ttf")):
-   try:return ImageFont.truetype(name,sz)
-   except OSError:pass
-  return ImageFont.load_default(size=sz)
- gold=(239,194,116); white=(237,243,251); muted=(154,173,198)
- d.rounded_rectangle((23,23,W-23,H-23),radius=28,outline=(106,80,46),width=2)
- d.text((W//2,48),"N O V U S  •  B I N G O  2 0 2 7",font=font(38,True),fill=gold,anchor="mt")
- d.text((W//2,103),"TEAM A  /  DEMONSTRATION BOARD",font=font(22,True),fill=white,anchor="mt")
- d.text((W//2,140),"6 / 36 tiles    •    262 / 2,000 points    •    10-day event",font=font(24),fill=muted,anchor="mt")
- tiles=[
- ("Crystal Clear","Crystal tool seed from Zalcano",20,"b"),
- ("Novus Raid Marathon","300 individual raid KC; 25 per raid",45,"p"),
- ("Spoils of the Colosseum","Two Colosseum uniques: Echo, Sunfire armor or Tonalztics",35,"a"),
- ("The Glory of Sol","3 sub-27:00 OR 6 sub-30:00",50,"p"),
- ("The Voidwaker Hunt","Collect blade + hilt + gem",35,"a"),
- ("Three Kings, Three Rings","Qualifying ring from each of Rex, Prime and Supreme",30,"g"),
- ("Both Sides of the Archive","Full TFA, left route AND right route",30,"g"),
- ("The King's Ransom","5 Perfect Maggot Kings OR one major unique",30,"g"),
- ("God Wars Collection II","Zilyana OR K'ril: all uniques minus hilt OR hilt",30,"g"),
- ("Oathbound","One Oathplate piece; Yama drop or event-earned lockbox",30,"g"),
- ("Hook, Line & Sinker","Broken dragon hook from Sailing",20,"b"),
- ("Echoes of the Empire","Awakener's orb from all 4 DT2 bosses",35,"a"),
- ("Race Against Zuk","3 members: Inferno sub-90:00",50,"p"),
- ("God Wars Collection I","Graardor OR Kree: full armor set or hilt",30,"g"),
- ("The Pharaoh's Challenge","6 members: 450+ ToA",50,"p"),
- ("Muspah's Revenge","Three Venator shard drops from Phantom Muspah",45,"p"),
- ("Roclave's Hell","40 BA High Gambles, any teammates",35,"a"),
- ("Fractured Perfection","3 deathless TFA clears; 4+ teammates",40,"a"),
- ("Nightmare Fuel","3 players × 20 Phosani KC",30,"g"),
- ("Tormented Greenlog","Tormented synapse AND Burning claw",35,"a"),
- ("The Pact Makers","3 distinct solo Yama sigil contracts",50,"p"),
- ("Rapid Succession","5 players: DKs within 9 seconds",30,"g"),
- ("Olm's Treasure","4 distinct CoX purples; max 2 prayer scrolls",30,"g"),
- ("Almost a Full Moon","Two Moons armor drops AND one weapon drop",45,"p"),
- ("Why Fletch?","5 players × 10 Wintertodt KC",20,"b"),
- ("Awakened Reckoning","2 DIFFERENT awakened DT2 bosses",40,"a"),
- ("Purple Rain","1 qualifying unique from EACH raid",40,"a"),
- ("Doom's Treasure","Doom: cloth, Eye of Ayak OR Avernic treads",25,"b"),
- ("Ancient Treasury","2 Nex equipment unique drops",35,"a"),
- ("Fire and Ice","One fire crown (Branda) AND one ice crown (Eldric)",30,"g"),
- ("Jad's Speed Academy","3 sub-26:30 OR 6 sub-30:00",45,"p"),
- ("Climbing the Boss Ladder","5 players each 5 KC × 7 bosses",45,"p"),
- ("Serpentine Collection","Two different Zulrah gear uniques (no pet)",30,"g"),
- ("Into the Abyss","6 delve 8+, incl. 2 delve 12+",50,"p"),
- ("Ancient Treasures","Two DT2 vestige or Soulreaper axe-piece drops",35,"a"),
- ("Sweet Dreams","One Nightmare / Phosani equipment or orb unique",30,"g")]
- palette={"b":((15,36,60),(63,132,199)),"p":((39,24,57),(152,81,190)),"a":((43,33,24),(170,121,56)),"g":((14,43,39),(55,140,113))}
- def lines_for(text,f,max_width):
-  out=[]; line=""
-  for word in text.split():
-   trial=(line+" "+word).strip()
-   if line and d.textlength(trial,font=f)>max_width:
-    out.append(line);line=word
-   else:line=trial
-  return out+[line]
- for i,(title,desc,pts,kind) in enumerate(tiles):
-  row,col=divmod(i,6);x=46+col*286;y=190+row*151
-  fill,border=palette[kind]
-  done=i<6; pending=i==7
-  if done:border=(89,229,159)
-  elif pending:border=(255,205,94)
-  d.rounded_rectangle((x,y,x+276,y+141),radius=14,fill=fill,outline=border,width=4 if done or pending else 2)
-  d.text((x+12,y+12),f"{i+1:02}",font=font(18,True),fill=border)
-  title_font=font(19,True); yy=y+10
-  for line in lines_for(title,title_font,222):
-   d.text((x+45,yy),line,font=title_font,fill=white);yy+=22
-  desc_font=font(17)
-  for line in lines_for(desc,desc_font,250):
-   d.text((x+12,yy+5),line,font=desc_font,fill=muted);yy+=20
-  d.rounded_rectangle((x+208,y+111,x+264,y+132),radius=8,fill=gold)
-  d.text((x+236,y+121),str(pts)+" pts",font=font(13,True),fill=(24,22,20),anchor="mm")
-  if done or pending:
-   label="COMPLETE" if done else "PENDING"
-   d.text((x+12,y+115),label,font=font(13,True),fill=border)
- d.text((W//2,1124),"GREEN = COMPLETED     •     GOLD STATUS = PENDING     •     ORIGINAL DIFFICULTY COLORS = OPEN",font=font(19,True),fill=muted,anchor="mt")
- d.text((W//2,1155),"COUNCIL CONCEPT ONLY  /  Illustrative progress  /  Final artwork pending",font=font(16),fill=gold,anchor="mt")
- out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
-
-
-async def update_bingo_council_board_preview():
- """Repost the complete concise concept, verify it, then delete only the original bot post."""
- from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
- op="novus_bingo_council_repost_v2"
- if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
-  return
- channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
- guild=getattr(channel,"guild",None)
- if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:
-  return
- if channel.permissions_for(guild.default_role).view_channel:
-  return
- for role in guild.roles:
-  if role.id not in STAFF_IDS and not role.is_bot_managed() and channel.permissions_for(role).view_channel:
-   return
- for target,overwrite in channel.overwrites.items():
-  if overwrite.view_channel is True and not isinstance(target,discord.Role):
-   if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):
-    return
- if not guild.me:return
- perms=channel.permissions_for(guild.me)
- if not (perms.read_message_history and perms.attach_files and perms.send_messages and perms.embed_links):return
- old_id=1577052971726930064
- old=None
- try:old=await channel.fetch_message(old_id)
- except discord.NotFound:pass
- if old and (old.author.id!=bot.user.id or not old.embeds or old.embeds[0].title!="✦ NOVUS BINGO 2027 | Council concept"):
-  return
- title="✦ NOVUS BINGO 2027 · Council preview"
- replacement=None
- async for candidate in channel.history(limit=150):
-  if candidate.author.id==bot.user.id and candidate.embeds and candidate.embeds[0].title==title and any(a.filename=="novus_bingo_team_preview.png" for a in candidate.attachments):
-   replacement=candidate;break
- if not replacement:
-  known={"381af51fa9ed46ed82b3451212a040d2b9b5ab4cabcafb4435250ef9ecad4543":2,
-         "8d5de91231f06811cde80c1d1142772ce87b25f8ec2089b01b10ce3c8db94a27":3}
-  found={}
-  async for candidate in channel.history(limit=400):
-   if candidate.author.bot or (candidate.author.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in getattr(candidate.author,"roles",[]))):continue
-   for attachment in candidate.attachments:
-    if not attachment.filename.lower().endswith((".jpg",".jpeg",".png")) or not 100000<=attachment.size<=3000000:continue
-    if attachment.width!=1536 or attachment.height not in (864,865):continue
-    art=await attachment.read()
-    version=known.get(hashlib.sha256(art).hexdigest())
-    if version:found[version]=art
-   if 3 in found:break
-  if found:
-   version=max(found); image=render_bingo_preview(found[version],version,set(range(1,7)),{8})
-   art_note="Original artwork · Sample progress"
-  else:
-   image=render_bingo_concept_fallback()
-   art_note="Draft artwork · Original board attachment not available to Apex"
-  def card(t,d,col=GOLD):
-   return discord.Embed(title=t,description=d,color=col)
-  overview=card(title,"*Private proposal · Not a live event*\n\n**20 registrations** · Google Form PDF snapshot\n**36 tiles** · 10 days · **2,000 max points**\n\nGoogle Forms stays for sign-ups. Apex handles team balancing, boards, proof and scoring if approved.")
-  board=card("TEAM A  |  Board preview","**262 pts** · 6/36 tiles\n215 board + 20 bingo + 12 bounty + 15 pet\n\n"+art_note,BLUE)
-  board.set_image(url="attachment://novus_bingo_team_preview.png")
-  standings=card("LIVE STANDINGS  |  Example","🥇 **Team A** · 262 pts · 6/36\n🥈 **Team B** · 175 pts · 5/36\n🥉 **Team C** · 120 pts · 3/36\n\n🔒 Daily bounty locked until reveal.",GOLD)
-  workflow=card("STAFF WORKFLOW","**Proof example:** Tile 08 · King's Ransom · 4/5 verified\nSubmit → Review → Award on completion\n\nWOM / Dink assist with evidence; staff verify special objectives.\n\n*Before launch: final rules, dates, bonus exclusions and linked response Sheet.*",BLUE)
-  workflow.remove_footer()
-  view=discord.ui.View(timeout=None)
-  for label,style in (("Team board",discord.ButtonStyle.primary),("Submit proof",discord.ButtonStyle.success),("Staff review",discord.ButtonStyle.secondary)):
-   view.add_item(discord.ui.Button(label=label,style=style,disabled=True,custom_id="bingo:concept:v2:"+label.split()[0].lower()))
-  replacement=await channel.send(embeds=[overview,board,standings,workflow],file=discord.File(image,filename="novus_bingo_team_preview.png"),view=view,allowed_mentions=discord.AllowedMentions.none())
- confirmed=None
- for _ in range(4):
-  current=await channel.fetch_message(replacement.id)
-  if current.author.id==bot.user.id and len(current.embeds)==4 and current.embeds[0].title==title and any(a.filename=="novus_bingo_team_preview.png" for a in current.attachments) and current.embeds[1].image.url:
-   confirmed=current;break
-  await asyncio.sleep(2)
- if not confirmed:
-  logging.warning("Bingo concept repost unverified; old post retained")
-  return
- if old:
-  await old.delete()
-  try:
-   await channel.fetch_message(old_id)
-   logging.warning("Bingo old concept deletion not verified")
-   return
-  except discord.NotFound:pass
- async with store.lock:
-  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
-  await store.conn.commit()
- logging.info("Bingo council concept repost verified message=%s old_removed=%s",confirmed.id,old_id)
-
-
-async def remove_superseded_bingo_council_concept():
- """Explicit staff request: remove only the original 3:05 PM Council preview."""
- from novus_config import COUNCIL_CHAT_ID
- op="novus_bingo_council_remove_old_explicit_v1"
- if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
-  return
- channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
- if not isinstance(channel,discord.TextChannel) or channel.guild.id!=NOVUS_GUILD_ID:
-  logging.warning("Bingo old preview deletion skipped: wrong channel")
-  return
- old_id=1577052971726930064
- try:
-  old=await channel.fetch_message(old_id)
- except discord.NotFound:
-  old=None
- if old:
-  if old.author.id!=bot.user.id or not old.embeds or old.embeds[0].title!="✦ NOVUS BINGO 2027 | Council concept":
-   logging.warning("Bingo old preview deletion skipped: identity mismatch")
-   return
-  await old.delete()
-  for _ in range(4):
-   try:await channel.fetch_message(old_id)
-   except discord.NotFound:break
-   await asyncio.sleep(2)
-  else:
-   logging.warning("Bingo old preview deletion not verified")
-   return
- async with store.lock:
-  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
-  await store.conn.commit()
- logging.info("Bingo original Council concept absent verified channel=%s message=%s",channel.id,old_id)
-
-
-async def post_bingo_registration_council_snapshot():
- """Explicit one-time Council report; aggregate numbers only, no participant details."""
- from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
- op="novus_bingo_registration_council_snapshot_20261130_v1"
- if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):
-  return
- channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
- guild=getattr(channel,"guild",None)
- if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:
-  return
- if channel.permissions_for(guild.default_role).view_channel:
-  logging.warning("Bingo registration report withheld: public Council channel")
-  return
- for role in guild.roles:
-  if role.id not in STAFF_IDS and not role.is_bot_managed() and channel.permissions_for(role).view_channel:
-   logging.warning("Bingo registration report withheld: nonstaff visibility")
-   return
- for target,overwrite in channel.overwrites.items():
-  if overwrite.view_channel is True and not isinstance(target,discord.Role):
-   if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):
-    logging.warning("Bingo registration report withheld: unexpected member visibility")
-    return
- if not guild.me:return
- perms=channel.permissions_for(guild.me)
- if not (perms.send_messages and perms.embed_links and perms.read_message_history):return
- title="✦ NOVUS BINGO 2027 | Registration snapshot"
- footer="Novus Apex - Bingo Snapshot"
- existing=None
- async for msg in channel.history(limit=150):
-  if msg.author.id==bot.user.id and msg.embeds and msg.embeds[0].title==title and msg.embeds[0].footer.text==footer:
-   existing=msg;break
- if existing:
-  message=existing
- else:
-  embed=discord.Embed(title=title,description="**21 registered** · 21 unique RSNs · 0 duplicates\nLatest response: Nov 30, 3:05 PM EST",color=GOLD)
-  embed.add_field(name="Account type",value="Main **15** · Ironman **6**\nHardcore / Ultimate **0 / 0**",inline=True)
-  embed.add_field(name="Weekly playtime",value="0–5h **1** · 5–10h **2**\n10–20h **7** · 20+h **11**",inline=True)
-  embed.add_field(name="Gear level",value="Midgame **7**\nMidgame–Endgame **8**\nEndgame **6**",inline=False)
-  embed.add_field(name="Time zone",value="CST **9** · EST **5** · PST **2**\nGMT **3** · GMT+2 **1** · IST **1**",inline=False)
-  embed.add_field(name="Self-rated PvM ability (1–10)",value="1: **1** · 2: **1** · 3: **0** · 4: **0** · 5: **2**\n6: **8** · 7: **2** · 8: **6** · 9: **1** · 10: **0**\n**17/21** rate themselves 6 or above.",inline=False)
-  embed.add_field(name="Content feedback",value="Preferred content: **18** answered · **3** blank\nAvoided content: **16** answered · **5** blank\nRaid/boss variety is a recurring preference; skilling, pre-stacking and very rare RNG gates recur as concerns. Free-text themes are qualitative.",inline=False)
-  embed.set_footer(text=footer)
-  message=await channel.send(embed=embed,allowed_mentions=discord.AllowedMentions.none())
- confirmed=await channel.fetch_message(message.id)
- if confirmed.author.id!=bot.user.id or not confirmed.embeds or confirmed.embeds[0].title!=title or confirmed.embeds[0].footer.text!=footer:
-  logging.warning("Bingo Council registration snapshot readback unverified message=%s",message.id)
-  return
- async with store.lock:
-  await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
-  await store.conn.commit()
- logging.info("Bingo Council registration snapshot verified channel=%s message=%s",channel.id,message.id)
-
-
-def render_bingo_registration_dashboard(entries, total_responses, stamp):
- """High-resolution report, generated from the private registration snapshot."""
- from PIL import Image, ImageDraw, ImageFont
- from collections import Counter
- W=1120
- def f(size,bold=False):
-  return ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",size)
- fg="#f2f4f8"; muted="#aeb7c7"; green="#69c6a2"; gold="#d9ad73"; track="#303641"
- def txt(x,y,t,size=26,color=fg,bold=False,anchor=None):
-  d.text((x,y),str(t),font=f(size,bold),fill=color,anchor=anchor)
- def norm(v):return " ".join(str(v).strip().casefold().split())
- n=len(entries)
- def bucket(key,fn=norm):return Counter(fn(e.get(key,"")) for e in entries)
- accounts=bucket("account_type")
- hours=bucket("weekly_hours",lambda v:norm(v).replace(" ","").replace("–","-"))
- gear=bucket("gear",lambda v:"mid-endgame" if norm(v).startswith("midgame-endgame") else "midgame" if norm(v).startswith("midgame") else "endgame" if norm(v).startswith("endgame") else "other")
- def level(v):
-  m=re.match(r"^\s*(10|[1-9])(?:\D|$)",str(v))
-  return int(m.group(1)) if m else 0
- pvm=bucket("pvm_rating",level)
- def tz(v):
-  v=norm(v).upper()
-  return {"USA CENTRAL":"CST","CENTRAL":"CST","US CENTRAL":"CST"}.get(v,v or "UNSPECIFIED")
- zones=bucket("timezone",tz)
- high=sum(pvm[k] for k in range(6,11))
- # Dynamic vertical layout, including unexpected categories.
- extra_account=sum(v for k,v in accounts.items() if k not in ("main","ironman","hardcore ironman","ultimate ironman"))
- show_special=bool(accounts["hardcore ironman"] or accounts["ultimate ironman"] or extra_account)
- account_shift=(84+42*bool(extra_account)) if show_special else 0
- extra_hours=sum(v for k,v in hours.items() if k not in ("0-5hours","5-10hours","10-20hours","20+hours"))
- hours_shift=42*bool(extra_hours)
- extra_gear=sum(v for k,v in gear.items() if k not in ("midgame","mid-endgame","endgame"))
- gear_shift=42*bool(extra_gear)
- unknown_pvm=pvm[0]
- shift=account_shift+hours_shift+gear_shift
- pvm_shift=42*bool(unknown_pvm)
- items=sorted(zones.items(),key=lambda x:(-x[1],x[0]))
- if len(items)>12:items=items[:11]+[("OTHER",sum(v for _,v in items[11:]))]
- zone_rows=(len(items)+2)//3
- zone_end=1260+shift+pvm_shift+65*zone_rows
- H=zone_end+128
- im=Image.new("RGB",(W,H),"#12151c")
- d=ImageDraw.Draw(im)
- d.rounded_rectangle((24,24,W-24,H-24),radius=30,fill="#1c212b",outline="#394252",width=2)
- txt(62,54,"✦  NOVUS BINGO 2027",38,gold,True)
- txt(64,107,"REGISTRATION OVERVIEW",21,muted,True)
- txt(W-64,115,stamp,20,muted,False,"ra")
- for x,w,label,value,color in [(64,310,"PARTICIPANTS",n,green),(405,310,"PVM RATING 6+",f"{high/n:.0%}" if n else "0%",fg),(746,310,"DUPLICATE RESPONSES",total_responses-n,fg)]:
-  d.rounded_rectangle((x,155,x+w,282),radius=18,fill="#262d38")
-  txt(x+20,175,label,18,muted,True);txt(x+20,208,value,49,color,True)
- def section(y,title):
-  txt(64,y,title,28,fg,True)
- def bars(y,items,color):
-  for label,v in items:
-   txt(64,y+1,label,26,fg)
-   x0,x1=408,986
-   d.rounded_rectangle((x0,y+10,x1,y+23),radius=6,fill=track)
-   if v and n:
-    d.rounded_rectangle((x0,y+10,x0+max(12,int((x1-x0)*v/n)),y+23),radius=6,fill=color)
-   txt(1055,y+2,v,28,fg,True,"ra")
-   y+=42
-  return y
- def extras(counter,known):
-  v=sum(counter.values())-sum(counter[k] for k in known)
-  return [("Other / unspecified",v)] if v else []
- section(311,"Account type")
- a=[("Main",accounts["main"]),("Ironman",accounts["ironman"]),("Hardcore Ironman",accounts["hardcore ironman"]),("Ultimate Ironman",accounts["ultimate ironman"])]
- av=extras(accounts,["main","ironman","hardcore ironman","ultimate ironman"])
- # Keep zero-value special account types in the same line, unless actually present.
- if not a[2][1] and not a[3][1] and not av:
-  a=a[:2];bars(357,a,green);txt(64,442,"Hardcore / Ultimate: 0 / 0",20,muted)
- else:bars(357,a+av,green)
- section(487+account_shift,"Weekly playtime")
- bars(533+account_shift,[("0–5 hours",hours["0-5hours"]),("5–10 hours",hours["5-10hours"]),("10–20 hours",hours["10-20hours"]),("20+ hours",hours["20+hours"])]+extras(hours,["0-5hours","5-10hours","10-20hours","20+hours"]),green)
- section(719+account_shift+hours_shift,"Gear level")
- bars(765+account_shift+hours_shift,[("Midgame",gear["midgame"]),("Mid–Endgame",gear["mid-endgame"]),("Endgame",gear["endgame"])]+extras(gear,["midgame","mid-endgame","endgame"]),gold)
- section(941+shift,"Self-reported PvM ability")
- base=1152+shift;maxv=max([1]+list(pvm.values()))
- for k in range(1,11):
-  x=77+(k-1)*101;v=pvm[k];h=round(v/maxv*122)
-  d.rounded_rectangle((x,base-max(h,3),x+65,base),radius=6,fill=green if k>=6 else "#929cab")
-  txt(x+32,base-max(h,3)-9,v,22,fg,True,"ms")
-  txt(x+32,base+12,k,22,muted,False,"mt")
- if unknown_pvm:txt(64,1190+shift,"Unspecified rating: "+str(unknown_pvm),20,muted)
- section(1215+shift+pvm_shift,"Time zones")
- for i,(label,value) in enumerate(items):
-  row,col=divmod(i,3);x=64+col*342;y=1260+shift+pvm_shift+row*65
-  d.rounded_rectangle((x,y,x+320,y+55),radius=12,fill="#262d38")
-  txt(x+16,y+16,label[:23],21,muted,True);txt(x+300,y+14,value,25,fg,True,"ra")
- preferred=sum(bool(str(e.get("preferred_content","")).strip()) for e in entries)
- avoided=sum(bool(str(e.get("avoided_content","")).strip()) for e in entries)
- txt(64,zone_end+8,f"Content feedback: {preferred} preferences  /  {avoided} exclusions",22,muted)
- d.line((64,zone_end+49,1056,zone_end+49),fill="#394252",width=2)
- txt(64,zone_end+68,"Novus Apex - Bingo Snapshot",19,gold,True)
- out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
-
-
-async def edit_bingo_registration_council_dashboard():
- """One-time restyle of the exact Council snapshot, with no new Discord posts."""
- from novus_config import COUNCIL_CHAT_ID,STAFF_IDS
- op="bingo_registration_council_dashboard_20261130_v1"
- if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):return
- channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
- guild=getattr(channel,"guild",None)
- if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:return
- if channel.permissions_for(guild.default_role).view_channel:return
- if any(r.id not in STAFF_IDS and not r.is_bot_managed() and channel.permissions_for(r).view_channel for r in guild.roles):return
- for target,overwrite in channel.overwrites.items():
-  if overwrite.view_channel is True and not isinstance(target,discord.Role):
-   if not isinstance(target,discord.Member) or (not target.bot and target.id!=guild.owner_id and not any(r.id in STAFF_IDS for r in target.roles)):return
- if not guild.me or not channel.permissions_for(guild.me).attach_files:return
- msg=await channel.fetch_message(1577086334189834283)
- if msg.author.id!=bot.user.id or not msg.embeds or msg.embeds[0].title!="✦ NOVUS BINGO 2027 | Registration snapshot":return
- # Wait for a successful snapshot rather than display stale or missing rows.
- for _ in range(12):
-  try:
-   meta=await store.one("SELECT * FROM bingo_registration_sync WHERE id=1")
-   if meta and (datetime.now(timezone.utc)-datetime.fromisoformat(meta["last_success"])).total_seconds()<120:
-    rows=await store.all("SELECT normalized_rsn,response_json,submitted_at,first_seen FROM bingo_registrations WHERE active=1")
-    if len(rows)==meta["response_count"]:break
-  except (aiosqlite.Error,ValueError):pass
-  await asyncio.sleep(5)
- else:
-  logging.warning("Bingo Council dashboard edit skipped: fresh snapshot unavailable");return
- from zoneinfo import ZoneInfo
- latest={}
- for row in rows:
-  try:order=datetime.strptime(row["submitted_at"],"%m/%d/%Y %H:%M:%S")
-  except ValueError:
-   logging.warning("Bingo Council dashboard edit skipped: timestamp format unexpected");return
-  key=row["normalized_rsn"]
-  if key not in latest or order>=latest[key][0]:latest[key]=(order,json.loads(row["response_json"]))
- entries=[v[1] for v in latest.values()]
- n=len(entries)
- if n!=meta["unique_count"]:return
- stamp=datetime.fromisoformat(meta["last_success"]).astimezone(ZoneInfo("America/New_York")).strftime("%b %d • %I:%M %p ET")
- image=await asyncio.to_thread(render_bingo_registration_dashboard,entries,len(rows),stamp)
- preferred=sum(bool(str(e.get("preferred_content","")).strip()) for e in entries)
- avoided=sum(bool(str(e.get("avoided_content","")).strip()) for e in entries)
- embed=discord.Embed(title="✦ NOVUS BINGO 2027 | Registration snapshot",description=f"**{n} participants** · {len(rows)-n} duplicate responses\nContent feedback: {preferred} preferences · {avoided} exclusions",color=GOLD)
- embed.set_image(url="attachment://novus_bingo_registration_dashboard.png")
- embed.set_footer(text="Novus Apex - Bingo Snapshot")
- await msg.edit(embeds=[embed],attachments=[discord.File(image,filename="novus_bingo_registration_dashboard.png")],allowed_mentions=discord.AllowedMentions.none())
- for _ in range(4):
-  confirmed=await channel.fetch_message(msg.id)
-  if confirmed.author.id==bot.user.id and confirmed.embeds and confirmed.embeds[0].image.url and any(a.filename=="novus_bingo_registration_dashboard.png" for a in confirmed.attachments):
-   async with store.lock:
-    await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
-    await store.conn.commit()
-   logging.info("Bingo Council registration dashboard verified message=%s participants=%d",msg.id,n)
-   return
-  await asyncio.sleep(2)
- logging.warning("Bingo Council registration dashboard edit not verified message=%s",msg.id)
-
-
-async def post_bingo_registration_milestones():
- """Only post aggregate dashboards to private bingo-planning at newly crossed 10-unique-registration thresholds, starting at 40."""
- from bingo_skill_review import destination as planning_destination
- from zoneinfo import ZoneInfo
- async with store.lock:
-  await store.conn.execute("""CREATE TABLE IF NOT EXISTS bingo_registration_milestone_posts (
-   threshold INTEGER PRIMARY KEY, message_id INTEGER NOT NULL,
-   reported_at TEXT NOT NULL)""")
-  await store.conn.commit()
- logging.info("Bingo planning milestone reporting active; first threshold=40; step=10; unique registrations")
- while not bot.is_closed():
-  try:
-   async with store.lock:
-    meta=await store.one("SELECT * FROM bingo_registration_sync WHERE id=1")
-    rows=await store.all("SELECT normalized_rsn,response_json,submitted_at,response_key FROM bingo_registrations WHERE active=1") if meta else []
-    done={int(row["threshold"]) for row in await store.all("SELECT threshold FROM bingo_registration_milestone_posts")}
-   if meta and len(rows)==meta["response_count"] and 0<=(datetime.now(timezone.utc)-datetime.fromisoformat(meta["last_success"])).total_seconds()<=1200:
-    total=len(rows)
-    unique=len({row["normalized_rsn"] for row in rows})
-    if unique!=meta["unique_count"]:raise ValueError("Inconsistent unique count")
-    due=[k for k in range(40,unique+1,10) if k not in done]
-    if due:
-     channel=await planning_destination(bot)
-     # Report current verified values; if several milestones pass during one polling
-     # interval, send one dashboard identifying all newly crossed thresholds.
-     title="✦ NOVUS BINGO 2027 | Registration milestone"
-     filename="novus_bingo_registration_dashboard.png"
-     recovered={}
-     # Recover a send that succeeded before a database commit (e.g. a restart).
-     async for old in channel.history(limit=None,after=datetime(2026,11,30,tzinfo=timezone.utc)):
-      if old.author.id!=bot.user.id:continue
-      thresholds=[]
-      # Image-only milestones carry their durable recovery key in the attachment name.
-      for att in old.attachments:
-       match=re.fullmatch(r"novus_bingo_milestone_([0-9]+(?:_[0-9]+)*)\.png",att.filename)
-       if match:thresholds.extend(match.group(1).split("_"))
-      if not thresholds and old.embeds and old.embeds[0].title==title and any(att.filename==filename for att in old.attachments):
-       footer=old.embeds[0].footer.text or ""
-       match=re.fullmatch(r"Novus Apex • Council only • Milestones ([0-9,]+)",footer)
-       if match:thresholds=match.group(1).split(",")
-       elif footer=="Novus Apex - Bingo Snapshot":
-        match=re.fullmatch(r"\*\*([0-9]+(?: / [0-9]+)*) responses reached\*\*",old.embeds[0].description or "")
-        if match:thresholds=match.group(1).split(" / ")
-      if not thresholds:continue
-      for k in map(int,thresholds):
-       if k>=30 and k%10==0:recovered[k]=old.id
-      if all(k in recovered for k in due):break
-     if recovered:
-      async with store.lock:
-       await store.conn.executemany("INSERT OR IGNORE INTO bingo_registration_milestone_posts VALUES(?,?,?)",[(k,mid,now()) for k,mid in recovered.items()])
-       await store.conn.commit()
-      due=[k for k in due if k not in recovered]
-     if due:
-      latest={}
-      for row in rows:
-       order=(datetime.strptime(row["submitted_at"],"%m/%d/%Y %H:%M:%S"),row["response_key"])
-       key=row["normalized_rsn"]
-       if key not in latest or order>latest[key][0]:latest[key]=(order,json.loads(row["response_json"]))
-      entries=[v[1] for v in latest.values()]
-      if len(entries)!=meta["unique_count"]:raise ValueError("Inconsistent unique count")
-      stamp=datetime.fromisoformat(meta["last_success"]).astimezone(ZoneInfo("America/New_York")).strftime("%b %d • %I:%M %p ET")
-      image=await asyncio.to_thread(render_bingo_registration_dashboard,entries,total,stamp)
-      label=" / ".join(map(str,due))
-      milestone_filename="novus_bingo_milestone_"+"_".join(map(str,due))+".png"
-      sent=await channel.send(file=discord.File(image,filename=milestone_filename),allowed_mentions=discord.AllowedMentions.none())
-      async with store.lock:
-       await store.conn.executemany("INSERT OR IGNORE INTO bingo_registration_milestone_posts VALUES(?,?,?)",[(k,sent.id,now()) for k in due])
-       await store.conn.commit()
-      logging.info("Bingo planning milestone sent thresholds=%s responses=%s unique=%s message=%s",label,total,len(entries),sent.id)
-      try:
-       confirmed=await channel.fetch_message(sent.id)
-       if confirmed.author.id==bot.user.id and not confirmed.embeds and any(a.filename==milestone_filename for a in confirmed.attachments):
-        logging.info("Bingo planning milestone delivery verified message=%s",sent.id)
-       else:logging.warning("Bingo planning milestone readback incomplete; sent message ID retained")
-      except discord.HTTPException:logging.warning("Bingo planning milestone readback unavailable; sent message ID retained")
-  except asyncio.CancelledError:raise
-  except Exception as exc:
-   logging.warning("Bingo planning milestone check failed (%s)",type(exc).__name__)
-  await asyncio.sleep(60)
-
-
-async def standardize_existing_bingo_footers():
- """Edit only Apex's known Council Bingo posts; preserve attachments, content and controls."""
- from novus_config import COUNCIL_CHAT_ID, STAFF_IDS
- op="bingo_footer_standard_20261130_v1"
- if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(op,)):return
- channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
- guild=getattr(channel,"guild",None)
- if not isinstance(channel,discord.TextChannel) or not guild or guild.id!=NOVUS_GUILD_ID:return
- if channel.permissions_for(guild.default_role).view_channel or any(r.id not in STAFF_IDS and not r.is_bot_managed() and channel.permissions_for(r).view_channel for r in guild.roles):return
- changed=0;verified=0;failed=0
- titles={"✦ NOVUS BINGO 2027 | Registration snapshot","✦ NOVUS BINGO 2027 | Registration milestone","✦ NOVUS BINGO 2027 · Council preview","✦ NOVUS BINGO 2027 | Council concept"}
- candidates={}
- async for msg in channel.history(limit=500):
-  if msg.author.id==bot.user.id and msg.embeds and msg.embeds[0].title in titles:candidates[msg.id]=msg
- try:
-  msg=await channel.fetch_message(1577086334189834283)
-  if msg.author.id==bot.user.id and msg.embeds and msg.embeds[0].title in titles:candidates[msg.id]=msg
- except discord.NotFound:pass
- for msg in candidates.values():
-  target="Novus Apex - Bingo Snapshot" if "Registration" in msg.embeds[0].title else "Novus Apex - Bingo Concept"
-  embeds=[e.copy() for e in msg.embeds]
-  if embeds[-1].footer.text==target and all(not e.footer.text or e.footer.text==target for e in embeds):verified+=1;continue
-  for e in embeds:
-   if e.footer.text:e.remove_footer()
-  embeds[-1].set_footer(text=target)
-  try:
-   edited=await msg.edit(embeds=embeds,allowed_mentions=discord.AllowedMentions.none())
-   changed+=1
-   if edited.embeds and edited.embeds[-1].footer.text==target:verified+=1
-   else:
-    current=await channel.fetch_message(msg.id)
-    if current.embeds and current.embeds[-1].footer.text==target:verified+=1
-    else:failed+=1
-  except discord.HTTPException:failed+=1
- if candidates and not failed and verified==len(candidates):
-  async with store.lock:
-   await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(op,now()))
-   await store.conn.commit()
- logging.info("Bingo footer standardization scanned=%s edited=%s verified=%s failed=%s",len(candidates),changed,verified,failed)
-
-
-def clean_original_bingo_snapshot(data):
- """Restyle only the original snapshot footer; preserve its historical metrics."""
- from PIL import Image, ImageDraw, ImageFont
- with Image.open(BytesIO(data)) as source:
-  if source.size!=(1120,1570):raise ValueError("unexpected original snapshot dimensions")
-  image=source.convert("RGB")
- d=ImageDraw.Draw(image)
- # Original fixed-layout dashboard: time zone cards end before y=1380.
- d.rectangle((62,1400,1058,1522),fill="#1c212b")
- d.text((64,1412),"Content feedback: 19 preferences / 17 exclusions",font=ImageFont.truetype("DejaVuSans.ttf",22),fill="#aeb7c7")
- d.line((64,1464,1056,1464),fill="#394252",width=2)
- d.text((64,1485),"Novus Apex - Bingo Snapshot",font=ImageFont.truetype("DejaVuSans-Bold.ttf",19),fill="#d9ad73")
- output=BytesIO();image.save(output,format="PNG",optimize=True);output.seek(0)
- return output
-
-
-async def remove_duplicate_bingo_snapshot_embed():
- """Keep one standalone dashboard, with the concise footer and original counts."""
- from novus_config import COUNCIL_CHAT_ID
- channel=bot.get_channel(COUNCIL_CHAT_ID) or await bot.fetch_channel(COUNCIL_CHAT_ID)
- if not isinstance(channel,discord.TextChannel) or channel.guild.id!=NOVUS_GUILD_ID:return
- msg=await channel.fetch_message(1577086334189834283)
- if msg.author.id!=bot.user.id:return
- old_name="novus_bingo_registration_dashboard.png"
- new_name="novus_bingo_snapshot.png"
- if len(msg.attachments)!=1 or msg.attachments[0].filename not in (old_name,new_name):return
- if msg.embeds and (len(msg.embeds)!=1 or msg.embeds[0].title!="✦ NOVUS BINGO 2027 | Registration snapshot"):return
- if msg.attachments[0].filename==old_name:
-  output=await asyncio.to_thread(clean_original_bingo_snapshot,await msg.attachments[0].read())
-  await msg.edit(embeds=[],attachments=[discord.File(output,filename=new_name)],allowed_mentions=discord.AllowedMentions.none())
- elif msg.embeds:
-  await msg.edit(embeds=[],attachments=msg.attachments,allowed_mentions=discord.AllowedMentions.none())
- for _ in range(4):
-  current=await channel.fetch_message(msg.id)
-  if not current.embeds and len(current.attachments)==1 and current.attachments[0].filename==new_name:
-   logging.info("Bingo snapshot image-only clean footer verified message=%s",msg.id)
-   return
-  await asyncio.sleep(2)
- logging.warning("Bingo snapshot clean footer readback incomplete message=%s",msg.id)
-
-
-# V4 staff reference is canonical. The sandbox remains offline.
-from bingo_v4 import TILES as V4_TILES, BOARD_ORDER as V4_BOARD_ORDER, SCORING_RULE as V4_SCORING_RULE, STAFF_REVIEW as V4_STAFF_REVIEW
-from bingo_v4_scoring import board_snapshot as v4_board_snapshot, parse_claim as v4_parse_claim, tile_score as v4_tile_score, bonus_scores as v4_bonus_scores, eligible_keys as v4_eligible_keys
-ONYX_TILES = [(t[0], t[2], t[5], {20:"g",30:"b",40:"a",50:"p",60:"r"}[t[5]]) for t in V4_TILES]
-
-def onyx_v4_credit(k):
- t=V4_TILES[k-1]
- return f"Drop credit: {t[3]}; completion: {t[4]} pts."
-
-
-def onyx_cosmic_canvas(width,height):
- """Deterministic Novus navy/gold backdrop, shared by both live panels."""
- import math,random
- from PIL import Image,ImageDraw,ImageFilter
- # Soft nebula at the edges; keep the center quiet behind the data.
- w,h=max(1,width//5),max(1,height//5)
- base=Image.new("RGB",(w,h));px=base.load()
- for y in range(h):
-  v=y/max(1,h-1)
-  for x in range(w):
-   u=x/max(1,w-1)
-   blue=math.exp(-((u-.5)**2/.15+(v-.04)**2/.055))*0.65+math.exp(-((u-.92)**2/.025+(v-.9)**2/.08))*0.8
-   amber=math.exp(-((u-.02)**2/.022+(v-.05)**2/.07))+math.exp(-((u-.98)**2/.022+(v-.97)**2/.07))
-   px[x,y]=(min(255,int(5+31*amber+5*blue)),min(255,int(11+12*amber+29*blue)),min(255,int(23+7*amber+66*blue)))
- base=base.resize((width,height),Image.Resampling.BICUBIC)
- glow=Image.new("RGBA",base.size);g=ImageDraw.Draw(glow)
- rng=random.Random(2027)
- for _ in range(310):
-  x=rng.randrange(8,width-8);y=rng.randrange(8,height-8)
-  if rng.random()>.28 and width*.11<x<width*.89 and height*.1<y<height*.90:continue
-  rad=rng.choice((1,1,1,2));c=rng.choice(("#29548b","#537eaa","#bb9254","#efd5a1"))
-  g.ellipse((x-rad,y-rad,x+rad,y+rad),fill=c)
- for inset in (7,16):
-  g.rounded_rectangle((inset,inset,width-inset-1,height-inset-1),radius=20,outline=(219,155,55,140),width=2)
- base=Image.alpha_composite(base.convert("RGBA"),glow.filter(ImageFilter.GaussianBlur(5)))
- base=Image.alpha_composite(base,glow).convert("RGB")
- d=ImageDraw.Draw(base)
- for x,y in ((18,18),(width-18,18),(18,height-18),(width-18,height-18)):
-  d.polygon(((x,y-6),(x+6,y),(x,y+6),(x-6,y)),fill="#ffda86")
- return base
-
-def onyx_gold_rule(draw,x1,x2,y):
- draw.line((x1,y,x2,y),fill="#755026",width=2)
- mid=(x1+x2)//2
- draw.polygon(((mid-7,y),(mid,y-5),(mid+7,y),(mid,y+5)),fill="#e9ba6d")
-
-def onyx_neon_tile(im,box,fill,edge,active=False,waiting=False):
- """Compact beveled panel; glow remains within the data-card boundary."""
- from PIL import Image,ImageDraw,ImageFilter,ImageColor
- x,y,x2,y2=box;w=x2-x+1;h=y2-y+1
- layer=Image.new("RGB",(w,h),fill);d=ImageDraw.Draw(layer)
- r,g,b=ImageColor.getrgb(fill);er,eg,eb=ImageColor.getrgb(edge)
- for yy in range(h):
-  strength=max(0,1-yy/(h*.60))*.17+max(0,(yy/h-.84)/.16)*.08
-  color=tuple(int(a+(z-a)*strength) for a,z in zip((r,g,b),(er,eg,eb)))
-  d.line((0,yy,w,yy),fill=color)
- mask=Image.new("L",(w,h));ImageDraw.Draw(mask).rounded_rectangle((0,0,w-1,h-1),radius=12,fill=255)
- im.paste(layer,(x,y),mask)
- light=Image.new("RGBA",(w,h));ld=ImageDraw.Draw(light)
- ld.rounded_rectangle((4,4,w-5,h-5),radius=11,outline=(*ImageColor.getrgb(edge),190 if active else 80),width=12 if active else 3)
- soft=light.filter(ImageFilter.GaussianBlur(4 if active else 3))
- im.paste(soft,(x,y),soft)
- d=ImageDraw.Draw(im)
- d.rounded_rectangle(box,radius=12,outline=edge,width=6 if active else 2)
- if active and not waiting:
-  d.rounded_rectangle((x+3,y+3,x2-3,y2-3),radius=10,outline="#d4ffe4",width=1)
- if waiting:
-  # Dashed inner border distinguishes progress from completion even in grayscale.
-  for xx in range(x+15,x2-14,22):
-   end=min(xx+12,x2-14)
-   d.line((xx,y+7,end,y+7),fill="#fff1a1",width=2)
-   d.line((xx,y2-7,end,y2-7),fill="#fff1a1",width=2)
-  for yy in range(y+18,y2-17,22):
-   end=min(yy+12,y2-17)
-   d.line((x+7,yy,x+7,end),fill="#fff1a1",width=2)
-   d.line((x2-7,yy,x2-7,end),fill="#fff1a1",width=2)
- return d
-
-def onyx_dashboard_header(im,section,rule_y,demo=False,secured=None,points=None):
- """Consistent left identity, centered title, and optically centered score block."""
- from PIL import Image,ImageDraw,ImageFont
- W=im.width;scale=W/1200
- def ink(value,font_name,size,color,x,cy,max_width,max_height,align="left"):
-  font=ImageFont.truetype(font_name,int(size*scale))
-  l,t,r,b=font.getbbox(value)
-  layer=Image.new("RGBA",(max(1,r-l+2),max(1,b-t+2)))
-  ImageDraw.Draw(layer).text((1-l,1-t),value,font=font,fill=color)
-  # Uniform scaling prevents compressed letters when a heading is long.
-  factor=min(1,max_height/layer.height,max_width/layer.width)
-  width=max(1,round(layer.width*factor));height=max(1,round(layer.height*factor))
-  if (width,height)!=layer.size:layer=layer.resize((width,height),Image.Resampling.LANCZOS)
-  left=x-width/2 if align=="center" else x-width if align=="right" else x
-  im.paste(layer,(round(left),round(cy-height/2)),layer)
- # The inner gold frame is at y=16 on all canvases. Center actual ink
- # between that frame and the divider, not relative to the image edge.
- left=round((80 if demo else 30)*scale);right=W-round(28*scale)
- cy=(16+rule_y)/2;h=rule_y-16
- sans="DejaVuSans-Bold.ttf";serif="DejaVuSerif-Bold.ttf"
- title_width=round(500*scale)
- team_width=W/2-title_width/2-left-round(22*scale)
- if demo:
-  ink("TEAM ONYX",sans,36,"#f4e4be",left,cy-round(7*scale),team_width,h*.48)
-  ink("DEMO",sans,15,"#aebdd0",left,cy+round(15*scale),team_width,h*.22)
- else:
-  ink("TEAM ONYX",sans,38,"#f4e4be",left,cy,team_width,h*.68)
- ink(section,serif,44,"#f5ce84",W/2,cy,title_width,h*.72,"center")
- if secured is not None:
-  available=right-(W/2+title_width/2)-round(20*scale)
-  ink(f"{secured} / 36 secured",sans,28,"#79e1b2",right,cy-h*.20,available,h*.40,"right")
-  ink(f"{points} board points",sans,21,"#edf3fc",right,cy+h*.22,available,h*.30,"right")
- onyx_gold_rule(ImageDraw.Draw(im),round(20*scale),W-round(20*scale),rule_y)
-
-def render_onyx_fallback(completed,pending,counts=None,demo=False,scoring=None):
- """Full-width landscape board, matched to the contributions preview ratio."""
- from PIL import Image,ImageDraw,ImageFont
- W,H=1800,1178
- im=onyx_cosmic_canvas(W,H);d=ImageDraw.Draw(im)
- def f(size,bold=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf",size)
- def txt(x,y,t,size=30,color="#f2f5fa",bold=False,anchor=None):
-  d.text((x,y),str(t),font=f(size,bold),fill=color,anchor=anchor)
- counts=counts or {}
- labels=[(t[0],t[1]) for t in V4_TILES]
- def best_title(text,width):
-  # Choose a balanced one/two-line layout rather than shrinking to three lines.
-  words=text.split()
-  candidates=[[text]]+[" ".join(words[:j])+"\n"+" ".join(words[j:]) for j in range(1,len(words))]
-  candidates=[c if isinstance(c,list) else c.split("\n") for c in candidates]
-  for size in (42,41,40,39,38,37,36,35,34,33,32,30):
-   font=f(size,True)
-   options=[]
-   for lines in candidates:
-    widths=[d.textlength(line,font=font) for line in lines]
-    widest=max(widths)
-    squeeze=min(1,width/widest)
-    height=sum(font.getbbox(line)[3]-font.getbbox(line)[1]+4 for line in lines)+2*(len(lines)-1)
-    if squeeze>=.90 and height<=75:
-     options.append((squeeze,-len(lines),-abs(widths[0]-widths[-1]),lines))
-   if options:
-    _,_,_,lines=max(options,key=lambda item:item[:3])
-    return font,lines
-  return f(30,True),min(candidates,key=lambda lines:max(d.textlength(line,font=f(30,True)) for line in lines))
-
- def fitted_center(text,font,cx,top,width,color):
-  # Use real ink bounds and gently condense long text when necessary.
-  bbox=font.getbbox(text);tw=max(1,bbox[2]-bbox[0]);th=max(1,bbox[3]-bbox[1])
-  layer=Image.new("RGBA",(tw+4,th+4))
-  ImageDraw.Draw(layer).text((2-bbox[0],2-bbox[1]),text,font=font,fill=color)
-  if layer.width>width:
-   layer=layer.resize((width,layer.height),Image.Resampling.LANCZOS)
-  im.paste(layer,(int(cx-layer.width/2),int(top)),layer)
-  return layer.height
- gold="#f5ce84";muted="#edf3fc"
- onyx_dashboard_header(im,"NOVUS BINGO 2027",102,demo,len(completed),sum(v[0] for v in scoring.values()) if scoring is not None else sum(ONYX_TILES[k-1][2] for k in completed))
- palette={"b":("#091b32","#426a91"),"p":("#21132e","#77578f"),"a":("#2a2016","#8e7040"),"g":("#10271f","#42775f"),"r":("#39151c","#b94e5a")}
- cellw=284;cellh=163;gap=8;rowgap=6;xstart=28;ystart=108
- for i,k in enumerate(V4_BOARD_ORDER):
-  _,_,pts,kind=ONYX_TILES[k-1]
-  row,col=divmod(i,6);x=xstart+col*(cellw+gap);y=ystart+row*(cellh+rowgap)
-  fill,border=palette[kind];done=k in completed;waiting=k in pending and not done
-  if done:fill,border="#084523","#44ff78"
-  elif waiting:fill,border="#4b3507","#ffe13d"
-  d=onyx_neon_tile(im,(x,y,x+cellw,y+cellh),fill,border,done or waiting,waiting)
-  badge=f"{scoring[k][0]}/{pts} pts" if scoring is not None else f"{pts} pts";point_font=f(23,True);bw=int(d.textlength(badge,font=point_font))+14
-  bx=x+cellw-bw-8
-  # Every tile shows its approved progress, including untouched and secured tiles.
-  # Denominators are the existing sandbox proof units, not invented event totals.
-  required=ONYX_UNITS.get(k,1)
-  approved=required if done else min(required,max(0,counts.get(k,0)))
-  display_approved,display_required=(scoring[k][2],scoring[k][3]) if scoring is not None else (approved,required)
-  status=f"✓ {display_approved}/{display_required}" if done else f"{display_approved}/{display_required}"
-  status_font=f(30,True)
-  sx=x+10
-  available=bx-sx-5
-  while status_font.size>18 and d.textlength(status,font=status_font)+10>available:
-   status_font=f(status_font.size-1,True)
-  sw=min(available,int(d.textlength(status,font=status_font))+10)
-  chip="#66ff98" if done else ("#ffe15a" if waiting or approved else "#24364b")
-  ink="#082719" if done else ("#322200" if waiting or approved else "#d5e0ef")
-  d.rounded_rectangle((sx,y+6,sx+sw,y+40),radius=7,fill=chip,outline="#53718d" if not done and not waiting and not approved else None,width=1)
-  d.text((sx+sw/2,y+23),status,font=status_font,anchor="mm",fill=ink)
-  d.rounded_rectangle((bx,y+7,x+cellw-8,y+39),radius=8,fill="#f1c56c",outline="#ffe8ad",width=1)
-  d.text((bx+bw/2,y+23),badge,font=point_font,fill="#291a09",anchor="mm")
-  title,cue=labels[k-1]
-  font,lines=best_title(title,cellw-30)
-  heights=[font.getbbox(line)[3]-font.getbbox(line)[1]+4 for line in lines]
-  block=sum(heights)+2*(len(lines)-1)
-  yy=y+83-block/2
-  for line in lines:
-   yy+=fitted_center(line,font,x+cellw//2,yy,cellw-30,"#fff8e9")+2
-  # Keep the tile ID at bottom right, with its own space separate from the objective cue.
-  txt(x+cellw-12,y+153,f"{k:02}",22,"#fff8e9" if done or waiting else gold,True,"rb")
-  cue_left=x+12;cue_right=x+cellw-49;cue_width=cue_right-cue_left
-  cue_font=f(27,True)
-  while cue_font.size>23 and (d.textlength(cue,font=cue_font)>cue_width or cue_font.getbbox(cue)[3]-cue_font.getbbox(cue)[1]>25):cue_font=f(cue_font.size-1,True)
-  fitted_center(cue,cue_font,(cue_left+cue_right)//2,y+128,cue_width,muted)
- onyx_gold_rule(d,30,W-30,1122)
- # Compact right-aligned legend, ordered left to right.
- legend=[("✓ Secured","#75ff9b"),("In progress / review","#ffe15a"),("Not started","#d5e0ef")]
- legend_font=f(27,True);legend_gap=40
- widths=[d.textlength(label,font=legend_font) for label,_ in legend]
- lx=W-30-sum(widths)-legend_gap*(len(legend)-1)
- for (label,color),width in zip(legend,widths):
-  txt(lx,1130,label,27,color,True)
-  lx+=width+legend_gap
- out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
-
-
-# Isolated staff-only Team Onyx sandbox. No production Bingo scoring or signup writes.
-BINGO_ONLINE=False  # Offline removes temporary Discord category; enabling recreates from template.
-BINGO_DEMO_ACTIVITY=False  # Reopen with a blank board, no mock proofs or simulated drops.
-ONYX_CATEGORY="BINGO 2027"
-ONYX_CHAT="team-onyx-chat"
-ONYX_BOARD="team-onyx-board"
-ONYX_REVIEW="bingo-review"
-BINGO_TEAM_ICONS={"Onyx":("bingo_onyx","◆")}
-
-def bingo_team_icon(guild,team):
- name,fallback=BINGO_TEAM_ICONS.get(team,("","◆"))
- emoji=discord.utils.get(guild.emojis,name=name) if name else None
- return str(emoji) if emoji and emoji.available else fallback
-
-ONYX_REVIEW_TOPIC="Novus Apex | Staff-only Team Onyx test proof review"
-ONYX_TOPIC="Novus Apex | Team Onyx test"
-ONYX_EVENT_COORDINATOR_ID=1555579727031435436
-ONYX_UNITS={k:t[6] for k,t in enumerate(V4_TILES,1)}
-
-# Display-only sandbox roster; never writes registrations or fabricated claims.
-ONYX_MOCK_ROSTER=("Milk on Ice","Regera","xAffluence","5weeneys","AeroByte","Coxy Nurmus","GambitGoAgan","kimpossible | NoRngkimmy","Nurmus Coxy","tw0 op")
-
-def onyx_rank_image(rows, roster=None, demo=False, sample=None):
- from collections import Counter
- from PIL import Image,ImageDraw,ImageFont
- roster=roster if roster is not None else [(None,name) for name in ONYX_MOCK_ROSTER]
- # Match the board/bonus aspect ratio for normal team sizes; expand only
- # for larger rosters when a compact row would become unreadable.
- height=max(785,116+44*len(roster))
- im=onyx_cosmic_canvas(1200,height);d=ImageDraw.Draw(im)
- def f(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
- def t(x,y,v,n=24,c="#edf3fb",b=False,anchor=None):d.text((x,y),str(v),font=f(n,b),fill=c,anchor=anchor)
- totals=Counter();names={};bytile={};order={}
- for ix,(member_id,name) in enumerate(roster):
-  key=member_id if member_id is not None else -(ix+1)
-  totals[key]=0;names[key]=name;order[key]=ix
- scoring,earned=v4_board_snapshot(rows)
- secured={k for k,v in scoring.items() if v[1]}
- for member,points in earned.items():
-  if member in names:totals[member]+=points
-  else:totals[member]+=points;names[member]=str(member);order[member]=len(order)
- if demo:
-  # Visual example only: no claims, approvals, or account points are written.
-  secured,example_scores=sample if sample is not None else ({1,8,18,22,28},(35,28,25,20,12,10,8,7,0,0))
-  for key,points in zip(order,example_scores):totals[key]=points
- d.rounded_rectangle((24,88,1176,height-28),radius=14,fill="#0b1424",outline="#b78b40",width=2)
- onyx_dashboard_header(im,"CONTRIBUTIONS",80,demo,len(secured),sum(totals.values()))
- rank=sorted(totals,key=lambda k:(-totals[k],order[k]));maximum=max([1]+list(totals.values()))
- # Standard competition ranking: tied scores share the same rank, and the
- # following rank skips the occupied places. Stable roster order breaks
- # display order only, not the tie itself.
- place=0;previous_score=None
- for ix,m in enumerate(rank):
-  y=round(88+(height-28-88)*(ix+.5)/len(rank));n=totals[m]
-  if previous_score is None or n!=previous_score:place=ix+1
-  previous_score=n
-  t(40,y,place,30,"#d9ad73" if place<=3 else "#aeb7c7",True,"lm")
-  name=names[m]
-  name_size=29
-  while name_size>18 and d.textlength(name,font=f(name_size))>350:name_size-=1
-  while d.textlength(name,font=f(name_size))>350:name=name[:-2]+"…" if not name.endswith("…") else name[:-2]+"…"
-  t(98,y,name,name_size,anchor="lm")
-  d.rounded_rectangle((460,y-8,1040,y+8),radius=7,fill="#1d2b41",outline="#34475c",width=1)
-  if n:
-   xx=460+max(10,int(580*n/maximum))
-   # Gold fill with a bright beveled highlight, independent of status colors.
-   d.rounded_rectangle((460,y-11,xx,y+11),radius=8,fill="#bd8124",outline="#ffe6a3",width=2)
-   if xx>472:
-    d.rounded_rectangle((463,y-9,xx-3,y),radius=4,fill="#f5c95e")
-  t(1156,y,n,30,"#edf3fb",True,"rm")
- out=BytesIO();im.save(out,format="PNG");out.seek(0);return out
-
-def onyx_bonus_image(items,board_points,demo=True):
- """Data-driven bonus graphic sized to match the other Onyx panels."""
- from PIL import ImageDraw,ImageFont
- W,H=1200,785
- im=onyx_cosmic_canvas(W,H);d=ImageDraw.Draw(im)
- gold="#f5ce84";cream="#f6f0e5";muted="#aebdd0";teal="#75e6c0"
- def text(x,y,value,size=28,color=cream,bold=False,anchor=None,serif=False):
-  font=ImageFont.truetype(("DejaVuSerif" if serif else "DejaVuSans")+("-Bold" if bold else "")+".ttf",size)
-  d.text((x,y),str(value),font=font,fill=color,anchor=anchor)
- total=sum(int(item[2]) for item in items)
- onyx_dashboard_header(im,"BONUS OBJECTIVES",80,demo)
- cards=list(items)+[("BONUS TOTAL","Example bonus points" if demo else "Bonus points",total)]
- for i,(name,status,points) in enumerate(cards):
-  row,col=divmod(i,3);x=34+col*383;y=104+row*166
-  active=i==5
-  edge="#60d6b0" if active else "#bd914d" if points else "#695b43"
-  d.rounded_rectangle((x,y,x+366,y+145),radius=14,fill="#102b30" if active else "#0c1a2c",outline=edge,width=3 if active else 2)
-  d.rounded_rectangle((x+5,y+5,x+361,y+140),radius=11,outline="#28574f" if active else "#433823",width=1)
-  font_size=28
-  while d.textlength(name,font=ImageFont.truetype("DejaVuSerif-Bold.ttf",font_size))>340 and font_size>19:font_size-=1
-  text(x+183,y+16,name,font_size,gold,True,"mt",True)
-  text(x+183,y+56,status,21,muted,False,"mt")
-  text(x+183,y+87,f"{points} pts",38,teal if points else cream,True,"mt")
- onyx_gold_rule(d,36,1164,438)
- bottom=715 if demo else 749
- d.rounded_rectangle((34,462,1166,bottom),radius=18,fill="#0b202d",outline="#cc9a4e",width=3)
- text(600,484,"OVERALL TOTAL",32,gold,True,"mt",True)
- text(600,540,f"{board_points} board  +  {total} bonus",36,cream,True,"mt")
- text(600,598,f"{board_points+total} POINTS",70,teal,True,"mt")
- if demo:text(36,737,"Demo only • Final scoring rules pending",22,muted)
- out=BytesIO();im.save(out,format="PNG",optimize=True);out.seek(0);return out
-
-
-def onyx_demo_stages():
- """Blank V4 preview; legacy fictional progress must never migrate into new tiles."""
- from collections import Counter
- items=[("Daily Bounties","Not yet earned",0),("Megarare Jackpot","Not yet earned",0),("Novus Menagerie","Not yet earned",0),("Novus Milestone","Not yet earned",0),("Roclave's Hell","Not yet earned",0)]
- return [(set(),Counter(),(0,)*10,items,0) for _ in range(4)]
-
-
-def onyx_demo_gif(frames):
- """Local looping GIF; no repeated Discord edits or fake claim writes."""
- from PIL import Image
- images=[]
- for source in frames:
-  source.seek(0)
-  with Image.open(source) as im:
-   frame=im.convert("RGB")
-   if frame.width>1500:frame.thumbnail((1500,1500),Image.Resampling.LANCZOS)
-   images.append(frame.quantize(colors=256,method=Image.Quantize.MEDIANCUT))
- out=BytesIO()
- images[0].save(out,format="GIF",save_all=True,append_images=images[1:],duration=[3000,3000,3000,6000],loop=0,disposal=2,optimize=True)
- out.seek(0)
- return out
-
-def onyx_render_demo_panels(roster):
- stages=onyx_demo_stages()
- boards=[];ranks=[];bonuses=[]
- for secured,partial,scores,items,total in stages:
-  boards.append(render_onyx_fallback(secured,set(partial),partial,True))
-  ranks.append(onyx_rank_image([],roster,True,(secured,scores)))
-  bonuses.append(onyx_bonus_image(items,total,True))
- return tuple(onyx_demo_gif(frames) for frames in (boards,ranks,bonuses))
-
-
-class OnyxModal(ui.Modal):
- async def on_error(self,i,error):
-  logging.error("Bingo modal failed",exc_info=(type(error),error,error.__traceback__))
-  await onyx_notice(i,i.response.is_done(),"Something went wrong. Check the proof status before retrying.")
-
-class OnyxNoticeModal(OnyxModal):
- def __init__(self,content):
-  super().__init__(title="NOVUS | Bingo",timeout=180)
-  self.add_item(ui.TextDisplay(content=content[:4000]))
- async def on_submit(self,i):await i.response.defer()
-
-async def onyx_notice(i,followup,content):
- # MODAL_SUBMIT cannot open a second modal. DM validation errors instead.
- if not i.response.is_done() and i.type!=discord.InteractionType.modal_submit:
-  return await i.response.send_modal(OnyxNoticeModal(content))
- if not i.response.is_done():await i.response.defer()
- try:await i.user.send("**NOVUS | Bingo**\n"+content,allowed_mentions=discord.AllowedMentions.none())
- except discord.HTTPException:logging.warning("Bingo validation DM unavailable user=%s",i.user.id)
-
-class OnyxSandbox:
- def __init__(self):
-  self.lock=asyncio.Lock();self.ids={};self.art=None;self.roster=[];self.drop_task=None;self.sprite_cache={};self.review_delivery_task=None
- async def init(self):
-  async with store.lock:
-   await store.conn.executescript("""CREATE TABLE IF NOT EXISTS bingo_test_onyx_meta (key TEXT PRIMARY KEY,value INTEGER NOT NULL);
-   CREATE TABLE IF NOT EXISTS bingo_test_onyx_claims (id INTEGER PRIMARY KEY AUTOINCREMENT,tile INTEGER NOT NULL,member INTEGER NOT NULL,display TEXT NOT NULL,note TEXT NOT NULL,sha TEXT NOT NULL,proof BLOB NOT NULL,status TEXT NOT NULL DEFAULT 'pending',reviewer INTEGER,UNIQUE(tile,sha));""")
-   cols=await store.all("PRAGMA table_info(bingo_test_onyx_claims)")
-   if not any(c["name"]=="is_demo" for c in cols):await store.conn.execute("ALTER TABLE bingo_test_onyx_claims ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0")
-   if not any(c["name"]=="rejection_reason" for c in cols):await store.conn.execute("ALTER TABLE bingo_test_onyx_claims ADD COLUMN rejection_reason TEXT NOT NULL DEFAULT ''")
-   await store.conn.execute("""CREATE TABLE IF NOT EXISTS onyx_review_delivery (
-    claim INTEGER PRIMARY KEY, status TEXT NOT NULL, progress INTEGER NOT NULL,
-    card_done INTEGER NOT NULL DEFAULT 0, board_done INTEGER NOT NULL DEFAULT 0,
-    announcement_id INTEGER)""")
-   await store.conn.commit()
-  self.ids={r["key"]:r["value"] for r in await store.all("SELECT * FROM bingo_test_onyx_meta")}
- async def save(self,key,value):
-  async with store.lock:
-   await store.conn.execute("INSERT OR REPLACE INTO bingo_test_onyx_meta VALUES (?,?)",(key,value));await store.conn.commit()
-  self.ids[key]=value
- def staff(self,m):
-  from novus_config import STAFF_IDS
-  return isinstance(m,discord.Member) and m.guild.id==NOVUS_GUILD_ID and any(r.id in STAFF_IDS for r in m.roles)
- def reviewer(self,i):
-  event_access=isinstance(i.user,discord.Member) and any(r.id==ONYX_EVENT_COORDINATOR_ID for r in i.user.roles)
-  return i.guild_id==NOVUS_GUILD_ID and (self.staff(i.user) or event_access)
- def allowed(self,i):
-  return BINGO_ONLINE and self.reviewer(i) and i.channel_id==self.ids.get("board")
- def review_allowed(self,i):
-  return BINGO_ONLINE and self.reviewer(i) and i.channel_id in (self.ids.get("board"),self.ids.get("review"))
- def overwrites(self,guild,board=None,legacy=False):
-  from novus_config import STAFF_IDS
-  role_ids=STAFF_IDS | ({ONYX_EVENT_COORDINATOR_ID} if board is not None and not legacy else set())
-  roles=[guild.get_role(k) for k in role_ids]
-  if any(r is None for r in roles) or guild.me is None:raise RuntimeError("Missing staff roles or bot")
-  deny=discord.PermissionOverwrite(view_channel=False,send_messages=False,create_public_threads=False,create_private_threads=False)
-  access=discord.PermissionOverwrite(view_channel=True,read_message_history=True,send_messages=not board,create_public_threads=False,create_private_threads=False,send_messages_in_threads=False,add_reactions=not board)
-  botaccess=discord.PermissionOverwrite(view_channel=True,send_messages=True,read_message_history=True,attach_files=True,embed_links=True)
-  return {guild.default_role:deny,**{r:access for r in roles},guild.me:botaccess}
- def safe(self,ch,legacy=False):
-  from novus_config import STAFF_IDS
-  guild=ch.guild;board=None if isinstance(ch,discord.CategoryChannel) else ch.name in (ONYX_BOARD,ONYX_REVIEW)
-  role_ids=STAFF_IDS | ({ONYX_EVENT_COORDINATOR_ID} if board is not None and not legacy else set())
-  expected=self.overwrites(guild,board,legacy)
-  if set(ch.overwrites)!=set(expected) or any(ch.overwrites_for(k)!=v for k,v in expected.items()):return False
-  return all(not ch.permissions_for(r).view_channel for r in guild.roles if r.id not in role_ids and not r.permissions.administrator and not r.is_bot_managed())
- async def mark_offline(self):
-  """Remove only the identified temporary Bingo sandbox; retain its code template."""
-  async with self.lock:
-   guild=bot.get_guild(NOVUS_GUILD_ID)
-   if not guild or not guild.me or not guild.me.guild_permissions.manage_channels:
-    raise RuntimeError("Bingo removal requires Manage Channels")
-   def category_rows(data):
-    return [row for row in data if row.get("type")==4 and row.get("name")==ONYX_CATEGORY]
-   data=await guild._state.http.get_all_guild_channels(guild.id)
-   matches=category_rows(data)
-   if len(matches)>1:raise RuntimeError("Ambiguous Bingo category; nothing deleted")
-   cid=self.ids.get("category")
-   if matches and (not cid or int(matches[0]["id"])!=cid):
-    raise RuntimeError("Bingo category ID not confirmed; nothing deleted")
-   if cid and not matches and any(int(row["id"])==cid for row in data):
-    raise RuntimeError("Saved Bingo category changed identity; nothing deleted")
-   if matches:
-    expected={"chat":(ONYX_CHAT,ONYX_TOPIC),"board":(ONYX_BOARD,ONYX_TOPIC),"review":(ONYX_REVIEW,ONYX_REVIEW_TOPIC)}
-    children=[row for row in data if str(row.get("parent_id"))==str(cid)]
-    known={self.ids[k]:identity for k,identity in expected.items() if self.ids.get(k)}
-    for row in children:
-     identity=known.get(int(row["id"]))
-     if not identity or row.get("type")!=0 or (row.get("name"),row.get("topic"))!=identity:
-      raise RuntimeError("Unexpected Bingo child; nothing deleted")
-    for row in data:
-     ident=int(row["id"])
-     if ident in known and str(row.get("parent_id"))!=str(cid):
-      raise RuntimeError("Saved Bingo channel moved; nothing deleted")
-    targets=[]
-    for row in children:
-     ch=await bot.fetch_channel(int(row["id"]))
-     if not isinstance(ch,discord.TextChannel) or ch.guild.id!=guild.id or ch.category_id!=cid or not ch.permissions_for(guild.me).manage_channels:
-      raise RuntimeError("Bingo child identity or permission mismatch")
-     targets.append(ch)
-    cat=await bot.fetch_channel(cid)
-    if not isinstance(cat,discord.CategoryChannel) or cat.guild.id!=guild.id or cat.name!=ONYX_CATEGORY or not cat.permissions_for(guild.me).manage_channels:
-     raise RuntimeError("Bingo category identity or permission mismatch")
-    for ch in targets:
-     await ch.delete(reason="Requested temporary removal of Bingo 2027 demo")
-    remaining=await guild._state.http.get_all_guild_channels(guild.id)
-    if any(str(row.get("parent_id"))==str(cid) for row in remaining):
-     raise RuntimeError("Bingo still has child channels; category retained")
-    await cat.delete(reason="Requested temporary removal of Bingo 2027 demo")
-   final=await guild._state.http.get_all_guild_channels(guild.id)
-   saved={self.ids[k] for k in ("category","chat","board","review") if self.ids.get(k)}
-   if category_rows(final) or any(int(row["id"]) in saved for row in final):
-    raise RuntimeError("Bingo category removal not verified")
-   if self.ids.get("onyx_offline_clean_v2") and not saved:return
-   async with store.lock:
-    await store.conn.execute("DELETE FROM onyx_review_delivery")
-    await store.conn.execute("DELETE FROM bingo_test_onyx_claims")
-    await store.conn.execute("DELETE FROM bingo_test_onyx_meta")
-    await store.conn.execute("CREATE TABLE IF NOT EXISTS bingo_category_hidden_permissions (channel_id INTEGER PRIMARY KEY, overwrites TEXT NOT NULL)")
-    await store.conn.execute("DELETE FROM bingo_category_hidden_permissions")
-    await store.conn.executemany("INSERT INTO bingo_test_onyx_meta VALUES (?,?)",[("onyx_offline_clean_v2",1),("onyx_interactive_test_round_v1",1)])
-    await store.conn.commit()
-   self.ids={"onyx_offline_clean_v2":1,"onyx_interactive_test_round_v1":1}
-   logging.info("Bingo 2027 category deleted and verified; demo claims reset; template and registrations retained")
- async def provision(self):
-  if not BINGO_ONLINE:return
-  async with self.lock:
-   guild=bot.get_guild(NOVUS_GUILD_ID)
-   if not guild or not guild.me or not guild.me.guild_permissions.manage_channels:
-    logging.warning("Team Onyx sandbox blocked: Manage Channels unavailable");return
-   cat=guild.get_channel(self.ids.get("category",0))
-   if cat is None:
-    candidates=[c for c in guild.categories if c.name==ONYX_CATEGORY]
-    if len(candidates)>1:raise RuntimeError("Ambiguous Bingo category")
-    if candidates:
-     cat=candidates[0]
-     if not self.safe(cat):raise RuntimeError("Existing Bingo category permissions not recognized")
-    else:cat=await guild.create_category(ONYX_CATEGORY,overwrites=self.overwrites(guild),position=0,reason="Requested Team Onyx staff sandbox")
-    await self.save("category",cat.id)
-   cat=await bot.fetch_channel(cat.id)
-   if not isinstance(cat,discord.CategoryChannel) or cat.name!=ONYX_CATEGORY or not self.safe(cat):raise RuntimeError("Unexpected Bingo category permissions")
-   if guild.categories and guild.categories[0].id!=cat.id:await cat.move(beginning=True,reason="Position Bingo 2027 at top")
-   for key,name in (("chat",ONYX_CHAT),("board",ONYX_BOARD)):
-    ch=guild.get_channel(self.ids.get(key,0))
-    if ch is None:
-     candidates=[c for c in cat.text_channels if c.name==name and c.topic==ONYX_TOPIC]
-     if len(candidates)>1:raise RuntimeError("Duplicate test channel")
-     if candidates:ch=candidates[0]
-     else:ch=await guild.create_text_channel(name,category=cat,topic=ONYX_TOPIC,overwrites=self.overwrites(guild,key=="board"),reason="Requested Team Onyx sandbox")
-     await self.save(key,ch.id)
-    ch=await bot.fetch_channel(ch.id)
-    if not isinstance(ch,discord.TextChannel) or ch.guild.id!=guild.id or ch.name!=name or ch.category_id!=cat.id or ch.topic!=ONYX_TOPIC:raise RuntimeError("Unexpected sandbox channel identity")
-    event=guild.get_role(ONYX_EVENT_COORDINATOR_ID)
-    if not event or event.name!="Event Coordinator":raise RuntimeError("Unexpected Event Coordinator role")
-    if not self.safe(ch):
-     if not self.safe(ch,legacy=True):raise RuntimeError("Unexpected sandbox channel permissions")
-     await ch.set_permissions(event,overwrite=self.overwrites(guild,key=="board")[event],reason="Requested Event Coordinator access to Team Onyx sandbox")
-     ch=await bot.fetch_channel(ch.id)
-    effective=ch.permissions_for(event)
-    if not self.safe(ch) or not effective.view_channel or not effective.read_message_history or effective.send_messages!=(key=="chat"):raise RuntimeError("Event Coordinator sandbox permissions readback failed")
-    logging.info("Event Coordinator Onyx access verified channel=%s id=%s send_messages=%s",ch.name,ch.id,effective.send_messages)
-   try:await self.provision_review(guild,cat)
-   except Exception:logging.exception("Onyx review channel provisioning failed; board remains available")
-   logging.info("Team Onyx private channels verified category=%s chat=%s board=%s",cat.id,self.ids["chat"],self.ids["board"])
-   # Use the exact original only if its known checksum is present; never invent artwork.
-   try:
-    from novus_config import COUNCIL_CHAT_ID
-    council=await bot.fetch_channel(COUNCIL_CHAT_ID)
-    async for msg in council.history(limit=150):
-     if msg.author.bot or not self.staff(msg.author):continue
-     for att in msg.attachments:
-      if att.width!=1536 or att.height not in (864,865) or not 100000<=att.size<=3000000:continue
-      data=await att.read()
-      if hashlib.sha256(data).hexdigest()=="8d5de91231f06811cde80c1d1142772ce87b25f8ec2089b01b10ce3c8db94a27":self.art=data;break
-     if self.art:break
-   except discord.HTTPException:pass
-   await self.load_team_roster(guild)
-   if BINGO_DEMO_ACTIVITY and self.ids.get("review"):
-    await self.seed_demo_proofs()
-    await self.reset_test_round()
-   elif not self.ids.get("onyx_interactive_test_round_v1"):
-    await self.save("onyx_interactive_test_round_v1",1)
-   await self.refresh()
-   if self.ids.get("review"):
-    for row in await store.all("SELECT id FROM bingo_test_onyx_claims ORDER BY id"):
-     try:await self.sync_review_card(row["id"])
-     except Exception:logging.exception("Onyx proof review card recovery failed claim=%s",row["id"])
-   if BINGO_DEMO_ACTIVITY:
-    try:await self.backfill_first_progress()
-    except Exception:logging.exception("Onyx first proof announcement recovery failed")
-    try:await self.post_event_examples()
-    except Exception:logging.exception("Onyx demo announcements failed; sandbox remains available")
-   logging.info("Team Onyx sandbox ready category=%s chat=%s board=%s original_art=%s",cat.id,self.ids["chat"],self.ids["board"],bool(self.art))
-   # Only the most recent pre-feature rejection is backfilled, once.
-   if self.ids.get("review"):
-    if not self.ids.get("onyx_reject_backfill_v1"):
-     async with store.lock:
-      await store.conn.execute("""INSERT OR IGNORE INTO onyx_review_delivery(claim,status,progress,card_done,board_done)
-       SELECT id,'rejected',0,0,0 FROM bingo_test_onyx_claims WHERE status='rejected' ORDER BY id DESC LIMIT 1""")
-      await store.conn.commit()
-     await self.save("onyx_reject_backfill_v1",1)
-    self.start_review_delivery()
-   if BINGO_DEMO_ACTIVITY and self.ids.get("review") and (self.drop_task is None or self.drop_task.done()):
-    self.drop_task=asyncio.create_task(self.daily_drops(),name="onyx-daily-drop-simulation")
- async def backfill_first_progress(self):
-  # One requested announcement for the already approved first sandbox proof.
-  key="onyx_progress_claim_1"
-  if self.ids.get(key):return
-  row=await store.one("SELECT id,tile,member,status FROM bingo_test_onyx_claims WHERE id=1")
-  if not row or row["status"]!="approved" or row["tile"]!=16:return
-  ch=await bot.fetch_channel(self.ids["chat"])
-  if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.category_id!=self.ids.get("category") or ch.name!=ONYX_CHAT or ch.topic!=ONYX_TOPIC or not self.safe(ch):
-   raise RuntimeError("Unsafe Onyx backfill destination")
-  line=f"{check()} <@{row['member']}> claimed **1/3** of **Tile 16 | Muspah's Revenge**."
-  async for old in ch.history(limit=100):
-   if old.author.id==bot.user.id and old.content==line:
-    await self.save(key,old.id)
-    logging.info("Onyx first progress announcement already present message=%s",old.id)
-    return
-  msg=await ch.send(line,allowed_mentions=discord.AllowedMentions.none())
-  await self.save(key,msg.id)
-  confirmed=await ch.fetch_message(msg.id)
-  if confirmed.author.id!=bot.user.id or confirmed.content!=line:raise RuntimeError("Onyx first progress announcement readback failed")
-  logging.info("Onyx first progress announcement verified claim=1 message=%s",msg.id)
- async def provision_review(self,guild,cat):
-  async def text_channels():
-   # Discord returns a newer channel type unsupported by this discord.py
-   # release; filter the API response to this category's known text type.
-   data=await guild._state.http.get_all_guild_channels(guild.id)
-   return [c for c in data if c.get("type")==0 and str(c.get("parent_id"))==str(cat.id)]
-  channels=await text_channels()
-  candidates=[c for c in channels if c.get("name")==ONYX_REVIEW]
-  if len(candidates)>1:raise RuntimeError("Duplicate Bingo review channels")
-  if self.ids.get("review"):
-   try:ch=await bot.fetch_channel(self.ids["review"])
-   except discord.NotFound:ch=None
-  else:ch=None
-  if ch is None:
-   if candidates:ch=await bot.fetch_channel(int(candidates[0]["id"]))
-   else:ch=await guild.create_text_channel(ONYX_REVIEW,category=cat,topic=ONYX_REVIEW_TOPIC,overwrites=self.overwrites(guild,True),reason="Requested staff-only Bingo review queue")
-  if not self.review_channel_safe(ch):raise RuntimeError("Unexpected Bingo review channel identity or permissions")
-  await self.save("review",ch.id)
-  board=await bot.fetch_channel(self.ids["board"])
-  def ordered(items):
-   return [int(c["id"]) for c in sorted(items,key=lambda c:(c["position"],int(c["id"])))]
-  ids=ordered(await text_channels())
-  if ids.index(ch.id)+1!=ids.index(board.id):
-   await ch.move(before=board,reason="Place Bingo review immediately above the board")
-  ids=ordered(await text_channels())
-  check_channel=await bot.fetch_channel(ch.id)
-  if not self.review_channel_safe(check_channel) or ids.index(ch.id)+1!=ids.index(board.id):raise RuntimeError("Bingo review channel readback failed")
-  logging.info("Bingo review channel verified id=%s above_board=%s",ch.id,board.id)
- def review_channel_safe(self,ch):
-  return isinstance(ch,discord.TextChannel) and ch.guild.id==NOVUS_GUILD_ID and ch.category_id==self.ids.get("category") and ch.name==ONYX_REVIEW and ch.topic==ONYX_REVIEW_TOPIC and self.safe(ch)
- async def load_team_roster(self,guild):
-  from novus_config import STAFF_IDS
-  members=[m async for m in guild.fetch_members(limit=None)]
-  bot_names={"novus apex","novus raider","novus sync"}
-  bots={m.name.casefold():m for m in members if m.bot and m.name.casefold() in bot_names}
-  if set(bots)!=bot_names:raise RuntimeError("Missing Novus test team bot account")
-  human=[m for m in members if not m.bot and (m.id==guild.owner_id or any(r.id in STAFF_IDS or r.id==ONYX_EVENT_COORDINATOR_ID for r in m.roles))]
-  human.sort(key=lambda m:(-m.top_role.position,m.display_name.casefold(),m.id))
-  self.roster=[(m.id,m.display_name) for m in human]+[(bots[n].id,bots[n].name) for n in ("novus apex","novus raider","novus sync")]
-  self.test_bot_ids={m.name.casefold():m.id for m in bots.values()}
-  logging.info("Onyx test roster verified staff=%s bots=%s total=%s",len(human),len(bots),len(self.roster))
- async def reset_test_round(self):
-  key="onyx_interactive_test_round_v1"
-  if self.ids.get(key):return
-  async with store.lock:
-   await store.conn.execute("UPDATE bingo_test_onyx_claims SET status='pending',reviewer=NULL")
-   for name,member in self.test_bot_ids.items():
-    await store.conn.execute("UPDATE bingo_test_onyx_claims SET member=? WHERE is_demo=1 AND lower(display)=?",(member,name))
-   await store.conn.execute("INSERT OR REPLACE INTO bingo_test_onyx_meta VALUES (?,?)",(key,1))
-   await store.conn.commit()
-  self.ids[key]=1
-  logging.info("Onyx sandbox reset verified: all existing test claims pending; mock proofs now count toward sandbox only")
- async def item_sprite(self,item):
-  if not item:return None
-  if item in self.sprite_cache:return self.sprite_cache[item]
-  from urllib.parse import quote
-  url="https://oldschool.runescape.wiki/images/"+quote(item.replace(" ","_")+".png",safe="")
-  try:
-   async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8),headers={"User-Agent":"NovusApex/1.0 (private Discord event test; OSRS Wiki item art)"}) as session:
-    async with session.get(url) as response:
-     if response.status!=200:return None
-     data=await response.read()
-     if len(data)>300000:return None
-   from PIL import Image
-   with Image.open(BytesIO(data)) as im:
-    im.verify()
-   self.sprite_cache[item]=data
-   return data
-  except Exception:logging.info("Onyx item sprite unavailable item=%s",item);return None
- def drop_spec(self,tile,unit):
-  # Each proof is one unit in the existing sandbox scoring model.
-  options={
-   1:[("Crystal tool seed","Zalcano")],
-   2:[("100 raid completions","Raid marathon")],
-   3:[("Echo crystal","Colosseum"),("Tonalztics of ralos","Colosseum"),("Sunfire fanatic helm","Colosseum")],
-   4:[("Sub-27:00 Colosseum clear","Sol Heredit")],
-   5:[("Voidwaker blade","Calvar'ion"),("Voidwaker hilt","Artio"),("Voidwaker gem","Spindel")],
-   6:[("Berserker ring","Dagannoth Rex"),("Seers ring","Dagannoth Prime"),("Archers ring","Dagannoth Supreme")],
-   7:[("Left route clear","The Final Awakening"),("Right route clear","The Final Awakening")],
-   8:[("Perfect Maggot King kill","Maggot King")],
-   9:[("Armadyl crossbow","Commander Zilyana")],
-   10:[("Oathplate chest","Yama")],
-   11:[("Broken dragon hook","Sailing")],
-   12:[("Awakener's orb","Vardorvis"),("Awakener's orb","Duke Sucellus"),("Awakener's orb","The Leviathan"),("Awakener's orb","The Whisperer")],
-   13:[("Sub-90:00 Inferno clear","TzKal-Zuk")],
-   14:[("Bandos hilt","General Graardor")],
-   15:[("450+ expert raid completion","Tombs of Amascut")],
-   16:[("Venator shard","Phantom Muspah")],
-   17:[("10 high gambles","Barbarian Assault")],
-   18:[("Deathless team clear","The Final Awakening")],
-   19:[("20 Phosani kills","Phosani's Nightmare")],
-   20:[("Tormented synapse","Tormented demon"),("Burning claw","Tormented demon")],
-   21:[("Solo sigil contract completion","Yama")],
-   22:[("Three kings within 9 seconds","Dagannoth Kings")],
-   23:[("Dexterous prayer scroll","Chambers of Xeric"),("Arcane prayer scroll","Chambers of Xeric"),("Dragon hunter crossbow","Chambers of Xeric"),("Twisted buckler","Chambers of Xeric")],
-   24:[("Blood moon chestplate","Moons of Peril"),("Eclipse moon tassets","Moons of Peril"),("Dual macuahuitl","Moons of Peril")],
-   25:[("10 Wintertodt kills","Wintertodt")],
-   26:[("Awakened Vardorvis clear","Vardorvis"),("Awakened Leviathan clear","The Leviathan")],
-   27:[("Dexterous prayer scroll","Chambers of Xeric"),("Avernic defender hilt","Theatre of Blood"),("Lightbearer","Tombs of Amascut"),("Eye of Ayak","The Final Awakening")],
-   28:[("Eye of Ayak","Doom of Mokhaiotl")],
-   29:[("Torva full helm (damaged)","Nex"),("Zaryte vambraces","Nex")],
-   30:[("Fire crown","Branda"),("Ice crown","Eldric")],
-   31:[("Sub-26:30 Fight Caves clear","TzTok-Jad")],
-   32:[("5 kills at 7 bosses","Boss ladder")],
-   33:[("Tanzanite fang","Zulrah"),("Magic fang","Zulrah")],
-   34:[("Delve 12 completion","Doom of Mokhaiotl")],
-   35:[("Ultor vestige","Vardorvis"),("Bellator vestige","The Whisperer")],
-   36:[("Inquisitor's mace","The Nightmare")]
-  }
-  choices=options[tile];return choices[unit%len(choices)]
- async def make_drop_proof(self,item,source,actor,sequence):
-  from PIL import Image,ImageDraw,ImageFont
-  art=await self.item_sprite(item)
-  im=Image.new("RGB",(900,430),"#171813");d=ImageDraw.Draw(im)
-  def f(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
-  # RuneLite-inspired inventory and loot notification, not a captured client screenshot.
-  d.rectangle((12,12,888,418),fill="#24251e",outline="#7b6a48",width=3)
-  d.rectangle((25,25,875,75),fill="#3e3424",outline="#8d7953",width=2)
-  d.text((42,38),"Collection log / Loot tracker",font=f(21,True),fill="#e9c78a")
-  d.rounded_rectangle((25,90,285,292),radius=5,fill="#342c21",outline="#806b47",width=2)
-  for y in range(101,275,43):
-   for x in range(39,267,54):d.rectangle((x,y,x+45,y+34),fill="#423729",outline="#5f5139")
-  if art:
-   icon=Image.open(BytesIO(art)).convert("RGBA");icon.thumbnail((36,32),Image.Resampling.NEAREST)
-   im.paste(icon,(43,104),icon)
-   icon=Image.open(BytesIO(art)).convert("RGBA")
-   icon=icon.resize((min(icon.width*3,150),min(icon.height*3,150)),Image.Resampling.NEAREST)
-   im.paste(icon,(310,106),icon)
-  d.text((480,111),item,font=f(25,True),fill="#f9d875")
-  d.text((480,154),source,font=f(19),fill="#dbd2bb")
-  d.text((480,194),actor,font=f(21,True),fill="#b7e6a2")
-  d.rectangle((25,310,875,404),fill="#c6b38b",outline="#89714c",width=2)
-  d.text((41,325),f"{source} | activity #{sequence}",font=f(19),fill="#34291c")
-  d.text((41,358),item,font=f(23,True),fill="#802719")
-  out=BytesIO();im.save(out,format="PNG");return out.getvalue()
- async def daily_drops(self):
-  from zoneinfo import ZoneInfo
-  from collections import Counter
-  import random
-  logging.info("Onyx simulated drops active 06:00-23:00 ET; staff approval required")
-  while not bot.is_closed():
-   try:
-    now_et=datetime.now(ZoneInfo("America/New_York"));today=now_et.date().isoformat()
-    minute=now_et.hour*60+now_et.minute
-    if 360<=minute<1380 and not self.ids.get("onyx_drop_day_"+today):
-     # Six staggered opportunities, two per bot, using the existing daily
-     # claim keys so redeployments cannot duplicate previously queued proofs.
-     rng=random.Random("onyx-drop-times:"+today)
-     times=[360+slot*170+rng.randrange(0,110) for slot in range(6)]
-     async with self.lock:
-      ch=await bot.fetch_channel(self.ids["review"])
-      if not self.review_channel_safe(ch):raise RuntimeError("Unsafe daily drop destination")
-      rows=await store.all("SELECT id,tile,status,sha,display FROM bingo_test_onyx_claims")
-      approved=Counter(r["tile"] for r in rows if r["status"]=="approved")
-      pending=Counter(r["tile"] for r in rows if r["status"]=="pending")
-      if all(approved[k]>=ONYX_UNITS.get(k,1) for k in range(1,37)):
-       logging.info("Onyx daily drops stopped: all 36 tiles secured")
-       return
-      actors=("Novus Apex","Novus Raider","Novus Sync")
-      for slot,scheduled in enumerate(times):
-       if not scheduled<=minute<scheduled+55:continue
-       digest=hashlib.sha256(f"onyx-daily-v1:{today}:{slot}".encode()).hexdigest()
-       if await store.one("SELECT id FROM bingo_test_onyx_claims WHERE sha=?",(digest,)):continue
-       choices=[k for k in range(1,37) if approved[k]+pending[k]<ONYX_UNITS.get(k,1)]
-       if not choices or sum(pending.values())>=30:break
-       tile=random.Random(f"onyx:{today}:{slot}").choice(choices);actor=actors[slot%3];unit=approved[tile]+pending[tile]
-       item,source=self.drop_spec(tile,unit)
-       proof=await self.make_drop_proof(item,source,actor,len(rows)+slot+1)
-       current=datetime.now(ZoneInfo("America/New_York"))
-       if current.date().isoformat()!=today or not 6<=current.hour<23:break
-       async with store.lock:
-        cur=await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof,is_demo) VALUES (?,?,?,?,?,?,1)",(tile,self.test_bot_ids[actor.casefold()],actor,f"{item} | {source}",digest,proof))
-        claim=cur.lastrowid;inserted=cur.rowcount
-        await store.conn.commit()
-       if inserted:
-        pending[tile]+=1
-        await self.sync_review_card(claim)
-        await self.refresh()
-        logging.info("Onyx simulated proof queued actor=%s claim=%s tile=%s",actor,claim,tile)
-       break
-   except asyncio.CancelledError:raise
-   except Exception:logging.exception("Onyx daily drop cycle failed; retry scheduled")
-   await asyncio.sleep(120)
- async def seed_demo_proofs(self):
-  # Synthetic samples count only toward this isolated interactive sandbox.
-  ch=await bot.fetch_channel(self.ids["review"])
-  if not self.review_channel_safe(ch):raise RuntimeError("Unsafe demo review destination")
-  examples=((16,"Novus Apex","Venator shard","Phantom Muspah",512,True),(28,"Novus Raider","Eye of Ayak","Doom of Mokhaiotl",87,True),(5,"Novus Sync","Voidwaker blade","Calvar'ion",124,False))
-  from PIL import Image,ImageDraw,ImageFont
-  for tile,actor,item,boss,kc,clear in examples:
-   digest=hashlib.sha256(("onyx-review-demo-v1:"+actor).encode()).hexdigest()
-   if await store.one("SELECT id FROM bingo_test_onyx_claims WHERE tile=? AND sha=?",(tile,digest)):continue
-   im=Image.new("RGB",(1060,620),"#171d19");d=ImageDraw.Draw(im)
-   def font(n,b=False):return ImageFont.truetype("DejaVuSans-Bold.ttf" if b else "DejaVuSans.ttf",n)
-   d.rectangle((15,15,1045,605),outline="#796949",width=3)
-   d.rectangle((30,32,1030,90),fill="#3b2f1f")
-   d.text((52,50),"MOCK OSRS PROOF  |  NOT A REAL DROP",font=font(25,True),fill="#f6d58b")
-   for x in range(34,710,62):
-    for y in range(105,430,45):
-     shade=(47+(x+y)%22,53+(x*3+y)%17,40+(x+y*2)%19)
-     d.rectangle((x,y,x+59,y+42),fill=shade,outline="#282b22")
-   d.ellipse((265,148,493,376),outline="#6e7657",width=9)
-   d.polygon([(348,218),(378,194),(408,218),(420,285),(396,306),(390,354),(365,354),(357,304),(337,280)],fill="#b4adb0",outline="#2b251e",width=4)
-   d.line((406,250,457,185),fill="#d4a95a",width=8)
-   d.rectangle((731,105,1029,424),fill="#483b2b",outline="#978569",width=3)
-   for j in range(28):
-    x=745+(j%4)*69;y=117+(j//4)*42
-    d.rectangle((x,y,x+58,y+35),fill="#302a20",outline="#756143")
-   if clear:
-    d.polygon([(760,132),(775,120),(790,132),(775,153)],fill="#a3d7e1",outline="#eee4b6")
-   d.rectangle((34,440,1029,580),fill="#c3ad7e",outline="#6b5431",width=3)
-   d.text((52,454),f"{boss} kill count: {kc}" if clear else "Kill count: 124",font=font(21),fill="#22251d")
-   d.text((52,487),f"Valuable drop: {item}" if clear else "Drop notification cropped / item not visible",font=font(23,True),fill="#762619")
-   d.text((52,532),f"{actor}  |  Synthetic test screenshot",font=font(19),fill="#433524")
-   out=BytesIO();im.save(out,format="PNG")
-   note=f"Mock submission: {item} from {boss}." if clear else f"Mock submission: alleged {item}; intentionally incomplete evidence."
-   async with store.lock:
-    await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof,is_demo) VALUES (?,?,?,?,?,?,1)",(tile,self.test_bot_ids[actor.casefold()],actor,note,digest,out.getvalue()))
-    await store.conn.commit()
-  logging.info("Onyx mock proofs seeded for interactive sandbox progress")
- async def sync_review_card(self,claim):
-  row=await store.one("SELECT * FROM bingo_test_onyx_claims WHERE id=?",(claim,))
-  if not row:return
-  ch=await bot.fetch_channel(self.ids["review"])
-  if not self.review_channel_safe(ch):raise RuntimeError("Unsafe Bingo review destination")
-  legacy_tag=f"Novus Apex | Onyx test proof #{claim}"
-  tag=f"Team Onyx | {row['display']} Proof #{claim:02}"
-  key=f"review_claim_{claim}"
-  msg=None
-  if self.ids.get(key):
-   try:msg=await ch.fetch_message(self.ids[key])
-   except discord.NotFound:pass
-  def owned(m):return m.author.id==bot.user.id and any(e.footer.text in (tag,legacy_tag) for e in m.embeds)
-  if msg and not owned(msg):raise RuntimeError("Unexpected review message identity")
-  if msg is None:
-   async for old in ch.history(limit=200):
-    if owned(old):msg=old;break
-  status=row["status"];mock=bool(row["is_demo"])
-  name,objective,points,_=ONYX_TILES[row["tile"]-1]
-  status_text={"pending":"Pending Review","approved":"Approved","rejected":"Rejected"}[status]
-  actor=discord.utils.escape_markdown(row["display"])
-  note=row["note"]
-  item,source=self.drop_spec(row["tile"],0)
-  if " | " in note:item,source=note.split(" | ",1)
-  elif mock:
-   if row["tile"]==5:item,source="Voidwaker blade","Calvar'ion"
-  else:item=note;source=""
-  e=discord.Embed(title=f"Bingo 2027 | {status_text}",description=f"**{bingo_team_icon(ch.guild,'Onyx')} Team Onyx | {actor}**\n\n**Tile {row['tile']:02} | {name} · {points} pts**\n*{objective}*\n\n**{discord.utils.escape_markdown(item)}**"+(f"\n{discord.utils.escape_markdown(source)}" if source else ""),color={"pending":0xF5C842,"approved":0x36D879,"rejected":0xDA373C}[status])
-  if mock and len(item)<85 and (item in self.sprite_cache or (status=="pending" and await self.item_sprite(item))):
-   from urllib.parse import quote
-   e.set_thumbnail(url="https://oldschool.runescape.wiki/images/"+quote(item.replace(" ","_")+".png",safe=""))
-  if row["reviewer"]:e.add_field(name="Reviewed by",value=f"<@{row['reviewer']}>",inline=False)
-  if status=="rejected" and row["rejection_reason"]:
-   e.add_field(name="Reason",value=discord.utils.escape_mentions(row["rejection_reason"])[:900],inline=False)
-  e.set_footer(text=tag)
-  view=None
-  if status=="pending":
-   view=OnyxClaimReviewView(claim)
-  filename="mock-proof.png" if mock else "test-proof.png"
-  e.set_image(url="attachment://"+filename)
-  proof_file=discord.File(BytesIO(row["proof"]),filename=filename)
-  if msg:
-   await msg.edit(embed=e,attachments=[proof_file],view=view,allowed_mentions=discord.AllowedMentions.none())
-  else:
-   msg=await ch.send(embed=e,file=proof_file,view=view,allowed_mentions=discord.AllowedMentions.none())
-  await self.save(key,msg.id)
-  verified=await ch.fetch_message(msg.id)
-  controls={getattr(c,"custom_id",None) for action_row in verified.components for c in getattr(action_row,"children",[])}
-  expected={f"onyx:review:{claim}:{action}" for action in ("approve","reject","reallocate")} if status=="pending" else set()
-  image_ok=any(emb.footer.text==tag and bool(emb.image.url) and emb.title==e.title and emb.description==e.description for emb in verified.embeds)
-  if not owned(verified) or not image_ok or controls!=expected:
-   logging.error("Onyx review readback details claim=%s message=%s owned=%s attachments=%s controls=%s expected=%s footer=%s",claim,msg.id,owned(verified),len(verified.attachments),controls,expected,[e.footer.text for e in verified.embeds])
-   raise RuntimeError("Bingo proof review message readback failed")
-  logging.info("Onyx review card verified claim=%s status=%s demo=%s message=%s",claim,status,mock,msg.id)
- async def post_event_examples(self):
-  """One-time, staff-only examples; never insert claims or update event totals."""
-  chat=await bot.fetch_channel(self.ids["chat"])
-  board=await bot.fetch_channel(self.ids["board"])
-  if not all(isinstance(ch,discord.TextChannel) and ch.category_id==self.ids["category"] and ch.topic==ONYX_TOPIC and self.safe(ch) for ch in (chat,board)):
-   raise RuntimeError("Unsafe Onyx demo destination")
-  def example(title,description,color,fields=()):
-   e=discord.Embed(title="NOVUS | "+title,description=description,color=color)
-   for name,value,inline in fields:e.add_field(name=name,value=value,inline=inline)
-   return e
-  async def post_once(ch,key,e):
-   tag="Novus Apex | Team Onyx · DEMO | "+key
-   e.set_footer(text=tag)
-   dbkey="example_v1_"+key
-   if self.ids.get(dbkey):return
-   existing=None
-   async for msg in ch.history(limit=100):
-    if msg.author.id==bot.user.id and any(item.footer.text==tag for item in msg.embeds):
-     existing=msg;break
-   if existing is None:existing=await ch.send(embed=e,allowed_mentions=discord.AllowedMentions.none())
-   check=await ch.fetch_message(existing.id)
-   if check.author.id!=bot.user.id or not any(item.footer.text==tag for item in check.embeds):raise RuntimeError("Demo announcement readback failed")
-   await self.save(dbkey,check.id)
-   logging.info("Onyx event example verified key=%s channel=%s message=%s",key,ch.id,check.id)
-  examples=[
-   ("secured",example("Tile Secured","**28 | Doom's Treasure**\nTeam Onyx obtained an Eye of Ayak from Doom!",0x36D879,[
-    ("Points earned","+25 pts",True),("Contributor","xAffluence",True),("Board progress","5 / 36 secured · 145 board points",False)])),
-   ("partial",example("Tile Progress","**05 | The Voidwaker Hunt**\nA new component has been secured.",0xF5C842,[
-    ("Components",f"{check()} Blade\n{check()} Hilt\n○ Gem",True),("Progress","2 / 3",True),("Illustrative partial credit","+5 this drop · 10 / 15 component points\n20 completion bonus still available",False),("Contributors","Milk on Ice · Regera",False)])),
-   ("bounty",example("Daily Bounty Reveal","**EXAMPLE ONLY | The Midnight Hunt**\nObtain three qualifying boss drops from three different bosses after this fictional reveal.",GOLD,[
-    ("Reward","12 bonus points (example)",True),("Status","Open · closes after 24h in this example",True),("Proof","Show the drop, account and event timestamp. This is not an actual secret bounty.",False)])),
-   ("review_pending",example("Proof Pending Review","**Sample claim #001 | 16 · Muspah's Revenge**\nAeroByte submitted a Venator shard claim.",0xF5C842,[
-    ("Proof","Illustrative screenshot submission; no real file attached.",False),("Staff workflow","Open Review Queue on the board to inspect real sandbox proofs and approve or reject them.",False)])),
-   ("review_approved",example("Proof Approved","**Sample claim #001 | Muspah's Revenge**\nThe submitted Venator shard was accepted.",0x36D879,[
-    ("Progress","1 / 3 shards",True),("Contributor","AeroByte",True),("Result","Illustration only. No claim or score was recorded.",False)])),
-   ("review_rejected",example("Proof Needs Correction","**Sample claim #002 | Crystal Clear**\nThe screenshot does not clearly identify the drop source.",0xDA373C,[
-    ("Next step","Resubmit a screenshot showing the drop, account and required event proof.",False),("Result","No points awarded.",True)])),
-   ("jackpot",example("Megarare Jackpot","**A hypothetical megarare drop!**\nTeam Onyx has hit the jackpot in this example.",GOLD,[
-    ("Example reward","+50 bonus points",True),("Contributor","Milk on Ice",True),("Verification","A qualifying raid drop and event proof would be required.",False)])),
-   ("bingo",example("BINGO!","**Hypothetical future milestone**\nTeam Onyx has completed a full row of six tiles in this separate scenario.",0x36D879,[
-    ("Example reward","+20 bonus points",True),("Note","Not yet earned on the current five-tile demo board.",False)])),
-
-  ]
-  for key,e in examples:await post_once(chat,key,e)
-  # Remove only the previously published, bot-owned standings example.
-  standings_id=self.ids.get("example_v1_standings")
-  if standings_id:
-   try:old=await chat.fetch_message(standings_id)
-   except discord.NotFound:old=None
-   if old:
-    if old.author.id!=bot.user.id or not any(e.footer.text=="Novus Apex | Team Onyx · DEMO | standings" for e in old.embeds):
-     raise RuntimeError("Unexpected standings message identity")
-    await old.delete()
-    logging.info("Onyx example standings removed message=%s",standings_id)
-
-
- async def refresh(self):
-  from collections import Counter
-  ch=await bot.fetch_channel(self.ids["board"])
-  if not isinstance(ch,discord.TextChannel) or not self.safe(ch):raise RuntimeError("Unsafe board")
-  rows=await store.all("SELECT id,tile,member,display,status,note FROM bingo_test_onyx_claims WHERE is_demo=0 ORDER BY id")
-  scoring,_=v4_board_snapshot(rows)
-  counts=Counter({k:v[2] for k,v in scoring.items() if v[2]})
-  complete={k for k,v in scoring.items() if v[1]}
-  pending=({r["tile"] for r in rows if r["status"]=="pending"}|set(counts))-complete
-  demo=BINGO_DEMO_ACTIVITY and not rows and not self.ids.get("onyx_interactive_test_round_v1")
-  if not self.roster:await self.load_team_roster(ch.guild)
-  roster=self.roster
-  if demo:
-   art,scores,bonus=await asyncio.to_thread(onyx_render_demo_panels,roster)
-   ext="gif"
-  else:
-   art=await asyncio.to_thread(render_onyx_fallback,complete,pending,counts,False,scoring)
-   scores=await asyncio.to_thread(onyx_rank_image,rows,roster,False)
-   bonus_values=v4_bonus_scores(len(complete))
-   items=[(name,f"{len(complete)} secured tiles" if name=="Novus Milestone" else "Awaiting event evidence",points) for name,points in bonus_values.items()]
-   bonus=await asyncio.to_thread(onyx_bonus_image,items,sum(v[0] for v in scoring.values()),False)
-   ext="png"
-  board_name=f"onyx_board.{ext}";rank_name=f"onyx_contributions.{ext}";bonus_name=f"onyx_bonus_objectives.{ext}"
-  def owned(m,name):
-   return m.author.id==bot.user.id and any(a.filename in (name+".png",name+".gif") for a in m.attachments)
-  # One-time regrouping: post the three panels consecutively, then retire
-  # only the previous bot-owned graphics after all replacements are verified.
-  regroup="onyx_consecutive_panels_v1"
-  if not self.ids.get(regroup):
-   specs=(("panel","onyx_board",board_name,art),("contributions","onyx_contributions",rank_name,scores),("example_v1_bonus_panel","onyx_bonus_objectives",bonus_name,bonus))
-   anchor_key=regroup+"_anchor"
-   if not self.ids.get(anchor_key):
-    latest=[m async for m in ch.history(limit=1)]
-    await self.save(anchor_key,latest[0].id if latest else ch.id)
-   boundary=self.ids[anchor_key]
-   # Reuse staged posts if a redeployment interrupted the migration.
-   staged=[m async for m in ch.history(limit=None,after=discord.Object(id=boundary),oldest_first=True)]
-   replacements=[]
-   for key,kind,filename,data in specs:
-    matches=[m for m in staged if owned(m,kind)]
-    if len(matches)>1:raise RuntimeError("Ambiguous staged Onyx panel: "+kind)
-    view=OnyxPanel(self) if key=="panel" else None
-    data.seek(0);file=discord.File(data,filename=filename)
-    if matches:
-     msg=matches[0]
-     await msg.edit(content="",embeds=[],attachments=[file],view=view,allowed_mentions=discord.AllowedMentions.none())
-    else:
-     msg=await ch.send(file=file,view=view,allowed_mentions=discord.AllowedMentions.none())
-    replacements.append(await ch.fetch_message(msg.id))
-   expected={"onyx_test:submit:v1","onyx_test:rules:v1","onyx_test:requirements:v1","onyx_test:review:v1","onyx_test:edit_pending:v1"}
-   for (key,kind,filename,_),msg in zip(specs,replacements):
-    controls={c.custom_id for row in msg.components for c in row.children if getattr(c,"custom_id",None)}
-    if not owned(msg,kind) or msg.embeds or len(msg.attachments)!=1 or msg.attachments[0].filename!=filename or controls!=(expected if key=="panel" else set()):
-     raise RuntimeError("Regrouped Onyx panel readback failed: "+kind)
-   ids=[m.id for m in replacements]
-   if ids!=sorted(set(ids)):raise RuntimeError("Regrouped panels out of order")
-   span=[m.id async for m in ch.history(limit=None,after=discord.Object(id=ids[0]),before=discord.Object(id=ids[-1]))]
-   if span!=[ids[1]]:raise RuntimeError("Unexpected message between regrouped Onyx panels")
-   # Save the replacement IDs before deleting the old graphics. A partial
-   # cleanup resumes safely from the persisted boundary on the next refresh.
-   async with store.lock:
-    await store.conn.executemany("INSERT OR REPLACE INTO bingo_test_onyx_meta VALUES (?,?)",[(key,msg.id) for (key,_,_,_),msg in zip(specs,replacements)])
-    await store.conn.commit()
-   self.ids.update({key:msg.id for (key,_,_,_),msg in zip(specs,replacements)})
-   old_panels=[m async for m in ch.history(limit=None,before=discord.Object(id=boundary+1)) if any(owned(m,kind) for _,kind,_,_ in specs)]
-   for old in old_panels:
-    try:await old.delete()
-    except discord.NotFound:pass
-   await self.save(regroup,1)
-   logging.info("Onyx consecutive panels verified channel=%s board=%s contributions=%s bonus=%s",ch.id,*ids)
-   return
-  board=None
-  if self.ids.get("panel"):
-   try:board=await ch.fetch_message(self.ids["panel"])
-   except discord.NotFound:pass
-   if board and not owned(board,"onyx_board"):raise RuntimeError("Unexpected board identity")
-  if board is None:
-   async for old in ch.history(limit=50,oldest_first=True):
-    if owned(old,"onyx_board"):board=old;break
-  boardfile=discord.File(art,filename=board_name)
-  if board:
-   await board.edit(content="",embeds=[],attachments=[boardfile],view=OnyxPanel(self),allowed_mentions=discord.AllowedMentions.none())
-  else:
-   board=await ch.send(file=boardfile,view=OnyxPanel(self),allowed_mentions=discord.AllowedMentions.none())
-  await self.save("panel",board.id)
-  # A separate single-attachment message prevents Discord's media grid cropping.
-  leaderboard=None;obsolete=None
-  if self.ids.get("contributions"):
-   try:leaderboard=await ch.fetch_message(self.ids["contributions"])
-   except discord.NotFound:pass
-   if leaderboard and (leaderboard.id==board.id or not owned(leaderboard,"onyx_contributions") or leaderboard.components):raise RuntimeError("Unexpected contributions identity")
-   if leaderboard and leaderboard.id<board.id:obsolete=leaderboard;leaderboard=None
-  if leaderboard is None:
-   async for old in ch.history(limit=50,after=board,oldest_first=True):
-    if owned(old,"onyx_contributions") and not old.components:leaderboard=old;break
-  rankfile=discord.File(scores,filename=rank_name)
-  if leaderboard:
-   await leaderboard.edit(content="",embeds=[],attachments=[rankfile],allowed_mentions=discord.AllowedMentions.none())
-  else:
-   leaderboard=await ch.send(file=rankfile,allowed_mentions=discord.AllowedMentions.none())
-  await self.save("contributions",leaderboard.id)
-  confirmed=await ch.fetch_message(board.id)
-  rank_confirmed=await ch.fetch_message(leaderboard.id)
-  controls={c.custom_id for row in confirmed.components for c in row.children if getattr(c,"custom_id",None)}
-  if controls!={"onyx_test:submit:v1","onyx_test:rules:v1","onyx_test:requirements:v1","onyx_test:review:v1","onyx_test:edit_pending:v1"}:raise RuntimeError("Onyx board control readback mismatch")
-  if not (owned(confirmed,"onyx_board") and len(confirmed.attachments)==1 and not confirmed.embeds and confirmed.components and owned(rank_confirmed,"onyx_contributions") and len(rank_confirmed.attachments)==1 and not rank_confirmed.embeds and not rank_confirmed.components and confirmed.id<rank_confirmed.id):raise RuntimeError("Separate panel readback failed")
-  if obsolete:
-   await obsolete.delete()
-  # Refresh the third existing post as well; preserve the board's controls.
-  bonus_msg=None
-  if self.ids.get("example_v1_bonus_panel"):
-   try:bonus_msg=await ch.fetch_message(self.ids["example_v1_bonus_panel"])
-   except discord.NotFound:pass
-   if bonus_msg and (bonus_msg.id in (board.id,leaderboard.id) or not owned(bonus_msg,"onyx_bonus_objectives")):raise RuntimeError("Unexpected bonus panel identity")
-  if bonus_msg is None:
-   async for old in ch.history(limit=50,after=leaderboard,oldest_first=True):
-    if owned(old,"onyx_bonus_objectives") and not old.components:bonus_msg=old;break
-  bonus_file=discord.File(bonus,filename=bonus_name)
-  if bonus_msg:await bonus_msg.edit(content="",embeds=[],attachments=[bonus_file],allowed_mentions=discord.AllowedMentions.none())
-  else:bonus_msg=await ch.send(file=bonus_file,allowed_mentions=discord.AllowedMentions.none())
-  await self.save("example_v1_bonus_panel",bonus_msg.id)
-  bonus_check=await ch.fetch_message(bonus_msg.id)
-  if not (board.id<leaderboard.id<bonus_check.id and owned(bonus_check,"onyx_bonus_objectives") and not bonus_check.embeds and not bonus_check.components and len(bonus_check.attachments)==1 and confirmed.attachments[0].filename==board_name and rank_confirmed.attachments[0].filename==rank_name and bonus_check.attachments[0].filename==bonus_name):raise RuntimeError("Three panel readback failed")
-  logging.info("Team Onyx three panels verified channel=%s board=%s contributions=%s bonus=%s demo=%s format=%s",ch.id,board.id,leaderboard.id,bonus_check.id,demo,ext)
- async def submit(self,i,k,note,att):
-  if not self.allowed(i):return await onyx_notice(i,False,"Staff only.")
-  await i.response.defer()
-  if att.size>2_000_000 or not (att.content_type or "").startswith("image/"):return await onyx_notice(i,True,"Use a test image under 2 MB.")
-  data=await att.read()
-  if len(data)>2_000_000:return await onyx_notice(i,True,"Image too large.")
-  try:v4_parse_claim(k,note)
-  except (ValueError,KeyError) as exc:return await onyx_notice(i,True,str(exc)+" See Flip Board for requirements.")
-  sha=hashlib.sha256(data).hexdigest()
-  async with self.lock:
-   duplicate=await store.one("SELECT id,tile,status FROM bingo_test_onyx_claims WHERE sha=? AND is_demo=0 AND status IN ('pending','approved') LIMIT 1",(sha,))
-   if duplicate:return await onyx_notice(i,True,f"Proof #{duplicate['id']} is already allocated to Tile {duplicate['tile']:02}. One drop can count toward only one main tile.")
-   existing=await store.all("SELECT id,tile,member,display,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
-   scores,_=v4_board_snapshot(existing)
-   if scores[k][1]:return await onyx_notice(i,True,"Tile already secured.")
-   if (await store.one("SELECT COUNT(*) AS n FROM bingo_test_onyx_claims WHERE status='pending'"))["n"]>=100:return await onyx_notice(i,True,"Review pending test claims first.")
-   async with store.lock:
-    cur=await store.conn.execute("INSERT OR IGNORE INTO bingo_test_onyx_claims(tile,member,display,note,sha,proof) VALUES (?,?,?,?,?,?)",(k,i.user.id,i.user.display_name[:50],note,sha,data))
-    inserted=cur.rowcount;await store.conn.commit()
-   if not inserted:return await onyx_notice(i,True,"Duplicate test proof for this tile.")
-   if self.ids.get("review"):
-    try:await self.sync_review_card(cur.lastrowid)
-    except Exception:logging.exception("Onyx proof queued in database; review card delivery failed")
-   await self.refresh()
-  # Successful submissions close the modal; the review card is the receipt.
- def start_review_delivery(self):
-  if self.review_delivery_task is None or self.review_delivery_task.done():
-   self.review_delivery_task=asyncio.create_task(self.deliver_reviews(),name="onyx-review-delivery")
-
- async def deliver_reviews(self):
-  # Durable queue: a saved decision is never undone by Discord/image failures.
-  while not bot.is_closed():
-   rows=[]
-   try:
-    async with self.lock:
-     rows=await store.all("SELECT * FROM onyx_review_delivery WHERE card_done=0 OR board_done=0 OR announcement_id IS NULL ORDER BY claim")
-     if rows:
-      for job in rows:
-       claim=job["claim"]
-       row=await store.one("SELECT * FROM bingo_test_onyx_claims WHERE id=?",(claim,))
-       if not row or row["status"]!=job["status"]:
-        logging.warning("Onyx delivery obsolete claim=%s",claim)
-        async with store.lock:
-         await store.conn.execute("DELETE FROM onyx_review_delivery WHERE claim=?",(claim,));await store.conn.commit()
-        continue
-       if not job["card_done"]:
-        try:
-         await asyncio.wait_for(self.sync_review_card(claim),timeout=45)
-         async with store.lock:
-          await store.conn.execute("UPDATE onyx_review_delivery SET card_done=1 WHERE claim=?",(claim,));await store.conn.commit()
-        except Exception:logging.exception("Onyx review card pending retry claim=%s",claim)
-       if job["announcement_id"] is None:
-        try:
-         ch=await bot.fetch_channel(self.ids["chat"])
-         if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.category_id!=self.ids.get("category") or ch.name!=ONYX_CHAT or ch.topic!=ONYX_TOPIC or not self.safe(ch):
-          raise RuntimeError("Unsafe Onyx team notification destination")
-         k=row["tile"];name,_,points,_=ONYX_TILES[k-1];required=ONYX_UNITS.get(k,1)
-         tag=f"-# Proof #{claim:02}"
-         if row["status"]=="approved":
-          scored_rows=await store.all("SELECT id,tile,member,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
-          scored=v4_board_snapshot(scored_rows)[0][k]
-          line=f"{check()} <@{row['member']}>'s proof approved for **Tile {k:02} | {name}**. Current score: **{scored[0]}/{points} pts**."
-          if scored[1]:line+=" **Tile secured!**"
-         else:
-          line=f"❌ <@{row['member']}>'s proof for **Tile {k:02} | {name}** was rejected."
-          if row["rejection_reason"]:line+="\n**Reason:** "+discord.utils.escape_mentions(discord.utils.escape_markdown(row["rejection_reason"]))
-          line+="\nPlease resubmit corrected proof when ready."
-         line+="\n"+tag
-         msg=None
-         async for old in ch.history(limit=None,after=discord.utils.snowflake_time(self.ids.get(f"review_claim_{claim}",ch.id))):
-          if old.author.id==bot.user.id and old.content.endswith("\n"+tag):msg=old;break
-         if msg is None:msg=await ch.send(line,allowed_mentions=discord.AllowedMentions.none())
-         verified=await ch.fetch_message(msg.id)
-         if verified.author.id!=bot.user.id or verified.content!=line:raise RuntimeError("Onyx announcement readback mismatch")
-         async with store.lock:
-          await store.conn.execute("UPDATE onyx_review_delivery SET announcement_id=? WHERE claim=?",(msg.id,claim));await store.conn.commit()
-         logging.info("Onyx review announcement confirmed claim=%s status=%s message=%s",claim,row["status"],msg.id)
-        except Exception:logging.exception("Onyx review announcement pending retry claim=%s",claim)
-      if any(not job["board_done"] for job in rows):
-       try:
-        await asyncio.wait_for(self.refresh(),timeout=90)
-        async with store.lock:
-         await store.conn.executemany("UPDATE onyx_review_delivery SET board_done=1 WHERE claim=?",[(job["claim"],) for job in rows]);await store.conn.commit()
-       except Exception:logging.exception("Onyx board refresh pending retry")
-   except asyncio.CancelledError:raise
-   except Exception:logging.exception("Onyx review delivery retry")
-   await asyncio.sleep(10 if rows else 30)
-
- async def reallocate(self,i,claim,k,note=None,owner_only=False):
-  if not (self.allowed(i) if owner_only else self.review_allowed(i)):return await onyx_notice(i,False,"Staff only.")
-  await i.response.defer()
-  async with self.lock:
-   row=await store.one("SELECT * FROM bingo_test_onyx_claims WHERE id=? AND status='pending' AND is_demo=0",(claim,))
-   if not row or (owner_only and row["member"]!=i.user.id):return await onyx_notice(i,True,"Only your pending proof can be edited." if owner_only else "Only pending proofs can be reallocated.")
-   note=(note or "").strip() or row["note"]
-   try:v4_parse_claim(k,note)
-   except (ValueError,KeyError) as exc:return await onyx_notice(i,True,str(exc)+" Update the item/source to match the chosen tile.")
-   existing=await store.all("SELECT id,tile,member,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
-   if v4_board_snapshot(existing)[0][k][1]:return await onyx_notice(i,True,"Target tile already secured.")
-   duplicate=await store.one("SELECT id FROM bingo_test_onyx_claims WHERE id!=? AND sha=? AND (tile=? OR (is_demo=0 AND status IN ('pending','approved'))) LIMIT 1",(claim,row["sha"],k))
-   if duplicate:return await onyx_notice(i,True,"This proof already exists under another claim.")
-   async with store.lock:
-    await store.conn.execute("UPDATE bingo_test_onyx_claims SET tile=?,note=? WHERE id=? AND status='pending'",(k,note,claim))
-    await store.conn.commit()
-   if self.ids.get("review"):
-    try:await self.sync_review_card(claim)
-    except Exception:logging.exception("Bingo reallocation saved; review card refresh failed")
-   await self.refresh()
-
- async def review(self,i,claim,approve,reason="",expected_tile=None):
-  if not self.review_allowed(i):return await onyx_notice(i,False,"Staff only.")
-  await i.response.defer()
-  saved=False;acquired=False
-  try:
-   # Never strand a deferred interaction behind a slow graphic refresh.
-   try:
-    await asyncio.wait_for(self.lock.acquire(),timeout=8);acquired=True
-   except asyncio.TimeoutError:
-    return await onyx_notice(i,True,"The board is updating. No decision saved; please retry.")
-   row=await store.one("SELECT id,tile,status,is_demo,member,note,sha FROM bingo_test_onyx_claims WHERE id=?",(claim,))
-   if not row:return await onyx_notice(i,True,"Claim unavailable.")
-   if row["status"]!="pending":return await onyx_notice(i,True,"Already reviewed.")
-   k=row["tile"]
-   if expected_tile is not None and k!=expected_tile:return await onyx_notice(i,True,"The tile allocation changed. Reopen the review card before deciding.")
-   existing=await store.all("SELECT id,tile,member,note,status FROM bingo_test_onyx_claims WHERE tile=? AND is_demo=0",(k,))
-   before=v4_board_snapshot(existing)[0][k]
-   if approve:
-    if row["is_demo"]:return await onyx_notice(i,True,"Legacy mock proof cannot score on V4.")
-    duplicate=await store.one("SELECT id,tile FROM bingo_test_onyx_claims WHERE sha=? AND id!=? AND is_demo=0 AND status='approved' LIMIT 1",(row["sha"],claim))
-    if duplicate:return await onyx_notice(i,True,f"Proof already approved for Tile {duplicate['tile']:02}. Reject this duplicate.")
-    if before[1]:return await onyx_notice(i,True,"Tile already secured; reject excess claim.")
-    try:v4_parse_claim(k,row["note"])
-    except ValueError as exc:return await onyx_notice(i,True,str(exc))
-    after=v4_board_snapshot([dict(x) if x["id"]!=claim else {**dict(x),"status":"approved"} for x in existing])[0][k]
-   else:after=before
-   status="approved" if approve else "rejected"
-   reason="" if approve else (reason or "").strip()[:500]
-   async with store.lock:
-    try:
-     cur=await store.conn.execute("UPDATE bingo_test_onyx_claims SET status=?,reviewer=?,rejection_reason=? WHERE id=? AND status='pending'",(status,i.user.id,reason,claim))
-     if cur.rowcount!=1:
-      await store.conn.rollback()
-      return await onyx_notice(i,True,"Already reviewed.")
-     await store.conn.execute("INSERT OR IGNORE INTO onyx_review_delivery(claim,status,progress) VALUES (?,?,?)",(claim,status,after[2]))
-     await store.conn.commit();saved=True
-    except BaseException:
-     await store.conn.rollback();raise
-  except Exception:
-   logging.exception("Onyx proof decision failed claim=%s",claim)
-   return await onyx_notice(i,True,"Decision could not be confirmed. Check the proof status before retrying.")
-  finally:
-   if acquired:self.lock.release()
-  if saved:
-   self.start_review_delivery()
-   # Updated review card and board confirm the decision.
-
-def onyx_tile_requirements(start=1,end=36):
- """Canonical objectives shared by the board guide and proof submission."""
- return "\n\n".join(f"**{k:02} | {ONYX_TILES[k-1][0]}** · {ONYX_TILES[k-1][2]} pts\n{V4_TILES[k-1][1]} | {onyx_v4_credit(k)}" for k in range(start,end+1))
-
-class OnyxRequirementsModal(OnyxModal):
- def __init__(self):
-  super().__init__(title="NOVUS | Bingo Tile Requirements",timeout=600)
-  self.add_item(ui.TextDisplay(content="**Team Onyx | Board Reverse**\nReview the full objective for each tile before submitting proof. Show the relevant event-earned drop in your screenshot.\n-# Current draft objectives; final event rules and scoring are not yet confirmed."))
-  for lo,hi in ((1,12),(13,24),(25,36)):
-   content=onyx_tile_requirements(lo,hi)
-   if len(content)>4000:raise ValueError("Bingo requirements exceed modal text limit")
-   self.add_item(ui.TextDisplay(content=content))
- async def on_submit(self,i):
-  await i.response.defer()
-
-class OnyxDirectProofModal(OnyxModal,title="✦ NOVUS | Submit Bingo Proof"):
- def __init__(self,app):
-  super().__init__(timeout=300);self.app=app
-  self.selects=[]
-  for lo,hi in ((1,18),(19,36)):
-   select=ui.Select(placeholder=f"Choose a tile from {lo:02}–{hi:02}",min_values=0,max_values=1,required=False,
-    options=[discord.SelectOption(label=f"{k:02} | {ONYX_TILES[k-1][0]}"[:100],description=ONYX_TILES[k-1][1][:100],value=str(k)) for k in range(lo,hi+1)])
-   self.selects.append(select)
-   self.add_item(ui.Label(text=f"Tiles {lo:02}–{hi:02}",description="Allocate this drop to exactly one main tile.",component=select))
-  self.note=ui.TextInput(placeholder="Exact item | source (or Hueycoatl hide x3)",max_length=200,required=True)
-  self.upload=ui.FileUpload(required=True,min_values=1,max_values=1)
-  self.add_item(ui.Label(text="What did you complete?",component=self.note))
-  self.add_item(ui.Label(text="Proof screenshot",description="One image under 2 MB. Do not reuse the same drop for another main tile.",component=self.upload))
- async def on_submit(self,i):
-  if not self.app.allowed(i):return await onyx_notice(i,False,"Staff only.")
-  values=[v for select in self.selects for v in select.values]
-  if len(values)!=1 or not values[0].isdigit() or not 1<=int(values[0])<=36:return await onyx_notice(i,False,"Choose exactly one tile across the two lists.")
-  if len(self.upload.values)!=1:return await onyx_notice(i,False,"Attach one proof screenshot.")
-  await self.app.submit(i,int(values[0]),self.note.value,self.upload.values[0])
-
-class OnyxRulesModal(OnyxModal,title="✦ NOVUS | Bingo Rules"):
- def __init__(self):
-  super().__init__(timeout=300)
-  self.add_item(ui.TextDisplay(content="**1. Tile Objectives**\nSelect **Flip Board** to view the requirements for each tile.\n\n**2. Proof Submission**\nSelect a tile, describe your achievement, and attach a screenshot using **Submit Proof**.\n\n**3. Proof Review**\nOnly approved submissions count toward tile progress. Rejected proofs may be corrected and resubmitted.\n\n**4. Scoring**\nV4 awards workbook partial credit and a one-time completion award. Only the best single matching set counts. Each individual drop counts toward one main tile only. Eligible bonus objectives may also count the drop. Staff verifies item, source, event date and evidence uniqueness.\n\n-# Staff review only. Final eligibility and scoring validation are pending."))
- async def on_submit(self,i):await i.response.defer()
-
-class OnyxProofModal(OnyxModal):
- def __init__(self,app,k):
-  title,objective,pts,_=ONYX_TILES[k-1]
-  super().__init__(title=f"{k:02} | {title}"[:45],timeout=300);self.app=app;self.k=k
-  self.add_item(ui.TextDisplay(content=f"**Tile objective**\n{objective}\n\n**{pts} points maximum**\n{onyx_v4_credit(k)}\n-# V4 staff test. Enter exact item name; for DT2 orbs use Awakener's orb | boss. Staff validates the evidence."))
-  self.note=ui.TextInput(placeholder="Exact item | source (or Hueycoatl hide x3)",max_length=200,required=True)
-  self.upload=ui.FileUpload(required=True,min_values=1,max_values=1)
-  self.add_item(ui.Label(text="What did you complete?",component=self.note))
-  self.add_item(ui.Label(text="Proof screenshot",description="Upload one image under 2 MB.",component=self.upload))
- async def on_submit(self,i):await self.app.submit(i,self.k,self.note.value,self.upload.values[0])
-
-class OnyxAllocationModal(OnyxModal):
- def __init__(self,app,rows,owner_only=False):
-  super().__init__(title="NOVUS | Change Tile Allocation",timeout=300)
-  self.app,self.rows,self.owner_only=app,rows,owner_only
-  self.claim_select=None;self.selects=[]
-  if owner_only:
-   self.claim_select=ui.Select(placeholder="Choose your pending proof",options=[discord.SelectOption(label=f"#{r['id']} | {ONYX_TILES[r['tile']-1][0]}"[:100],value=str(r["id"])) for r in rows],min_values=1,max_values=1)
-   self.add_item(ui.Label(text="Pending submission",component=self.claim_select))
-  else:self.add_item(ui.TextDisplay(content=f"**Proof #{rows[0]['id']} | Current tile {rows[0]['tile']:02}**\nChoose a new allocation for this pending proof."))
-  for lo,hi in ((1,18),(19,36)):
-   select=ui.Select(placeholder=f"Choose tile {lo:02}–{hi:02}",min_values=0,max_values=1,required=False,options=[discord.SelectOption(label=f"{k:02} | {ONYX_TILES[k-1][0]}"[:100],value=str(k)) for k in range(lo,hi+1)])
-   self.selects.append(select);self.add_item(ui.Label(text=f"Tiles {lo:02}–{hi:02}",description="Choose exactly one new tile.",component=select))
-  self.note=ui.TextInput(placeholder="Leave blank to keep current item/source",required=False,max_length=200)
-  self.add_item(ui.Label(text="Item / source (optional correction)",component=self.note))
- async def on_submit(self,i):
-  values=[v for select in self.selects for v in select.values]
-  if len(values)!=1 or not values[0].isdigit() or not 1<=int(values[0])<=36:return await onyx_notice(i,False,"Choose exactly one new tile.")
-  claim=int(self.claim_select.values[0]) if self.owner_only else self.rows[0]["id"]
-  if claim not in {r["id"] for r in self.rows}:return await onyx_notice(i,False,"Invalid proof.")
-  await self.app.reallocate(i,claim,int(values[0]),self.note.value,self.owner_only)
-
-class OnyxApproveModal(OnyxModal):
- def __init__(self,app,row):
-  super().__init__(title=f"Approve proof #{row['id']:02}",timeout=300)
-  self.app,self.claim,self.tile=app,row["id"],row["tile"]
-  self.add_item(ui.TextDisplay(content=f"**Tile {self.tile:02} | {ONYX_TILES[self.tile-1][0]}**\nConfirm this drop is eligible, event-earned, and has not been allocated to another main tile. Submit to approve."))
- async def on_submit(self,i):await self.app.review(i,self.claim,True,expected_tile=self.tile)
-
-class OnyxRejectModal(OnyxModal):
- def __init__(self,app,claim,actor_id,channel_id):
-  super().__init__(title=f"Reject proof #{claim:02}",timeout=300)
-  self.app,self.claim,self.actor_id,self.channel_id=app,claim,actor_id,channel_id
-  self.reason=ui.TextInput(placeholder="e.g. Screenshot does not show the required drop",required=False,max_length=500,style=discord.TextStyle.paragraph)
-  self.add_item(ui.Label(text="Reason (optional; visible to the team)",component=self.reason))
- async def on_submit(self,i):
-  if i.user.id!=self.actor_id or i.channel_id!=self.channel_id or not self.app.review_allowed(i):
-   return await onyx_notice(i,False,"Staff only.")
-  await self.app.review(i,self.claim,False,self.reason.value)
-
-class OnyxClaimReviewView(ui.View):
- def __init__(self,claim):
-  super().__init__(timeout=None);self.claim=int(claim)
-  for action,label,style in (("approve","Approve",discord.ButtonStyle.success),("reject","Reject",discord.ButtonStyle.danger),("reallocate","Change Tile",discord.ButtonStyle.secondary)):
-   button=ui.Button(label=label,style=style,custom_id=f"onyx:review:{self.claim}:{action}")
-   async def callback(i,action=action):
-    app=onyx_sandbox
-    if not app.review_allowed(i) or i.channel_id!=app.ids.get("review") or not i.message or i.message.id!=app.ids.get(f"review_claim_{self.claim}") or not app.review_channel_safe(i.channel):
-     return await onyx_notice(i,False,"Staff-only review card.")
-    row=await store.one("SELECT id,tile,status,is_demo FROM bingo_test_onyx_claims WHERE id=? AND status='pending'",(self.claim,))
-    if not row:return await onyx_notice(i,False,"Already reviewed.")
-    if action=="reject":return await i.response.send_modal(OnyxRejectModal(app,self.claim,i.user.id,i.channel_id))
-    if action=="reallocate":
-     if row["is_demo"]:return await onyx_notice(i,False,"Mock proofs cannot be reallocated.")
-     return await i.response.send_modal(OnyxAllocationModal(app,[row]))
-    await i.response.send_modal(OnyxApproveModal(app,row))
-   button.callback=callback;self.add_item(button)
-
-class OnyxReviewQueueModal(OnyxModal,title="✦ NOVUS | Bingo Review Queue"):
- def __init__(self,app,rows):
-  super().__init__(timeout=300)
-  self.add_item(ui.TextDisplay(content=f"**{len(rows)} pending test proofs**\nOpen the review card for proof, allocation, and decision modals."))
-  for start in range(0,len(rows),25):
-   lines=[]
-   for r in rows[start:start+25]:
-    name=f"#{r['id']} | Tile {r['tile']:02} | {ONYX_TILES[r['tile']-1][0]}"
-    mid=app.ids.get(f"review_claim_{r['id']}")
-    if mid and app.ids.get("review"):
-     lines.append(f"[{name}](https://discord.com/channels/{NOVUS_GUILD_ID}/{app.ids['review']}/{mid})")
-    else:lines.append(name+" (card pending)")
-   self.add_item(ui.TextDisplay(content="\n".join(lines)[:4000]))
- async def on_submit(self,i):await i.response.defer()
-
-class OnyxPanel(ui.View):
- def __init__(self,app):super().__init__(timeout=None);self.app=app
- async def interaction_check(self,i):
-  if not BINGO_ONLINE:
-   await onyx_notice(i,False,"Bingo 2027 is temporarily offline.");return False
-  if self.app.allowed(i):return True
-  await onyx_notice(i,False,"Staff only.");return False
- @ui.button(label="Submit Proof",style=discord.ButtonStyle.success,custom_id="onyx_test:submit:v1")
- async def submit(self,i,button):await i.response.send_modal(OnyxDirectProofModal(self.app))
- @ui.button(label="View Rules",style=discord.ButtonStyle.primary,custom_id="onyx_test:rules:v1")
- async def rules(self,i,button):await i.response.send_modal(OnyxRulesModal())
- @ui.button(label="Flip Board",style=discord.ButtonStyle.secondary,custom_id="onyx_test:requirements:v1")
- async def requirements(self,i,button):
-  await i.response.send_modal(OnyxRequirementsModal())
- @ui.button(label="Edit Pending Proof",style=discord.ButtonStyle.secondary,custom_id="onyx_test:edit_pending:v1")
- async def edit_pending(self,i,button):
-  rows=await store.all("SELECT id,tile FROM bingo_test_onyx_claims WHERE member=? AND status='pending' AND is_demo=0 ORDER BY id DESC LIMIT 25",(i.user.id,))
-  if not rows:return await i.response.send_modal(OnyxNoticeModal("You have no pending proofs to edit."))
-  await i.response.send_modal(OnyxAllocationModal(self.app,rows,owner_only=True))
- @ui.button(label="Review Queue",style=discord.ButtonStyle.secondary,custom_id="onyx_test:review:v1")
- async def review(self,i,button):
-  rows=await store.all("SELECT id,tile,display,is_demo FROM bingo_test_onyx_claims WHERE status='pending' ORDER BY id LIMIT 100")
-  await i.response.send_modal(OnyxReviewQueueModal(self.app,rows))
-
-onyx_sandbox=OnyxSandbox()
-
-
 async def grant_raid_guide_maintenance():
  """One-time scoped staff permission grant; preserve all other overwrites."""
  key="raid_guide_maintenance_20261201"
@@ -3347,7 +1356,7 @@ async def grant_raid_guide_maintenance():
  channels=[]
  for cid,name in ((1545859377586511964,"tob-guide"),(1548732915196764261,"toa-guide"),(1562300923823263764,"tfa-guide")):
   ch=await bot.fetch_channel(cid)
-  if not isinstance(ch,discord.ForumChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.name!=name or ch.category_id!=1532828305924030646:raise RuntimeError("Unexpected raid guide destination")
+  if not isinstance(ch,discord.ForumChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.id!=cid or ch.category_id!=1532828305924030646:raise RuntimeError("Unexpected raid guide destination")
   channels.append(ch)
  for ch in channels:
   for role in roles:
@@ -3369,7 +1378,7 @@ async def remove_cosmetic_cleanup_alert():
  key="cosmetic_cleanup_alert_removal_20261201"
  if await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):return
  ch=await bot.fetch_channel(1532835276567613531)
- if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.name!="mod-chat" or ch.permissions_for(ch.guild.default_role).view_channel:raise RuntimeError("Unexpected staff alert destination")
+ if not isinstance(ch,discord.TextChannel) or ch.guild.id!=NOVUS_GUILD_ID or ch.id!=1532835276567613531 or ch.permissions_for(ch.guild.default_role).view_channel:raise RuntimeError("Unexpected staff alert destination")
  target="⚠️ **"+bot.user.name+" · Runtime error**\n`cosmetic-role-permission-cleanup` · `RuntimeError`\nCheck Railway logs for details."
  removed=0
  async for msg in ch.history(limit=200):
@@ -3395,7 +1404,7 @@ async def clean_redundant_role_permissions():
  if any(not getattr(event.permissions,p) for p in expected):raise RuntimeError("Event Coordinator global event permissions missing; no cosmetic changes made")
  for cid,name in ((1541481139204784208,"events"),(1532825814679289996,"event-planning")):
   ch=await bot.fetch_channel(cid)
-  if not isinstance(ch,discord.TextChannel) or ch.guild.id!=guild.id or ch.name!=name:raise RuntimeError("Unexpected event channel")
+  if not isinstance(ch,discord.TextChannel) or ch.guild.id!=guild.id or ch.id!=cid:raise RuntimeError("Unexpected event channel")
   required=("view_channel","read_message_history","send_messages","send_messages_in_threads","attach_files","embed_links","create_public_threads","manage_messages","manage_threads","pin_messages","mention_everyone")
   before=ch.overwrites_for(event)
   # Preserve all prior explicit settings; only add the agreed event-channel permissions.
@@ -3546,8 +1555,6 @@ async def clean_cosmetic_apex_footers():
     for e in cards:
      if e.footer.text=="Novus Apex - PvM Diary" and e.title=="✦ Novus PvM Diary":
       e.remove_footer();changed=True
-     elif e.footer.text=="Novus Apex - Bingo Concept" and e.title:
-      e.remove_footer();changed=True
     if not changed:continue
     try:
      result=await msg.edit(embeds=cards,allowed_mentions=discord.AllowedMentions.none())
@@ -3572,24 +1579,10 @@ async def on_ready():
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
  start_check_migration(bot)
  start_logged_task(clean_cosmetic_apex_footers(),name="apex-cosmetic-footer-cleanup")
- # Preserve signup import and bingo-planning milestones independently of event activity.
- from bingo_registration import run as run_bingo_registration
- bot._bingo_registration_task=asyncio.create_task(run_bingo_registration(bot,store),name="bingo-private-registration-sync")
- bot._bingo_milestone_task=asyncio.create_task(post_bingo_registration_milestones(),name="bingo-registration-planning-milestones")
- if BINGO_ONLINE:
-  from bingo_skill_review import run as run_bingo_skill_review
-  start_logged_task(run_bingo_skill_review(bot,store),name="bingo-skill-review-one-time")
-  start_logged_task(remove_duplicate_bingo_snapshot_embed(),name="bingo-image-only-snapshot")
-  start_logged_task(onyx_sandbox.provision(),name="team-onyx-sandbox")
- else:
-  logging.info("Bingo 2027 paused; registration import and bingo-planning unique milestones only, no demo activity or other staff reports")
-  start_logged_task(onyx_sandbox.mark_offline(),name="team-onyx-offline")
+ logging.info("Legacy Bingo retired; no registration or reporting tasks scheduled")
  start_logged_task(grant_raid_guide_maintenance(),name="raid-guide-maintenance")
  start_logged_task(clean_redundant_role_permissions(),name="cosmetic-role-permission-cleanup")
  start_logged_task(remove_cosmetic_cleanup_alert(),name="cosmetic-cleanup-alert-removal")
- if BINGO_ONLINE and BINGO_DEMO_ACTIVITY:
-  from onyx_strategy_demo import run_demo
-  start_logged_task(run_demo(bot,"Apex"),name="onyx-strategy-demo")
  logging.info("PB direct modals: raid_formats=%s standard_bosses=%s special_bosses=%s",
               len(all_raid_submission_options()),len(standard_boss_submission_options()),
               len(special_boss_submission_options()))
@@ -3679,7 +1672,7 @@ async def on_ready():
     message=await ch.fetch_message(home["message"])
     points=await calculate_pb_points(guild.id)
     view=await public_home_view(guild.id,points=points,records=records,directory=directory)
-    await paced_startup_edit(message, **view.edit_options(message),allowed_mentions=discord.AllowedMentions.none())
+    await paced_top10_refresh(message,view)
     confirmed=await ch.fetch_message(message.id)
     rendered_home=ui.LayoutView.from_message(confirmed)
     body=old_announcement_text(confirmed,components=confirmed.components[:1])
@@ -3742,7 +1735,7 @@ async def on_ready():
      raids_channel=bot.get_channel(raids_post["channel"]) or await bot.fetch_channel(raids_post["channel"])
      raids_message=await raids_channel.fetch_message(raids_post["message"])
      raids_view=await RaidTop10.make(guild.id)
-     await paced_startup_edit(raids_message,**raids_view.edit_options(raids_message),allowed_mentions=discord.AllowedMentions.none())
+     await paced_top10_refresh(raids_message,raids_view)
     except discord.HTTPException:
      logging.exception("Failed to refresh separate raids Top 10 post")
    start_logged_task(clear_old_podium_badges(guild),name="pb-podium-badge-backfill")
@@ -3782,26 +1775,27 @@ async def on_ready():
     blocks=await factory.blocks(guild.id,activity)
     count=sum(bool(results) for _,results in blocks)
     expected_icon=podium_icon(1,guild.id)
-    matched=sum(count_first_place_slots(page,expected_icon) for page in published)
+    matched=(sum(any(line.startswith(expected_icon+" ") and "No record" not in line for line in old_announcement_text(page,components=[part]).splitlines()) for page in published for part in page.components) if guild.id==NOVUS_GUILD_ID else sum(count_first_place_slots(page,expected_icon) for page in published))
     verified_first_slots+=matched
     runner_ups=tuple(map(sum,zip(*(count_runner_up_trophies(page,guild.id) for page in published))))
     if activity in RAIDS:
      board_text="\n".join(old_announcement_text(page) for page in published)
      logging.info("Verified public proof links for %s: messages=%s clickable=%s available=%s compact_refs=%s raid_titles=%s",
-                  activity,len(published),board_text.count("[Proof]("),
+                  activity,len(published),len(re.findall(r"\[(?:Proof|\*\*[^\n]+?\*\*)\]\(",board_text)),
                   sum(bool(proof_text(r)) for _,rows in blocks for r in rows),
                   len(re.findall(r" · PB #\d+",board_text)),
                   sum(line.startswith("## ") and line.endswith(clean(activity)) for line in board_text.splitlines()))
      if activity=="The Fractured Archive":
       logging.info("Verified TFA adjacent 4/5/6-Man cards: 4-Man=%s 5-Man=%s 6-Man=%s redundant_jumps=%s",
-                   "### 4-Man" in board_text.splitlines(),
-                   "### 5-Man" in board_text.splitlines(),
-                   "### 6-Man" in board_text.splitlines(),
+                   "**4-Man**" in board_text.splitlines(),
+                   "**5-Man**" in board_text.splitlines(),
+                   "**6-Man**" in board_text.splitlines(),
                    [size for size in ("4-Man","5-Man","6-Man") if f"[{size} ↓](" in board_text])
     for i,total in enumerate(runner_ups):
      verified_runner_up_slots[i]+=total
-    if runner_ups!=(count,count) or (count and not {2,3}.issubset(loaded)):
-     runner_up_slot_issues.append(f"{activity} ({runner_ups[0]}/{count}, {runner_ups[1]}/{count})")
+    expected_runner_ups=expected_runner_up_trophies(blocks)
+    if runner_ups!=expected_runner_ups or any(total and rank not in loaded for rank,total in zip((2,3),expected_runner_ups)):
+     runner_up_slot_issues.append(f"{activity} ({runner_ups[0]}/{expected_runner_ups[0]}, {runner_ups[1]}/{expected_runner_ups[1]})")
     if activity in BOSSES and 1 in loaded:
      boss_trophies+=matched
     if matched!=count or (count and 1 not in loaded):
@@ -3816,11 +1810,11 @@ async def on_ready():
      controls=sum((getattr(item,"custom_id",None) or "").startswith("pb:proof:")
                   for item in view.walk_children())
      thumbnails=sum(isinstance(item,ui.Thumbnail) for item in view.walk_children())
-     urls=[url for url in re.findall(r"\[Proof\]\((https://[^\s)]+)\)",body)
+     urls=[url for url in re.findall(r"\[(?:Proof|\*\*[^\n]+?\*\*)\]\((https://[^\s)]+)\)",body)
            if discord_attachment_key(url)]
      reachable=await count_reachable_proof_images(urls)
      logging.info("Verified %s PB board %s: inline proof links=%s proof controls=%s thumbnails=%s reachable images=%s/%s",
-                  activity,message.id,body.count("[Proof]("),controls,thumbnails,reachable,len(urls))
+                  activity,message.id,len(re.findall(r"\[\*\*[^\n]+?\*\*\]\(",body)),controls,thumbnails,reachable,len(urls))
     if activity in SHARED_SIZE_RAIDS:
      logging.info("Refreshed raid team-size brackets for %s on Discord message %s",activity,message.id)
     if guild.id==NOVUS_GUILD_ID and activity=="Royal Titans":
@@ -3830,7 +1824,7 @@ async def on_ready():
     first_slot_issues.append(f"{activity} (refresh failed)")
     runner_up_slot_issues.append(f"{activity} (refresh failed)")
     logging.exception("Failed to refresh PB icon for %s",activity)
-  logging.info("NOVUS #1 board verification: %s occupied slots with level-2 trophy headings and green badges; issues=%s",
+  logging.info("NOVUS #1 board verification: %s occupied slots with first-place trophy rows; issues=%s",
                verified_first_slots,first_slot_issues)
   logging.info("Verified custom runner-up trophies on PB boards: second=%s third=%s issues=%s",
                verified_runner_up_slots[0],verified_runner_up_slots[1],runner_up_slot_issues)
@@ -3885,20 +1879,19 @@ async def on_ready():
  if not getattr(bot,"_proof_links_task",None):
   bot._proof_links_task=start_logged_task(refresh_live_proof_links(),name="pb-proof-refresh")
 
- # Update the tracked message in place after the animated asset deploys.
- # Do not delete/repost the board or alter its other panels.
- if PB_BANNER_URL != PB_BANNER_STATIC:
-  for tracked in await store.all("SELECT guild,channel,message FROM panels"):
-   try:
-    channel=bot.get_channel(tracked["channel"]) or await bot.fetch_channel(tracked["channel"])
-    message=await channel.fetch_message(tracked["message"])
-    view=await public_home_view(tracked["guild"])
-    await paced_startup_edit(message,
-     **view.edit_options(message),
-     allowed_mentions=discord.AllowedMentions.none()
-    )
-   except discord.HTTPException:
-    logging.exception("Could not refresh PB banner in channel %s",tracked["channel"])
+ # The home view is already refreshed and read back in the guild startup loop.
+ # Do not upload the same podium and banner a second time on each reconnect.
+
+ if not getattr(bot,"_daily_pb_cleanup_task",None):
+  bot._daily_pb_cleanup_task=start_logged_task(daily_pb_cleanup_loop(),name="pb-daily-cosmetic-cleanup")
+
+ if not getattr(bot,"_scheduler_health_task",None):
+  from novus_task_health import monitor_health,task_state
+  def scheduler_snapshot():
+   return {"database_backup":task_state(getattr(bot,"_db_backup_task",None)),
+           "proof_refresh":task_state(getattr(bot,"_proof_links_task",None)),
+           "daily_pb_cleanup":task_state(getattr(bot,"_daily_pb_cleanup_task",None))}
+  bot._scheduler_health_task=start_logged_task(monitor_health(bot,"Apex",scheduler_snapshot),name="apex-scheduler-health")
 
  # Refresh legacy staff cards in-place, including approved and denied reviews.
  # This runs after proof-card recovery to avoid racing existing proof edits.
@@ -3922,7 +1915,7 @@ class RulesModal(LoggedModal,title="✦ NOVUS | PB Rules"):
    "**3. Member Departures:** Group PBs remain valid provided the majority of the original team remains in Novus.\n\n"
    "**4. Precise Timing:** Enable precise timing in your in-game settings. Times that do not align with a 0.6-second game tick will be rounded to the nearest tick. If precise timing is disabled, the displayed time will be used for rounding.\n\n"
    "**5. Raid Timing:** Raid PBs are based on overall completion time, except for Normal Mode ToB, which uses total room time.\n\n"
-   "**6. Proof Requirements:** Full-screen screenshots must clearly display the completion time, RSN, date of completion and all participants, where applicable. Raid scoreboards may be used as supporting evidence.\n\n"
+   "**6. Proof Requirements:** Full-screen screenshots must clearly display the completion time, RSN, date of completion and all participants, where applicable. Full-screen screenshots showing the raid scoreboard in the loot room are also valid proof, provided all required details are visible.\n\n"
    "**7. Scoring:** First place earns 5 points, second place earns 3 points and third place earns 1 point.\n\n"
    "**8. Verification:** All submissions are subject to staff review. Insufficient or misleading evidence may result in rejection or removal."
   ))
@@ -3988,7 +1981,7 @@ class Home(PBLayoutView):
    self.podium_filename=PODIUM_GIF
   self.standing_parts=top10_standings_parts(points,guild_id)
 
-  hero=ui.Container(accent_colour=GOLD)
+  hero=ui.Container(accent_colour=TOP10_ACCENT)
   banner=ui.MediaGallery()
   banner.add_item(media=PB_BANNER_URL)
   hero.add_item(banner)
@@ -4102,7 +2095,7 @@ class RaidTop10(PBLayoutView):
   elif podium and podium.startswith((b"GIF87a",b"GIF89a")):
    self.podium_filename=PODIUM_GIF
   self.standing_parts=top10_standings_parts(points,guild_id,title=PB_RAIDS_TITLE)
-  card=ui.Container(accent_colour=GOLD)
+  card=ui.Container(accent_colour=TOP10_ACCENT)
   card.add_item(ui.TextDisplay(PB_RAIDS_TITLE))
   card.add_item(ui.Separator())
   if self.podium_image is not None:
@@ -4340,11 +2333,8 @@ def pb_directory_links(g,records):
 async def public_home_view(g,*,points=None,records=None,directory=None):
  if g!=NOVUS_GUILD_ID:
   return await (Home.make(g) if points is None else Home.for_points(g,points))
- if directory is None:
-  directory=await store.boss_panel(g)
- links=None
- if directory:
-  links=pb_directory_links(g,await store.boss_boards(g) if records is None else records)
+ # The points card no longer consumes directory links; its callers retain
+ # their existing arguments for compatibility.
  return await Home.for_points(g,await calculate_pb_points(g) if points is None else points)
 
 
@@ -4358,7 +2348,8 @@ def boss_directory_card(jump_links=None,*,page=None):
  def render(sections=groups):
   lines=[]
   for heading,names in sections:
-   lines.append(f"### {heading}")
+   label_heading="Solo & Duo Bosses" if heading=="Bosses" else heading
+   lines.append(f"### {label_heading}")
    for name in names:
     label=RAID_LABELS.get(name,name)
     url=jump_links.get(name)
@@ -4521,6 +2512,124 @@ class BossLeaderboard(PBLayoutView):
   return cls(activity,await cls.blocks(g,activity))
 
 
+def compact_pb_card(activity, variant, results, *, guild_id, omit=()):
+ """Native compact preview: one equal-height row per record, plus vacant slots.
+
+ This is staged separately from the tracked live board; it never mutates
+ submissions, scoring, proof archives or message IDs.
+ """
+ title=clean(activity)
+ if activity in RAIDS:
+  title=clean(variant)
+ elif variant not in ("Standard",""):
+  title=f"{title} ({clean(variant)})"
+ lines=[f"**{title}**"]
+ for rank,r in competition_ranked(results):
+  time_label=f"**{fmt(r['ms'])}**"
+  evidence=proof_text(r,label=time_label,omit=omit)
+  fallback=f" · PB #{r['id']}" if not evidence and (r["id"] in omit or is_private_proof(r["proof"])) else ""
+  lines.append(f"{card_rank_icon(rank,guild_id)} {evidence or time_label} · {public_members(r)}{fallback}")
+ for position in range(len(results)+1,6):
+  lines.append(f"-# {card_rank_icon(position,guild_id)} No record")
+ panel=ui.Container(accent_colour=PB_CARD_CYAN)
+ body=ui.TextDisplay("\n".join(lines))
+ thumbnail=pb_boss_thumbnail(activity)
+ if thumbnail is not None:
+  panel.add_item(ui.Section(body,accessory=thumbnail))
+ else:
+  panel.add_item(body)
+ return panel
+
+
+class CompactPBCategoryPreview(PBLayoutView):
+ """Draft category layout, not wired into the live board publisher."""
+ def __init__(self,heading,entries,*,guild_id,omit=()):
+  super().__init__(timeout=None)
+  self.add_item(ui.TextDisplay(f"## {clean(heading)}"))
+  for activity,variant,results in entries:
+   self.add_item(compact_pb_card(activity,variant,results,guild_id=guild_id,omit=omit))
+  if sum(1 for _ in self.walk_children())>40 or pb_view_text_units(self)>PB_PUBLIC_TEXT_LIMIT:
+   raise ValueError("Split category preview at a card boundary")
+
+
+def compact_pb_pages(heading,entries,*,guild_id):
+ """Group whole cards, preserving every available proof link and tied row."""
+ pages=[]
+ current=[]
+ for entry in entries:
+  try:
+   CompactPBCategoryPreview(heading,current+[entry],guild_id=guild_id)
+  except ValueError:
+   if not current:
+    raise
+   pages.append(CompactPBCategoryPreview(heading,current,guild_id=guild_id))
+   current=[entry]
+   # Fail clearly rather than silently dropping records from an oversized card.
+   CompactPBCategoryPreview(heading,current,guild_id=guild_id)
+  else:
+   current.append(entry)
+ if current:
+  pages.append(CompactPBCategoryPreview(heading,current,guild_id=guild_id))
+ return pages
+
+
+def compact_pb_category(key):
+ headings={"Minigames":"Minigames","Raids":"Raids","Slayer Bosses":"Slayer Bosses (A-Z)",
+           "Bosses":"Solo & Duo Bosses (A-Z)","DT2 Bosses":"DT2 Bosses (A-Z)"}
+ names=dict(PB_DIRECTORY_GROUPS)[key]
+ if key not in ("Minigames","Raids"):
+  names=sorted(names,key=str.casefold)
+ return headings[key],names
+
+
+class CompactPublicPBBoard(PBLayoutView):
+ """Official public board, retaining the existing per-activity message mapping."""
+ def __init__(self,activity,blocks,*,guild_id,heading=None,omit=()):
+  super().__init__(timeout=None)
+  if heading:
+   self.add_item(ui.TextDisplay(f"## {clean(heading)}"))
+  for variant,rows in blocks:
+   self.add_item(compact_pb_card(activity,variant,rows,guild_id=guild_id,omit=omit))
+
+
+def compact_public_heading(activity):
+ if activity in RAIDS:
+  return activity
+ for key,_ in PB_DIRECTORY_GROUPS:
+  heading,names=compact_pb_category(key)
+  if activity in names:
+   return heading if activity==names[0] else None
+ return None
+
+
+def compact_public_page_plan(g,activity,blocks):
+ """Keep each activity's root and use existing tracked continuation pages.
+ Split only between complete cards. Fail before posting if a single card
+ cannot fit without dropping a record or proof link.
+ """
+ heading=compact_public_heading(activity)
+ groups=[]
+ current=[]
+ def render(rows,first):
+  return CompactPublicPBBoard(activity,rows,guild_id=g,heading=heading if first else None)
+ def fits(view):
+  return view.total_children_count<=40 and pb_view_text_units(view)<=PB_PUBLIC_TEXT_LIMIT
+ for block in blocks:
+  candidate=render(current+[block],not groups)
+  if not fits(candidate):
+   if not current:
+    raise ValueError(f"Compact PB card exceeds Discord budget: {activity}")
+   groups.append(current)
+   current=[block]
+   if not fits(render(current,False)):
+    raise ValueError(f"Compact PB card exceeds Discord budget: {activity}")
+  else:
+   current.append(block)
+ if current or not groups:
+  groups.append(current)
+ return [(group[0][0] if group else "",render(group,index==0)) for index,group in enumerate(groups)]
+
+
 class RaidLeaderboard(PBLayoutView):
  def __init__(self,activity,blocks,*,omit=(),show_title=True):
   super().__init__(timeout=None)
@@ -4533,12 +2642,12 @@ class RaidLeaderboard(PBLayoutView):
   compact=title_components+sum(7 if results else 3 for _,results in blocks)>40
   merge_title=show_title and compact and 2+sum(5 if results else 2 for _,results in blocks)>40
   if show_title and not merge_title:
-   heading=ui.Container(accent_colour=GOLD)
+   heading=ui.Container(accent_colour=PB_CARD_CYAN)
    heading.add_item(ui.TextDisplay(title))
    self.add_item(heading)
 
   for index,(variant,results) in enumerate(blocks):
-   panel=ui.Container(accent_colour=GOLD)
+   panel=ui.Container(accent_colour=PB_CARD_CYAN)
    subtitle=f"### {clean(variant)}"
    if not compact:
     panel.add_item(ui.TextDisplay(subtitle))
@@ -4952,7 +3061,10 @@ async def write_linked_board(channel,g,activity,message=None,*,archived_only=Fal
    if proof_link_needs_refresh(PUBLIC_PROOF_URLS.get(ref),at):
     await cache_proof_from_review(r,path)
   mentions=discord.AllowedMentions.none()
-  if factory is RaidLeaderboard:
+  if g==NOVUS_GUILD_ID:
+   messages=await publish_board_pages(channel,g,activity,message,
+                                      compact_public_page_plan(g,activity,blocks),mentions)
+  elif factory is RaidLeaderboard:
    messages=await publish_raid_board_pages(channel,g,activity,message,blocks,mentions)
   else:
    view=linked_board_view(factory,activity,blocks)
@@ -4986,10 +3098,51 @@ def public_board_tail_to_reflow(roots,pages):
  return []
 
 
+def edited_public_tail(roots,pages,edited_ids):
+ """Repost from the first edited activity through the footer, preserving order."""
+ ordered=[key for key in PB_DIRECTORY_ORDER if key in roots]
+ ordered.extend(key for key in (SNAPSHOT_CONTINUATION_KEY,PB_FOOTER_KEY) if key in roots)
+ by_activity={}
+ for row in pages:
+  by_activity.setdefault(row["activity"],set()).add(row["message"])
+ for index,key in enumerate(ordered):
+  if edited_ids & ({roots[key]["message"]}|by_activity.get(key,set())):
+   return ordered[index:]
+ return []
+
+
+def daily_pb_cleanup_key(at):
+ from zoneinfo import ZoneInfo
+ local=at.astimezone(ZoneInfo("America/New_York"))
+ # Quiet-hours window. A restart can catch up within the same hour.
+ return f"pb_daily_clean_{local.date().isoformat()}" if local.hour==4 else None
+
+
+async def daily_pb_cleanup_loop():
+ while not bot.is_closed():
+  try:
+   requested="pb_requested_clean_20261213"
+   key=(requested if not await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(requested,))
+        else daily_pb_cleanup_key(datetime.now(timezone.utc)))
+   if key and not await store.one("SELECT name FROM one_time_pb_migrations WHERE name=?",(key,)):
+    async with BOARD_REFRESH_LOCKS.setdefault(NOVUS_GUILD_ID,asyncio.Lock()):
+     if await repair_public_board_order(NOVUS_GUILD_ID,clean_edited=True):
+      async with store.lock:
+       await store.conn.execute("INSERT OR IGNORE INTO one_time_pb_migrations VALUES (?,?)",(key,now()))
+       await store.conn.commit()
+      logging.info("Daily PB cosmetic cleanup complete: %s",key)
+  except Exception:
+   logging.exception("Daily PB cosmetic cleanup failed; original board retained where possible")
+  await asyncio.sleep(300)
+
+
 async def public_tail_views(g,key):
  if key==SNAPSHOT_CONTINUATION_KEY:
   leaders={raid:await store.raid_top3(g,raid) for raid in RAIDS}
   return snapshot_page_plan(leaders,await store.recent_approved(g,3))
+ if g==NOVUS_GUILD_ID and (key in BOSSES or key in RAIDS):
+  factory=BossLeaderboard if key in BOSSES else RaidLeaderboard
+  return compact_public_page_plan(g,key,await factory.blocks(g,key))
  if key in RAIDS:
   return raid_board_page_plan(key,await RaidLeaderboard.blocks(g,key))
  return [("",linked_board_view(BossLeaderboard,key,await BossLeaderboard.blocks(g,key)))]
@@ -5027,6 +3180,10 @@ async def publish_public_board_tail(channel,g,tail,roots,pages,home):
     msg=await channel.send(view=view,allowed_mentions=mentions,silent=True)
     messages.append(msg)
     staged.append(msg)
+    confirmed=await channel.fetch_message(msg.id)
+    expected=[item.content for item in view.walk_children() if isinstance(item,ui.TextDisplay)]
+    if confirmed.author.id!=bot.user.id or any(part not in old_announcement_text(confirmed) for part in expected):
+     raise ValueError("Replacement PB card readback mismatch")
    replacements[key]=[msg.id for msg in messages]
   replaced=set(tail)
   superseded={roots[key]["message"] for key in replaced}
@@ -5042,7 +3199,7 @@ async def publish_public_board_tail(channel,g,tail,roots,pages,home):
  return replacements
 
 
-async def repair_public_board_order(g):
+async def repair_public_board_order(g,*,clean_edited=False):
  if g!=NOVUS_GUILD_ID:
   return
  async with PUBLIC_PROOF_LOCK:
@@ -5062,9 +3219,27 @@ async def repair_public_board_order(g):
     return
    tail=public_board_tail_to_reflow(roots,pages)
    retired=await store.superseded_public_posts(g,ch)
-   if not tail and not retired:
+   if not tail and not retired and not clean_edited:
     return
    channel=bot.get_channel(ch) or await bot.fetch_channel(ch)
+   if clean_edited:
+    if ch!=1568280192936443934 or channel.guild.id!=g:
+     return False
+    if set(PB_DIRECTORY_ORDER)-set(roots) or set(roots)-set(PB_DIRECTORY_ORDER)-{SNAPSHOT_CONTINUATION_KEY,PB_FOOTER_KEY}:
+     return False
+    # Resume any pending directory switch before staging another replacement.
+    if not tail and not retired:
+     edited=set()
+     for row in [*roots.values(),*pages]:
+      current=await channel.fetch_message(row["message"])
+      if current.author.id!=bot.user.id or current.webhook_id:
+       return False
+      if current.edited_at is not None:
+       edited.add(current.id)
+     tail=edited_public_tail(roots,pages,edited)
+     if not tail:
+      logging.info("Daily PB cosmetic cleanup skipped: no edited tracked cards")
+      return True
    directory_msg=await channel.fetch_message(directory["message"])
    if directory_msg.author.id!=bot.user.id:
     logging.warning("Skipped PB reordering because the directory isn't owned by Novus Apex")
@@ -5075,7 +3250,20 @@ async def repair_public_board_order(g):
    boards=await store.boss_boards(g)
    links=pb_directory_links(g,boards)
    mentions=discord.AllowedMentions.none()
-   await directory_msg.edit(view=BossDirectory(links,page=2),allowed_mentions=mentions)
+   primary=await store.primary_directory(g)
+   if not primary or primary["channel"]!=ch:
+    raise ValueError("Missing primary PB directory; retain old posts")
+   primary_msg=await channel.fetch_message(primary["message"])
+   if primary_msg.author.id!=bot.user.id:
+    raise ValueError("Unexpected primary directory owner; retain old posts")
+   for msg,page in ((primary_msg,1),(directory_msg,2)):
+    view=BossDirectory(links,page=page)
+    await edit_if_changed(msg,view=view,allowed_mentions=mentions)
+    confirmed=await channel.fetch_message(msg.id)
+    actual=old_announcement_text(confirmed)
+    expected=[item.content for item in view.walk_children() if isinstance(item,ui.TextDisplay)]
+    if any(part not in actual for part in expected):
+     raise ValueError("PB directory readback mismatch; retain old posts")
    if retired or PB_DIRECTORY_FIRST_ACTIVITIES.intersection(tail):
     home_msg=await channel.fetch_message(home["message"])
     view=await public_home_view(g,records=boards,directory=directory)
@@ -5112,8 +3300,10 @@ async def repair_public_board_order(g):
     logging.info("Verified new PB boards in channel order: %s",
                  [(boss,updated_roots[boss]["message"])
                   for boss in PB_DIRECTORY_ORDER if boss in ADDED_BOSSES])
-  except (discord.HTTPException,aiosqlite.Error):
+   return valid
+  except (discord.HTTPException,aiosqlite.Error,ValueError):
    logging.exception("Unable to restore chronological PB board order")
+   return False
 
 
 async def count_reachable_proof_images(urls,*,allow_video=False):
@@ -5257,7 +3447,6 @@ class RaidBrowser(PBLayoutView):
   activity=activities[raid_index]
   variants=RAIDS[activity]
   variant_index%=len(variants)
-  variant=variants[variant_index]
   results=await store.ranking(g,"Raids",activity,variants[variant_index])
   return cls(g,raid_index,variant_index,results)
 
@@ -5548,7 +3737,13 @@ class Review(PBLayoutView):
     style=discord.ButtonStyle.primary,
     custom_id=f"pb:review:request:{self.sid}"
    )
-   async def request_clicked(i):await decide(i,self.sid,"request")
+   async def request_clicked(i):
+    if not is_staff(i):
+     return await notice(i,False,"Staff only.",ephemeral=True)
+    latest=await store.one("SELECT * FROM submissions WHERE id=? AND guild=?",(self.sid,i.guild_id))
+    if not latest or latest["status"] not in ("pending","awaiting_proof"):
+     return await notice(i,False,"This PB has already been resolved.",ephemeral=True)
+    return await i.response.send_modal(RequestPBProofModal(self.sid,latest["proof"]))
    request.callback=request_clicked
    decision_row.add_item(approve)
    decision_row.add_item(deny)
@@ -5600,10 +3795,7 @@ async def _refresh_panel(g,activity=None):
    ch=bot.get_channel(home["channel"]) or await bot.fetch_channel(home["channel"])
    msg=await ch.fetch_message(home["message"])
    view=await public_home_view(g)
-   await msg.edit(
-    **view.edit_options(msg),
-    allowed_mentions=discord.AllowedMentions.none()
-   )
+   await refresh_top10_if_changed(msg,view)
   except discord.HTTPException:
    success=False
    logging.exception("Unable to refresh PB points panel")
@@ -5615,7 +3807,7 @@ async def _refresh_panel(g,activity=None):
     ch=bot.get_channel(raids["channel"]) or await bot.fetch_channel(raids["channel"])
     msg=await ch.fetch_message(raids["message"])
     view=await RaidTop10.make(g)
-    await msg.edit(**view.edit_options(msg),allowed_mentions=discord.AllowedMentions.none())
+    await refresh_top10_if_changed(msg,view)
    except discord.HTTPException:
     success=False
     logging.exception("Unable to refresh raids-only PB Top 10 panel")
@@ -5888,8 +4080,9 @@ async def refresh_proof_snapshot(guild_id,*,published=None):
 async def show_record_proof(i,sid):
  if i.guild_id is None or not 0<sid<2**63:
   return await notice(i, False, "PB not found.",ephemeral=True)
- # Acknowledge before waiting on SQLite or fetching an old attachment.
- await i.response.defer(ephemeral=True,thinking=True)
+ # A proof picker may already have acknowledged by resetting its view.
+ if not getattr(i.response,"is_done",lambda:False)():
+  await i.response.defer(ephemeral=True,thinking=True)
  try:
   record=await store.one("SELECT * FROM submissions WHERE guild=? AND id=?",(i.guild_id,sid))
  except aiosqlite.Error:
@@ -5973,7 +4166,50 @@ class BoardProofSelect(ui.DynamicItem[ui.Select],template=r"pb:proof:pick:(?P<pa
   values=self.item.values
   if len(values)!=1 or values[0] not in {option.value for option in self.item.options}:
    return await notice(i, False, "Select a PB from this list.",ephemeral=True)
-  await show_record_proof(i,int(values[0]))
+  sid=int(values[0])
+  # Deliver evidence first; a cosmetic reset must not block proof access.
+  try:
+   await show_record_proof(i,sid)
+  finally:
+   await reset_public_proof_picker(i,self.item.custom_id)
+
+
+async def reset_public_proof_picker(i,custom_id):
+ """Reset a public proof-only board without replacing interactive browser state."""
+ message=i.message
+ if (i.guild_id is None or message is None or bot.user is None
+     or message.author.id!=bot.user.id or message.flags.ephemeral):
+  return
+ try:
+  async with BOARD_REFRESH_LOCKS.setdefault(i.guild_id,asyncio.Lock()):
+   fresh=await i.channel.fetch_message(message.id)
+   if fresh.author.id!=bot.user.id:
+    return
+   view=ui.LayoutView.from_message(fresh,timeout=None)
+   # Reconstructed views cannot recover arbitrary closure callbacks.
+   # Public proof buttons/selects are globally dispatched; link and disabled
+   # buttons need no callbacks. Never replace other interactive views.
+   controls=[item for item in view.walk_children()
+             if isinstance(item,(ui.Button,ui.Select))]
+   for item in controls:
+    if isinstance(item,ui.Button) and (item.url or item.disabled):
+     continue
+    cid=item.custom_id or ""
+    if not (PROOF_BUTTON_ID.fullmatch(cid) or cid=="pb:proof:board"
+            or re.fullmatch(r"pb:proof:pick:[0-9]+",cid)):
+     return
+   picker=next((item for item in controls
+                if isinstance(item,ui.Select) and item.custom_id==custom_id),None)
+   if picker is None:
+    return
+   for option in picker.options:
+    option.default=False
+   try:
+    await fresh.edit(view=view,allowed_mentions=discord.AllowedMentions.none())
+   finally:
+    view.stop()
+ except discord.HTTPException:
+  logging.warning("Public PB proof picker reset failed message=%s",message.id,exc_info=True)
 
 
 class BoardProofModal(LoggedModal,title="View PB Proof"):
@@ -6209,10 +4445,14 @@ def count_first_place_slots(message,icon,*,heading=PB_FEATURED_HEADING):
  )
 
 
+def expected_runner_up_trophies(blocks):
+ return tuple(sum(rank==target for _,rows in blocks for rank,_ in competition_ranked(rows)) for target in (2,3))
+
+
 def count_runner_up_trophies(message,guild_id):
  lines=old_announcement_text(message).splitlines()
  return tuple(
-  sum(line.startswith(podium_icon(rank,guild_id)+" ") for line in lines)
+  sum(line.startswith(podium_icon(rank,guild_id)+" ") and line.removeprefix(podium_icon(rank,guild_id)+" ").strip() not in ("Empty","No record") for line in lines)
   for rank in (2,3)
  )
 
@@ -6915,9 +5155,9 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
  if not r or r["guild"]!=i.guild_id:return await notice(i, False, "Record not found.",ephemeral=True)
  if r["status"] not in ("pending","awaiting_proof"):return await notice(i, False, "Already resolved.",ephemeral=True)
  normalized_date=None
+ if choice in ("approve","request") and expected_proof is not None and r["proof"]!=expected_proof:
+  return await notice(i,False,"Proof changed. Open the current review again.",ephemeral=True)
  if choice=="approve":
-  if expected_proof is not None and r["proof"]!=expected_proof:
-   return await notice(i,False,"Proof changed. Open the current review again.",ephemeral=True)
   if not valid_tick_time(r["ms"]):
    return await notice(i,False,"This older PB has an invalid stored tick time. Request a new submission.",ephemeral=True)
   if not verified_date:
@@ -6940,11 +5180,12 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
     f"Proof is missing or expired. Try `/pbviewproof {sid}` to recover it, or use Request Proof for a new upload.",
     ephemeral=True,
    )
- if choice=="request" and r["status"]=="awaiting_proof":
-  return await notice(i, False, "Already awaiting proof.",ephemeral=True)
- previous_leader=(await store.best_approved(i.guild_id,r["category"],r["activity"],r["variant"])) if choice=="approve" else None
+ if choice=="request":
+  reason=(reason or "").strip()
+  if not reason:
+   return await notice(i,False,"Enter a note explaining what proof is needed.",ephemeral=True)
  target={"approve":"approved","deny":"denied","request":"awaiting_proof"}[choice]
- if not await store.change(sid,r["status"],target,i.user.id,pb_date=normalized_date,expected_proof=r["proof"] if choice=="approve" else None):
+ if not await store.change(sid,r["status"],target,i.user.id,pb_date=normalized_date,expected_proof=r["proof"] if choice in ("approve","request") else None):
   return await notice(i, False, "Another reviewer updated this record.",ephemeral=True)
  updated=await store.one("SELECT * FROM submissions WHERE id=?",(sid,))
  await i.response.edit_message(view=await Review.make(updated),allowed_mentions=discord.AllowedMentions.none())
@@ -6967,6 +5208,20 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
   except discord.HTTPException:
    logging.warning("PB #%s %s DM could not be delivered to submitter %s",sid,choice,r["submitter"])
    await i.followup.send(f"PB #{sid} updated, but the member could not receive a DM. Please contact them directly.",ephemeral=True)
+
+class RequestPBProofModal(LoggedModal,title="✦ NOVUS | Request Proof"):
+ def __init__(self,sid,expected_proof=None):
+  super().__init__(timeout=300)
+  self.sid=sid
+  self.expected_proof=expected_proof
+  self.reason=ui.TextInput(label="Note to submitter",style=discord.TextStyle.paragraph,required=True,max_length=500,placeholder="Explain what is missing or needs to be corrected.")
+  self.add_item(self.reason)
+ async def on_submit(self,i):
+  reason=self.reason.value.strip()
+  if not reason:
+   return await notice(i,False,"Enter a note explaining what proof is needed.",ephemeral=True)
+  await decide(i,self.sid,"request",expected_proof=self.expected_proof,reason=reason)
+
 
 class DenyPBModal(LoggedModal,title="✦ NOVUS | Deny PB"):
  def __init__(self,sid):
@@ -7125,7 +5380,7 @@ async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
  if proof and not valid_url(proof):
   return await pb_submission_error(i, False, "Provide an HTTP(S) proof link, or add proof later with /pbproof.",ephemeral=True)
 
- try:ch=bot.get_channel(REVIEW_ID) or await bot.fetch_channel(REVIEW_ID)
+ try:bot.get_channel(REVIEW_ID) or await bot.fetch_channel(REVIEW_ID)
  except discord.HTTPException:return await pb_submission_error(i, False, "Staff review channel not available.",ephemeral=True)
 
  await i.response.defer(thinking=True,ephemeral=True)
@@ -7624,6 +5879,107 @@ async def rebuild_public_pb_panel(channel,g):
  return panel_msg
 
 
+def apex_panel_identity(message,bot_id,target):
+ """Require an existing bot-owned Top 10 card with the expected controls."""
+ if target not in {"overall","raids"}:
+  raise ValueError("Unknown panel")
+ if message.author.id!=bot_id or message.webhook_id:
+  raise ValueError("Untrusted panel author")
+ def ids(parts):
+  for part in parts:
+   cid=getattr(part,"custom_id",None)
+   if cid:yield cid
+   yield from ids(getattr(part,"children",()) or ())
+ expected={"pb:home:raid-submit","pb:home:boss-submit","pb:home:rules","pb:home:mine"} if target=="overall" else set()
+ title=PB_TOP10_TITLE if target=="overall" else PB_RAIDS_TITLE
+ if title not in old_announcement_text(message).splitlines() or set(ids(message.components))!=expected:
+  raise ValueError("Unexpected panel layout or controls")
+
+
+async def refresh_apex_top10(g,target):
+ """Refresh exactly one saved card; do not repost or alter the records."""
+ if g!=NOVUS_GUILD_ID or target not in {"overall","raids"}:
+  raise ValueError("Unsupported panel")
+ async with BOARD_REFRESH_LOCKS.setdefault(g,asyncio.Lock()):
+  record=await (store.panel(g) if target=="overall" else store.raid_panel(g))
+  if not record or record["channel"]!=1568280192936443934:
+   raise ValueError("Expected public panel binding unavailable")
+  channel=bot.get_channel(record["channel"]) or await bot.fetch_channel(record["channel"])
+  if channel.guild.id!=g:
+   raise ValueError("Panel guild mismatch")
+  msg=await channel.fetch_message(record["message"])
+  apex_panel_identity(msg,bot.user.id,target)
+  view=await (public_home_view(g) if target=="overall" else RaidTop10.make(g))
+  await msg.edit(**view.edit_options(msg),allowed_mentions=discord.AllowedMentions.none())
+  verified=await channel.fetch_message(record["message"])
+  apex_panel_identity(verified,bot.user.id,target)
+  if verified.id!=msg.id:
+   raise ValueError("Panel identity changed")
+  return msg.id
+
+
+@bot.tree.command(name="apexconfig",description="Refresh one existing Novus Apex Top 10 panel")
+@app_commands.guild_only()
+@app_commands.default_permissions(administrator=True)
+@app_commands.choices(panel=[app_commands.Choice(name="Overall Top 10",value="overall"),
+                             app_commands.Choice(name="Raids Top 10",value="raids")])
+async def apexconfig(i:discord.Interaction,panel:app_commands.Choice[str]):
+ if i.guild_id!=NOVUS_GUILD_ID or i.channel_id!=1532835276567613531:
+  return await i.response.send_message("Founder/Council in mod-chat only.",ephemeral=True)
+ await i.response.defer(ephemeral=True,thinking=True)
+ try:
+  actor=await i.guild.fetch_member(i.user.id)
+  if not COUNCIL_IDS&{r.id for r in actor.roles}:
+   return await i.followup.send("Founder/Council only.",ephemeral=True)
+  message_id=await refresh_apex_top10(i.guild_id,panel.value)
+  logging.info("Apex targeted refresh actor=%s panel=%s message=%s",actor.id,panel.value,message_id)
+  await i.followup.send(f"Verified existing {panel.name} panel ({message_id}).",ephemeral=True)
+ except (ValueError,discord.HTTPException):
+  logging.exception("Apex targeted refresh withheld or unverified")
+  await i.followup.send("Refresh could not be verified. No new post was created.",ephemeral=True)
+
+
+
+
+APEX_BRANDING_LOCK=asyncio.Lock()
+
+@bot.tree.command(name="apexbranding",description="Inspect or update Top 10 colors without restarting")
+@app_commands.guild_only()
+@app_commands.default_permissions(administrator=True)
+@app_commands.describe(color="New hexadecimal color; omit to inspect current revision",
+ expected_revision="Current revision from status",reason="Audit reason for the change")
+async def apexbranding(i:discord.Interaction,color:str=None,expected_revision:int=-1,reason:str=""):
+ global TOP10_ACCENT
+ if i.guild_id!=NOVUS_GUILD_ID or i.channel_id!=1532835276567613531:
+  return await i.response.send_message("Founder/Council in mod-chat only.",ephemeral=True)
+ await i.response.defer(ephemeral=True,thinking=True)
+ try:
+  async with APEX_BRANDING_LOCK:
+   actor=await i.guild.fetch_member(i.user.id)
+   if actor.bot or not COUNCIL_IDS&{r.id for r in actor.roles}:
+    return await i.followup.send("Founder/Council only.",ephemeral=True)
+   revision,accent=await asyncio.to_thread(live_accent,DBPATH,expected_revision=expected_revision,
+    color=color,actor_id=actor.id,reason=reason)
+   if color is None:
+    return await i.followup.send(f"Revision {revision} | #{accent:06X}. To change, supply this revision, color and reason.",ephemeral=True)
+   TOP10_ACCENT=accent
+   results=[]
+   for target in ("overall","raids"):
+    try:
+     message_id=await refresh_apex_top10(i.guild_id,target)
+     results.append(f"{target}: existing message {message_id} refreshed")
+    except Exception:
+     logging.exception("Apex live branding refresh unverified panel=%s revision=%s",target,revision)
+     results.append(f"{target}: not verified; retry /apexconfig")
+   logging.info("Apex live branding revision=%s accent=#%06X actor=%s",revision,accent,actor.id)
+   await i.followup.send(f"Saved revision {revision} | #{accent:06X}.\n"+"\n".join(results),ephemeral=True)
+ except ValueError as exc:
+  await i.followup.send(str(exc),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+ except Exception:
+  logging.exception("Apex live branding request failed")
+  await i.followup.send("Operation not fully verified; inspect current revision before retrying.",ephemeral=True)
+
+
 @bot.tree.command(name="pbpanel",description="Create or refresh the persistent PB panel in this channel")
 @app_commands.guild_only()
 @app_commands.default_permissions(manage_guild=True)
@@ -7640,7 +5996,8 @@ async def pbpanel(i:discord.Interaction):
    ephemeral=True
   )
  try:
-  await rebuild_public_pb_panel(i.channel,i.guild_id)
+  async with BOARD_REFRESH_LOCKS.setdefault(i.guild_id,asyncio.Lock()):
+   await rebuild_public_pb_panel(i.channel,i.guild_id)
   await notice(i, True, "Refreshed Novus Apex with overall and raids Top 10 posts, directories, and PB leaderboards.",ephemeral=True)
  except discord.Forbidden:
   logging.exception("PB panel send forbidden in channel %s",i.channel_id)

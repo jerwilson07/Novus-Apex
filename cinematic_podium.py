@@ -11,7 +11,7 @@ from pathlib import Path
 import struct
 from PIL import Image, ImageDraw, ImageFont
 
-ASSET = Path(__file__).parent / 'assets' / 'podium' / 'cinematic-stage.webp'
+from novus_artwork import CINEMATIC_STAGE as ASSET
 ASSET_SHA256 = 'ae484d4113a88217a8eadfd444bf4a2195cca363a5efcbba011ec15ff341d423'
 ALIGNED_SHA256 = '6562c04b2514e857d830822a9f5498bb2cdf621962c6ec0644d22d20fb089402'
 SIZE = (1672, 941)

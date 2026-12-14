@@ -207,7 +207,7 @@ class ProofArchiveTests(unittest.IsolatedAsyncioTestCase):
             message = SimpleNamespace(attachments=[], components=[], author=SimpleNamespace(id=5),
                                       edit=AsyncMock(return_value=published))
             channel = SimpleNamespace(fetch_message=AsyncMock(return_value=message))
-            with (patch.object(bot, "bot", SimpleNamespace(get_channel=lambda _: channel, user=SimpleNamespace(id=5))),
+            with (patch.object(bot, "bot", SimpleNamespace(get_channel=lambda _: channel, user=SimpleNamespace(id=5), guilds=[])),
                   patch.object(bot.store, "unmark_proof_button_card", new=AsyncMock())):
                 await bot.cache_legacy_review_proof(r, path)
                 edit = message.edit.await_args.kwargs
@@ -307,14 +307,17 @@ class ProofArchiveTests(unittest.IsolatedAsyncioTestCase):
         for view, label in zip(views, ("## The Fractured Archive", "### 5-Man")):
             view.add_item(bot.ui.TextDisplay(label))
         messages = [SimpleNamespace(id=i, jump_url=f"https://discord.com/channels/123/456/{i}",
-                                    edit=AsyncMock(), delete=AsyncMock())
+                                    edit=AsyncMock(), delete=AsyncMock(), author=SimpleNamespace(id=1))
                     for i in range(1000, 1003)]
         switch = AsyncMock()
-        channel = SimpleNamespace(id=456, send=AsyncMock(side_effect=messages))
+        channel = SimpleNamespace(id=456, send=AsyncMock(side_effect=messages),
+                                  fetch_message=AsyncMock(side_effect=messages[:2]))
         with (patch.object(bot, "public_tail_views", new=AsyncMock(return_value=[
                   ("Solo", views[0]), ("5-Man", views[1]),
               ])),
-              patch.object(bot.store, "switch_public_board_tail", new=switch)):
+              patch.object(bot.store, "switch_public_board_tail", new=switch),
+              patch.object(bot, "old_announcement_text", side_effect=["## The Fractured Archive", "### 5-Man"]),
+              patch.object(bot, "bot", SimpleNamespace(user=SimpleNamespace(id=1)))):
             out = await bot.publish_public_board_tail(
                 channel, 123, [raid, footer], roots, pages, {"channel": 456, "message": 2},
             )
@@ -328,12 +331,15 @@ class ProofArchiveTests(unittest.IsolatedAsyncioTestCase):
         raid = "The Fractured Archive"
         view = bot.PBLayoutView(timeout=None)
         view.add_item(bot.ui.TextDisplay("### 5-Man"))
-        staged = SimpleNamespace(id=1000, delete=AsyncMock())
-        channel = SimpleNamespace(id=456, send=AsyncMock(side_effect=[staged, RuntimeError("send failed")]))
+        staged = SimpleNamespace(id=1000, delete=AsyncMock(), author=SimpleNamespace(id=1))
+        channel = SimpleNamespace(id=456, send=AsyncMock(side_effect=[staged, RuntimeError("send failed")]),
+                                  fetch_message=AsyncMock(return_value=staged))
         with (patch.object(bot, "public_tail_views", new=AsyncMock(return_value=[
                  ("Solo", view), ("5-Man", view),
              ])),
-              patch.object(bot.store, "switch_public_board_tail", new=AsyncMock()) as switch):
+              patch.object(bot.store, "switch_public_board_tail", new=AsyncMock()) as switch,
+              patch.object(bot, "old_announcement_text", return_value="### 5-Man"),
+              patch.object(bot, "bot", SimpleNamespace(user=SimpleNamespace(id=1)))):
             with self.assertRaisesRegex(RuntimeError, "send failed"):
                 await bot.publish_public_board_tail(
                     channel, 123, [raid], {raid: {"message": 100}}, [],
@@ -376,6 +382,8 @@ class ProofArchiveTests(unittest.IsolatedAsyncioTestCase):
         match = original.template.fullmatch(original.custom_id)
         restored = await bot.BoardProofSelect.from_custom_id(None, original.item, match)
         restored._refresh_state(None, {"values": ["26"]})
-        with patch.object(bot, "show_record_proof", new=AsyncMock()) as show:
+        with patch.object(bot, "show_record_proof", new=AsyncMock()) as show, \
+             patch.object(bot, "reset_public_proof_picker", new=AsyncMock()) as reset:
             await restored.callback("interaction")
             show.assert_awaited_once_with("interaction", 26)
+            reset.assert_awaited_once_with("interaction", restored.item.custom_id)

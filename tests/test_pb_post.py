@@ -28,7 +28,9 @@ class PBPostTests(unittest.IsolatedAsyncioTestCase):
         view = bot.Home(points)
         self.assertEqual(len(view.children), 1)
         panel = view.children[0]
-        self.assertEqual(int(panel.accent_colour), bot.GOLD)
+        self.assertEqual(int(panel.accent_colour), bot.TOP10_ACCENT)
+        with patch.object(bot, "TOP10_ACCENT", 0x123456):
+            self.assertEqual(int(bot.Home(points).children[0].accent_colour), 0x123456)
         self.assertIsInstance(panel.children[0], bot.ui.MediaGallery)
         text = "\n".join(
             child.content for child in panel.children
@@ -135,3 +137,15 @@ class PBPostTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunnerUpAuditTests(unittest.TestCase):
+    def test_expected_counts_respect_ties_and_empty_brackets(self):
+        blocks=[("empty",[]),("solo",[{"ms":10}]),("tie first",[{"ms":10},{"ms":10},{"ms":20}]),("tie second",[{"ms":10},{"ms":20},{"ms":20},{"ms":30}])]
+        self.assertEqual(bot.expected_runner_up_trophies(blocks),(2,1))
+
+    def test_occupied_trophies_exclude_vacancies(self):
+        second=bot.podium_icon(2,bot.NOVUS_GUILD_ID)
+        third=bot.podium_icon(3,bot.NOVUS_GUILD_ID)
+        message=SimpleNamespace(components=[SimpleNamespace(content=f"{second} **1:00** · A\n{second} **1:00** · B\n{third} Empty\n-# {third} No record")])
+        self.assertEqual(bot.count_runner_up_trophies(message,bot.NOVUS_GUILD_ID),(2,0))

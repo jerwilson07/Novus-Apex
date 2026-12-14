@@ -432,7 +432,7 @@ class PBLayoutTests(unittest.TestCase):
         self.assertIn("2026-11-08", text)
         times = [child.content for child in panel.children
                  if isinstance(child, bot.ui.TextDisplay) and child.content.startswith("-# PB TIME")]
-        self.assertEqual(times, ["-# PB TIME\n**14:32.60**\n\n-# PB DATE\n**2026-11-08**"])
+        self.assertEqual(times, ["-# PB TIME\n## 14:32.60\n-# PB DATE\n**2026-11-08**"])
         self.assertIn("12.40", text)
         self.assertIn("14:32.60", text)
         self.assertFalse(any(isinstance(child, bot.ui.MediaGallery)
@@ -459,7 +459,7 @@ class PBLayoutTests(unittest.TestCase):
             with self.subTest(activity=activity, variant=variant):
                 pb = record(activity=activity, variant=variant)
                 header = bot.FirstPlaceAnnouncementCard(pb).children[0].children[0].children[0].content
-                self.assertIn(f"**{expected}**", header.splitlines())
+                self.assertIn(f"## {expected}", header.splitlines())
 
     def test_old_first_announcement_restyle_changes_only_default_title_and_time(self):
         before = (
@@ -467,13 +467,14 @@ class PBLayoutTests(unittest.TestCase):
             "-# Achieved by <@456>\n-# PB TIME\n## 0:59.90\n"
             "-# PB DATE\n**2026-11-17**\n[View Proof](https://example.com/proof)"
         )
-        expected = before.replace("Alchemical Hydra · Standard", "Alchemical Hydra").replace(
-            "-# PB TIME\n## 0:59.90\n", "-# PB TIME\n**59.90**\n\n"
+        expected = before.replace("**Alchemical Hydra · Standard**", "## Alchemical Hydra").replace(
+            "-# PB TIME\n## 0:59.90\n", "-# PB TIME\n## 59.90\n"
         )
         self.assertEqual(bot.restyle_first_announcement_text(before), expected)
         self.assertEqual(bot.restyle_first_announcement_text(expected), expected)
         special = "**Vardorvis · Normal**\n**Theatre of Blood · Hard Mode · Trio**"
-        self.assertEqual(bot.restyle_first_announcement_text(special), special)
+        self.assertEqual(bot.restyle_first_announcement_text(special),
+                         "## Vardorvis · Normal\n## Theatre of Blood · Hard Mode · Trio")
 
     def test_new_first_card_handles_non_image_evidence(self):
         pb = record(id=83, proof="https://example.com/watch")
@@ -593,29 +594,26 @@ class PBLayoutTests(unittest.TestCase):
         header = panel.children[0].children[0].content
         self.assertIn("Submitted by <@707> · <@808>", header)
         self.assertNotIn("Listed players", header)
-        submitted_text = next(
-            item.children[0].content for item in panel.children
-            if isinstance(item, bot.ui.Section)
-            and "SUBMITTED PB" in item.children[0].content
-        )
+        def component_text(item):
+            if isinstance(item, bot.ui.Section):
+                return "\n".join(child.content for child in item.children
+                                 if isinstance(child, bot.ui.TextDisplay))
+            return getattr(item, "content", "")
+        components = panel.children
+        submitted_index = next(i for i,item in enumerate(components)
+                               if "SUBMITTED PB" in component_text(item))
+        submitted_text = component_text(components[submitted_index])
         self.assertNotIn("<@707>", submitted_text)
         self.assertNotIn("<@808>", submitted_text)
-        self.assertIn("**46.80**", submitted_text)
-        # The comparison is visually below the submission, not above it.
-        components = panel.children
-        submitted_index = next(
-            i for i, item in enumerate(components)
-            if isinstance(item, bot.ui.Section)
-            and "SUBMITTED PB" in item.children[0].content
-        )
-        current_index = next(
-            i for i, item in enumerate(components)
-            if isinstance(item, bot.ui.TextDisplay)
-            and "CURRENT #1" in item.content
-        )
-        self.assertLess(submitted_index, current_index)
-        self.assertIn("37.20", components[current_index].content)
-        self.assertIn("NEW #2", components[submitted_index].accessory.label)
+        self.assertIn("## 46.80", submitted_text)
+        placement_index = next(i for i,item in enumerate(components)
+                               if isinstance(item, bot.ui.Section)
+                               and getattr(item.accessory,"label",None)=="NEW #2")
+        current_index = next(i for i,item in enumerate(components)
+                             if "CURRENT #1" in component_text(item))
+        self.assertLess(submitted_index, placement_index)
+        self.assertLess(placement_index, current_index)
+        self.assertIn("37.20", component_text(components[current_index]))
         self.assertTrue(bot.royal_titans_35_ready_to_refresh(submitted))
         self.assertTrue(bot.royal_titans_35_ready_to_refresh(
             dict(submitted, member_ids="707")
@@ -650,15 +648,29 @@ class PBLayoutTests(unittest.TestCase):
                 self.assertIn(f"Submitted by {expected}", header)
                 self.assertNotIn("<@999>", header)
                 texts = [
-                    section.children[0].content if isinstance(section, bot.ui.Section)
+                    "\n".join(child.content for child in section.children if isinstance(child, bot.ui.TextDisplay)) if isinstance(section, bot.ui.Section)
                     else section.content
                     for section in panel.children
                     if isinstance(section, (bot.ui.Section, bot.ui.TextDisplay))
                 ]
                 submitted = next(text for text in texts if "-# SUBMITTED PB" in text)
-                self.assertIn(f"**{bot.fmt(item['ms'])}**", submitted)
+                self.assertIn(f"## {bot.fmt(item['ms'])}", submitted)
                 self.assertNotIn("<@101>", submitted)
                 self.assertNotIn(" · **", submitted)
+
+    def test_staff_review_thumbnail_keeps_label_and_heading_in_same_section(self):
+        from unittest.mock import patch
+        pb = record(category="Bosses", activity="Royal Titans", variant="Standard", ms=46800)
+        with patch.object(bot, "activity_icon", return_value="<:royal_titans:123456789> "):
+            view = bot.Review(pb)
+        detail = next(
+            item for item in view.children[0].children
+            if isinstance(item, bot.ui.Section)
+            and isinstance(item.accessory, bot.ui.Thumbnail)
+        )
+        self.assertEqual(detail.children[0].content, "-# SUBMITTED PB")
+        self.assertEqual(detail.children[1].content, "## 46.80\n-# PB DATE\n**2026-11-07**")
+        self.assertEqual(detail.accessory.media.url, "https://cdn.discordapp.com/emojis/123456789.png?size=128")
 
     def test_review_submission_precedes_empty_current_record(self):
         pending = record(id=42, ms=46800, status="pending")
@@ -803,9 +815,13 @@ class PBStartupRefreshTests(unittest.TestCase):
             node for node in ast.walk(ready)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
-            and node.func.id == "paced_startup_edit"
+            and node.func.id in {"paced_startup_edit", "paced_top10_refresh"}
         ]
         self.assertGreaterEqual(len(calls), 4)
+        self.assertEqual(sum(call.func.id == "paced_top10_refresh" for call in calls), 2)
+        for call in calls:
+            if call.func.id == "paced_top10_refresh":
+                self.assertEqual(len(call.args), 2, "Target message and generated view required")
         for call in calls:
             self.assertTrue(call.args, "Target Discord message must be first argument")
             self.assertIsInstance(call.args[0], ast.Name)
