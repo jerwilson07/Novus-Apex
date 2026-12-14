@@ -8,7 +8,7 @@ import sys
 
 import discord
 from discord import app_commands
-from novus_emojis import EMOJI_DATA
+from novus_emojis import STATUS_X, STATUS_INCOMPLETE, STATUS_ATTENTION, STATUS_PENDING, STATUS_WARNING, _LEGACY_CHECKS, replace_status_marks, check, EMOJI_DATA
 from novus_config import GUILD_ID as _NOVUS_GUILD, NOVUS_CHECK, STAFF_IDS as _CANONICAL_STAFF_IDS
 
 
@@ -134,28 +134,9 @@ def start_logged_task(coro, *, name):
 
 # Shared Novus UI policy. Use the pinned Novus animated status emoji.
 _UI_CLIENT = None
-STATUS_X = "❌"
-STATUS_INCOMPLETE = "✖️"
-STATUS_ATTENTION = "🟡"
-STATUS_PENDING = "⏳"
-STATUS_WARNING = STATUS_ATTENTION  # compatibility for existing attention callers
-
 def bind_novus_ui(client):
     global _UI_CLIENT
     _UI_CLIENT = client
-
-_LEGACY_CHECKS = ("✅", "✔️", "✔", "✓", ":white_check_mark:", ":heavy_check_mark:", "<:Check:1154902522008445078>", ":Check:")
-
-def replace_status_marks(value):
-    for mark in _LEGACY_CHECKS:
-        value = value.replace(mark, NOVUS_CHECK)
-    # Keep neutral and rejection symbols distinct; never infer a red X\'s meaning.
-    value = value.replace(":heavy_multiplication_x:", STATUS_INCOMPLETE)
-    value = value.replace(":x:", STATUS_X)
-    return value.replace("⚠️", STATUS_ATTENTION).replace("⚠", STATUS_ATTENTION).replace(":warning:", STATUS_ATTENTION).replace(":yellow_circle:", STATUS_ATTENTION).replace(":hourglass_flowing_sand:", STATUS_PENDING)
-
-def check():
-    return NOVUS_CHECK
 
 async def _dismiss_private(message):
     await asyncio.sleep(10)
