@@ -36,7 +36,8 @@ class DinkReviewTests(unittest.TestCase):
 
     def queue(self,**kw):
         args=dict(ledger=self.ledger,observation=self.event,evidence=self.evidence,
-                  snapshot=self.snapshot,entry=self.entry,quote=self.quote,now=self.now)
+                  snapshot=self.snapshot,entry=self.entry,quote=self.quote,now=self.now,
+                  launch_at=datetime.fromtimestamp(900,timezone.utc))
         args.update(kw)
         return queue_draft_drop(**args)
 
@@ -76,3 +77,10 @@ class DinkReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.queue(evidence=replace(self.evidence,evidence_ref="fixture:changed"))
         self.assertEqual(self.ledger.totals(11)["points"],0)
+
+
+    def test_prelaunch_loot_never_queues(self):
+        result=self.queue(launch_at=datetime.fromtimestamp(991,timezone.utc))
+        self.assertEqual(result,{"status":"historical_excluded","awards":{}})
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
