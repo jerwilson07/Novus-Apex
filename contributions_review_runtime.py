@@ -82,6 +82,7 @@ class ReviewRuntime:
         lease=getattr(self,"lease",None)
         if lease is not None:
             async with self.worker.lock:
+                self.worker.stopped=True
                 lease.close()
                 self.lease=None
 
