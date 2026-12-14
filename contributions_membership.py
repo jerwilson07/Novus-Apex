@@ -71,6 +71,30 @@ class MembershipSnapshot:
                 did, wid, did in self.active_members, did in self.active_trials)
         if primary_owners != eligible:
             raise ValueError("Eligible identity requires exactly one current primary")
+        self.rank_evidence = None
+        if "rank_evidence" in document:
+            ranks=("squire","duellist","inquisitor","expert","knight","paladin","templar","sovereign","ascendant")
+            skills=("challenger","vanguard","paragon","master","grandmaster")
+            rows=document["rank_evidence"]
+            if not isinstance(rows,list):
+                raise ValueError("Invalid rank evidence")
+            parsed={}
+            for row in rows:
+                if not isinstance(row,dict) or set(row)!={"discord_id","current_rank","completed_months","held_skill_ranks"}:
+                    raise ValueError("Invalid rank evidence row")
+                did,rank,months,held=(row[k] for k in ("discord_id","current_rank","completed_months","held_skill_ranks"))
+                if (not positive_int(did) or did not in eligible or did in parsed
+                        or (rank is not None and rank not in ranks)
+                        or (months is not None and (type(months) is not int or months<0))
+                        or not isinstance(held,list) or any(not isinstance(v,str) or v not in skills for v in held)
+                        or len(held)!=len(set(held))):
+                    raise ValueError("Ambiguous rank evidence")
+                if did in self.active_trials and months is not None:
+                    raise ValueError("Trial tenure requires separate authoritative evidence")
+                parsed[did]={"current_rank":rank,"completed_months":months,"held_skill_ranks":tuple(held)}
+            if set(parsed)!=eligible:
+                raise ValueError("Incomplete rank evidence coverage")
+            self.rank_evidence=parsed
         self.generated_at = document["generated_at"]
 
     def identity(self, wom_id, *, now=None):
