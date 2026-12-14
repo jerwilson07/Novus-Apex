@@ -65,3 +65,57 @@ class MembershipSnapshotTests(unittest.TestCase):
         with self.assertRaises(ValueError): MembershipSnapshot(doc,now=1000)
         snapshot=MembershipSnapshot(fixture(),now=1000)
         with self.assertRaises(ValueError): snapshot.identity(2,now=1121)
+
+
+class MembershipTransportTests(unittest.TestCase):
+    URL = "http://sync.railway.internal:8091/contributions/membership"
+    TOKEN = "x" * 43
+
+    def test_authenticated_schema_two_transport(self):
+        import json
+        from unittest.mock import patch, MagicMock
+        from contributions_membership import fetch_membership
+        response=MagicMock()
+        response.__enter__.return_value=response
+        response.status=200
+        response.headers.get_content_type.return_value="application/json"
+        response.read.return_value=json.dumps(fixture()).encode()
+        with patch("urllib.request.build_opener") as build, patch("contributions_membership.time.time",return_value=1000):
+            build.return_value.open.return_value=response
+            snapshot=fetch_membership(self.URL,self.TOKEN)
+            request=build.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url,self.URL)
+            self.assertEqual(request.get_header("Authorization"),"Bearer "+self.TOKEN)
+            self.assertTrue(snapshot.identity(2,now=1000).eligible_for_cp())
+            self.assertFalse(snapshot.identity(2,now=1000).eligible())
+            self.assertEqual(response.read.call_args.args[0],1024*1024+1)
+
+    def test_reject_untrusted_urls_without_network(self):
+        from unittest.mock import patch
+        from contributions_membership import fetch_membership
+        for url in ("https://example.org/contributions/membership",
+                    "http://sync.railway.internal:8091/ranking/registry",
+                    self.URL+"?token=x",
+                    "http://sync.railway.internal.evil.org:8091/contributions/membership",
+                    "http://u:p@sync.railway.internal:8091/contributions/membership"):
+            with self.subTest(url=url), patch("urllib.request.build_opener") as build:
+                with self.assertRaises(ValueError):
+                    fetch_membership(url,self.TOKEN)
+                build.assert_not_called()
+
+    def test_invalid_or_stale_response_fails_closed(self):
+        import json
+        from unittest.mock import patch, MagicMock
+        from contributions_membership import fetch_membership
+        stale=fixture()
+        stale["generated_at"]=879
+        for raw in (json.dumps(stale).encode(),b'{"complete":true,"complete":false}',b'x'*(1024*1024+1)):
+            response=MagicMock()
+            response.__enter__.return_value=response
+            response.status=200
+            response.headers.get_content_type.return_value="application/json"
+            response.read.return_value=raw
+            with patch("urllib.request.build_opener") as build, patch("contributions_membership.time.time",return_value=1000):
+                build.return_value.open.return_value=response
+                with self.assertRaises(ValueError):
+                    fetch_membership(self.URL,self.TOKEN)
