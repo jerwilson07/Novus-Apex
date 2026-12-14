@@ -22,6 +22,7 @@ class ReviewDeliveryWorker:
         self.deny_dm = deny_dm
         self.remove_denied_card = remove_denied_card
         self.lock = asyncio.Lock()
+        self.stopped = False
 
     async def _read(self, action_id):
         return await asyncio.to_thread(self.ledger.delivery, action_id)
@@ -34,6 +35,8 @@ class ReviewDeliveryWorker:
 
     async def deliver(self, action_id):
         async with self.lock:
+            if self.stopped:
+                return "hold_runtime_stopped"
             job = await self._read(action_id)
             if job is None:
                 return "missing"
