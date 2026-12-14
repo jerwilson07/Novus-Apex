@@ -30,6 +30,7 @@ class VerifiedCommunityEvent:
     mvp: bool = False
     won: bool = False
     fixed_item: str | None = None
+    attestor_id: int | None = None
 
 def queue_community(ledger, event, snapshot, *, now, launch_at):
     if not isinstance(ledger, ReviewLedger) or not isinstance(event, VerifiedCommunityEvent) or not isinstance(snapshot, MembershipSnapshot):
@@ -92,5 +93,5 @@ def queue_community(ledger, event, snapshot, *, now, launch_at):
     points=result["points"]
     # A canonical duplicate can never change evidence, date, points or policy.
     # Conflicts require staff reconciliation, not another award.
-    state=ledger.submit(key,did,category,occurred,{did:points},config["version"],proof)
+    state=ledger.submit(key,did,category,occurred,{did:points},config["version"],proof,attestor_id=event.attestor_id)
     return {"status":state,"event_key":key,"points":points,"discord_id":did}
