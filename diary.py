@@ -287,6 +287,10 @@ class DiaryView(ui.View):
         best=await self.cog.best(self.member_id,resolve_links=False)
         if not any(row["id"]==sid for row in best.values()):
             return await notice(i, False, "That record changed. Refresh the diary.",ephemeral=True)
+        # Keep the chosen rank, but clear the repeatable proof action.
+        for option in self.proof.options:
+            option.default=False
+        await i.response.edit_message(view=self)
         await self.cog.show_proof(i,sid)
     async def on_error(self,i,error,item):
         logger.error("Diary interaction failed",exc_info=(type(error),error,error.__traceback__))

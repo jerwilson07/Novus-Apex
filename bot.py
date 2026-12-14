@@ -4248,8 +4248,9 @@ async def refresh_proof_snapshot(guild_id,*,published=None):
 async def show_record_proof(i,sid):
  if i.guild_id is None or not 0<sid<2**63:
   return await notice(i, False, "PB not found.",ephemeral=True)
- # Acknowledge before waiting on SQLite or fetching an old attachment.
- await i.response.defer(ephemeral=True,thinking=True)
+ # A proof picker may already have acknowledged by resetting its view.
+ if not getattr(i.response,"is_done",lambda:False)():
+  await i.response.defer(ephemeral=True,thinking=True)
  try:
   record=await store.one("SELECT * FROM submissions WHERE guild=? AND id=?",(i.guild_id,sid))
  except aiosqlite.Error:
@@ -4333,7 +4334,50 @@ class BoardProofSelect(ui.DynamicItem[ui.Select],template=r"pb:proof:pick:(?P<pa
   values=self.item.values
   if len(values)!=1 or values[0] not in {option.value for option in self.item.options}:
    return await notice(i, False, "Select a PB from this list.",ephemeral=True)
-  await show_record_proof(i,int(values[0]))
+  sid=int(values[0])
+  # Deliver evidence first; a cosmetic reset must not block proof access.
+  try:
+   await show_record_proof(i,sid)
+  finally:
+   await reset_public_proof_picker(i,self.item.custom_id)
+
+
+async def reset_public_proof_picker(i,custom_id):
+ """Reset a public proof-only board without replacing interactive browser state."""
+ message=i.message
+ if (i.guild_id is None or message is None or bot.user is None
+     or message.author.id!=bot.user.id or message.flags.ephemeral):
+  return
+ try:
+  async with BOARD_REFRESH_LOCKS.setdefault(i.guild_id,asyncio.Lock()):
+   fresh=await i.channel.fetch_message(message.id)
+   if fresh.author.id!=bot.user.id:
+    return
+   view=ui.LayoutView.from_message(fresh,timeout=None)
+   # Reconstructed views cannot recover arbitrary closure callbacks.
+   # Public proof buttons/selects are globally dispatched; link and disabled
+   # buttons need no callbacks. Never replace other interactive views.
+   controls=[item for item in view.walk_children()
+             if isinstance(item,(ui.Button,ui.Select))]
+   for item in controls:
+    if isinstance(item,ui.Button) and (item.url or item.disabled):
+     continue
+    cid=item.custom_id or ""
+    if not (PROOF_BUTTON_ID.fullmatch(cid) or cid=="pb:proof:board"
+            or re.fullmatch(r"pb:proof:pick:[0-9]+",cid)):
+     return
+   picker=next((item for item in controls
+                if isinstance(item,ui.Select) and item.custom_id==custom_id),None)
+   if picker is None:
+    return
+   for option in picker.options:
+    option.default=False
+   try:
+    await fresh.edit(view=view,allowed_mentions=discord.AllowedMentions.none())
+   finally:
+    view.stop()
+ except discord.HTTPException:
+  logging.warning("Public PB proof picker reset failed message=%s",message.id,exc_info=True)
 
 
 class BoardProofModal(LoggedModal,title="View PB Proof"):
