@@ -90,6 +90,7 @@ class MembershipSnapshot:
             raise ValueError("Unlinked external trial profile")
         if primary_owners != eligible:
             raise ValueError("Eligible identity requires exactly one current primary")
+        self.primary_wom_ids = dict(primary_ids)
         self.rank_evidence = None
         if "rank_evidence" in document:
             ranks=("squire","duellist","inquisitor","expert","knight","paladin","templar","sovereign","ascendant")
