@@ -27,25 +27,24 @@ def review_card(original, awards, *, reviewer_name=None, reviewed_at=None,
     if type(fixed_reward) is not bool or (drop_value_gp is not None
             and (type(drop_value_gp) is not int or drop_value_gp < 0 or fixed_reward)):
         raise ValueError("Use either a verified GP value or a fixed reward")
-    lines = []
-    if fixed_reward:
-        lines.append("**Drop value:** Fixed reward")
-    elif drop_value_gp is not None:
-        lines.append(f"**Drop value:** {drop_value_gp:,} gp")
-    lines.append(f"**Total CP:** {sum(awards.values()):,} CP")
+    total = sum(awards.values())
+    drop_value = "Fixed reward" if fixed_reward else (
+        f"{drop_value_gp:,} gp" if drop_value_gp is not None else "Not provided")
+    lines = [f"**Drop value:** {drop_value} ({total:,} CP)"]
     if len(set(awards.values())) == 1:
         points = next(iter(awards.values()))
         lines.append(f"**Split points:** {points:,} CP" + (" each" if len(awards) > 1 else ""))
-        lines.append(" ".join(f"<@{did}>" for did in sorted(awards)))
+        recipients = " ".join(f"<@{did}>" for did in sorted(awards))
     else:
-        lines.append("**Split points:**")
-        lines.extend(f"<@{did}> · {points:,} CP" for did, points in sorted(awards.items()))
-    value = "\n".join(lines)
-    if len(value) > 1024:
+        lines.append("**Split points:** " + " / ".join(f"{p:,}" for p in sorted(set(awards.values()), reverse=True)) + " CP")
+        recipients = "\n".join(f"<@{did}> · {points:,} CP" for did, points in sorted(awards.items()))
+    # Start from the stored original drop embed on every render, not an
+    # already-decorated review card. Keep the original author, thumbnail,
+    # evidence image and body; no redundant Clan Points field or heading.
+    summary = "\n".join(lines) + "\n\n" + recipients
+    card.description = (card.description + "\n\n" if card.description else "") + summary
+    if len(card.description) > 4096:
         raise ValueError("Allocation requires a separate review layout")
-    if len(card.fields) >= 25:
-        raise ValueError("No space for CP allocation")
-    card.add_field(name=POINTS_FIELD, value=value, inline=False)
     if reviewer_name is None:
         card.set_footer(text="Pending Review")
     else:

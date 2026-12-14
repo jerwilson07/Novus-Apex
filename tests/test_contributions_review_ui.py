@@ -64,19 +64,31 @@ class ReviewCardTests(unittest.IsolatedAsyncioTestCase):
         card=review_card(original,{11:100,12:100},drop_value_gp=200_000_000,
                          reviewer_name="Reviewer",reviewed_at=datetime(2026,12,14,13,25,tzinfo=timezone.utc),
                          reviewer_avatar_url=avatar)
-        self.assertIn("200,000,000 gp",card.fields[-1].value)
-        self.assertIn("**Total CP:** 200 CP",card.fields[-1].value)
-        self.assertIn("100 CP each",card.fields[-1].value)
-        self.assertIn("<@11> <@12>",card.fields[-1].value)
+        self.assertIn("200,000,000 gp",card.description)
+        self.assertIn("**Drop value:** 200,000,000 gp (200 CP)\n**Split points:** 100 CP each\n\n<@11> <@12>",card.description)
+        self.assertNotIn("**Total CP:**",card.description)
+        self.assertEqual(len(card.fields),0)
+        self.assertEqual(original.description,"Original drop")
+        self.assertIn("100 CP each",card.description)
+        self.assertIn("<@11> <@12>",card.description)
         self.assertEqual(card.author.name,"Player")
         self.assertEqual(card.thumbnail.url,"https://example.com/item.png")
         self.assertEqual(card.footer.icon_url,avatar)
         self.assertEqual(card.footer.text,"Approved by @Reviewer | Dec 14, 2026 at 08:25 AM ET")
         fixed=review_card(original,{11:100},fixed_reward=True)
-        self.assertIn("Fixed reward",fixed.fields[-1].value)
-        self.assertNotIn("0 gp",fixed.fields[-1].value)
+        self.assertIn("Fixed reward",fixed.description)
+        self.assertNotIn("0 gp",fixed.description)
         with self.assertRaises(ValueError):
             review_card(original,{11:100},drop_value_gp=0,fixed_reward=True)
         with self.assertRaises(ValueError):
             review_card(original,{11:100},reviewer_name="Reviewer",
                         reviewed_at=datetime.now(timezone.utc),reviewer_avatar_url="https://example.com/avatar.png")
+
+    async def test_reference_layout_unequal_and_solo_splits(self):
+        original=self.original()
+        card=review_card(original,{11:67,12:67,13:66},drop_value_gp=1_500_000_000)
+        self.assertIn("**Drop value:** 1,500,000,000 gp (200 CP)\n**Split points:** 67 / 66 CP",card.description)
+        self.assertIn("<@13> · 66 CP",card.description)
+        solo=review_card(original,{11:2},drop_value_gp=2_172_583)
+        self.assertTrue(solo.description.endswith("**Drop value:** 2,172,583 gp (2 CP)\n**Split points:** 2 CP\n\n<@11>"))
+        self.assertEqual(solo.image.url,"attachment://proof.png")
