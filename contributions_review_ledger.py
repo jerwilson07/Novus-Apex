@@ -56,6 +56,10 @@ class ReviewLedger:
                 action TEXT NOT NULL, actor INTEGER NOT NULL, reason TEXT NOT NULL,
                 occurred_at TEXT NOT NULL
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS reviewed_event_notifications (
+                action_id TEXT PRIMARY KEY REFERENCES reviewed_actions(action_id),
+                state TEXT NOT NULL CHECK(state IN ('pending','sending','sent','failed','unknown'))
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS reviewed_points (
                 event_key TEXT NOT NULL REFERENCES reviewed_submissions(event_key),
                 discord_id INTEGER NOT NULL, category TEXT NOT NULL,
@@ -376,7 +380,35 @@ class ReviewLedger:
                 db.execute("INSERT INTO reviewed_delivery VALUES (?,?,?,?,?,?,?)",
                            (action_id,event_key,expected_revision,decision,reviewer_name,
                             "pending" if decision=="deny" else "not_required","pending"))
+            if binding is None and decision in ("approve","deny","correction") and proposal["evidence_ref"].startswith("event-attestation:"):
+                db.execute("INSERT INTO reviewed_event_notifications VALUES (?,'pending')",(action_id,))
             return state
+
+    def event_notification(self,action_id):
+        with self.transaction() as db:
+            row=db.execute("""SELECT n.state,a.action,a.revision,a.event_key,s.submitter,
+                s.state AS submission_state,s.revision AS current_revision
+                FROM reviewed_event_notifications n JOIN reviewed_actions a ON a.action_id=n.action_id
+                JOIN reviewed_submissions s ON s.event_key=a.event_key WHERE n.action_id=?""",(action_id,)).fetchone()
+            return dict(row) if row else None
+
+    def event_notification_ids(self,*,after="",limit=100):
+        if type(limit) is not int or not 1<=limit<=100:
+            raise ValueError("Invalid notification page")
+        if after:
+            identifier(after,160,"cursor")
+        with self.transaction() as db:
+            return [r[0] for r in db.execute("""SELECT action_id FROM reviewed_event_notifications
+                WHERE action_id>? AND state IN ('pending','sending','unknown','failed')
+                ORDER BY action_id LIMIT ?""",(after,limit))]
+
+    def record_event_notification(self,action_id,expected,state):
+        transitions={"pending":{"sending","unknown"},"sending":{"sent","failed","unknown"}}
+        if state not in transitions.get(expected,set()):
+            raise ValueError("Invalid notification transition")
+        with self.transaction() as db:
+            return db.execute("UPDATE reviewed_event_notifications SET state=? WHERE action_id=? AND state=?",
+                (state,action_id,expected)).rowcount==1
 
     def totals(self,discord_id):
         if not positive_int(discord_id):
