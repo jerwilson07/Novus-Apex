@@ -1,0 +1,102 @@
+"""Read-only rank and launch impact simulation. Never grant or remove roles.
+
+Actual rank, completed tenure months, achievement verification and prestige
+evidence are supplied by trusted adapters. Missing inputs remain unresolved.
+"""
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from contributions_membership import MembershipSnapshot
+from contributions_policy import positive_int, utc
+from contributions_reports import ContributionReports
+from contributions_ranking_preview import load_draft, preview_rank, preview_rank_transition, preview_trial_approval
+
+@dataclass(frozen=True)
+class MemberRankEvidence:
+    discord_id: int
+    current_rank: str | None
+    completed_months: int | None
+    held_skill_ranks: tuple = ()
+    verified_achievements: frozenset = frozenset()
+    ca_tier: str | None = None
+    raid_kc: dict | None = None
+    prestige_wom_id: int | None = None
+    trial_pathway: str | None = None
+    trial_pathway_completed: bool | None = None
+
+def simulate_launch(reports,snapshot,evidence,*,now=None):
+    """Preview the Council draft for current eligible identities, without mutation.
+
+    Actual held roles are preserved in the result; any proposed launch cap is
+    explicitly flagged for Council review, not treated as an authorized change.
+    """
+    if not isinstance(reports,ContributionReports) or not isinstance(snapshot,MembershipSnapshot):
+        raise TypeError("Verified reports and membership required")
+    now=utc(now or datetime.now(timezone.utc))
+    eligible=reports._eligible(snapshot,now)
+    totals=reports._totals(now)
+    if not isinstance(evidence,(list,tuple)):
+        raise ValueError("Member evidence sequence required")
+    by_id={}
+    for row in evidence:
+        if not isinstance(row,MemberRankEvidence) or not positive_int(row.discord_id) or row.discord_id in by_id:
+            raise ValueError("Ambiguous rank evidence")
+        by_id[row.discord_id]=row
+    config=load_draft()
+    ranks=[g["rank"] for g in config["rank_gates"]]
+    skills=[g["rank"] for g in config["skill_gates"]]
+    results=[]
+    for did in sorted(eligible):
+        row=by_id.get(did)
+        trial=did in snapshot.active_trials
+        points=totals.get(did,{}).get("lifetime",0)
+        base={"discord_id":did,"membership":"trial" if trial else "member",
+              "reviewed_cp":points,"actual_rank":None if row is None else row.current_rank,
+              "authorized_role_changes":[]}
+        if row is None or type(row.completed_months) is not int or row.completed_months<0:
+            results.append({**base,"status":"missing_evidence"})
+            continue
+        if trial:
+            if row.trial_pathway not in config["trial_membership"]["eligible_pathways"] or type(row.trial_pathway_completed) is not bool:
+                results.append({**base,"status":"missing_trial_evidence"})
+                continue
+            preview=preview_trial_approval(row.trial_pathway,row.completed_months,points,
+                verified_active_trial=True,pathway_completed=row.trial_pathway_completed,config=config)
+            results.append({**base,"status":"trial_preview","trial":preview})
+            continue
+        if (row.current_rank not in ranks or not isinstance(row.held_skill_ranks,tuple)
+                or len(set(row.held_skill_ranks))!=len(row.held_skill_ranks)
+                or any(rank not in skills for rank in row.held_skill_ranks)
+                or not isinstance(row.verified_achievements,frozenset)):
+            results.append({**base,"status":"missing_rank_evidence"})
+            continue
+        # Prestige CA and KC must belong to one currently linked eligible
+        # account. A missing or mismatched source cannot qualify a member.
+        identity=snapshot.identity(row.prestige_wom_id,now=int(now.timestamp())) if positive_int(row.prestige_wom_id) else None
+        prestige_ok=identity is not None and identity.discord_id==did and identity.eligible()
+        ca=row.ca_tier if prestige_ok else None
+        kc=row.raid_kc if prestige_ok else None
+        transition=preview_rank_transition(row.current_rank,held_at_launch=True,
+            completed_months=row.completed_months,points=points,verified_active=True,
+            ca_tier=ca,raid_kc=kc,config=config)
+        index=ranks.index(row.current_rank)
+        # Check the next gate only: do not bypass intervening approval levels.
+        next_gate=None
+        if index+1<len(ranks):
+            name=ranks[index+1]
+            next_gate={"rank":name,**preview_rank(name,row.completed_months,points,
+                verified_active=True,ca_tier=ca,raid_kc=kc,config=config)}
+        skill_previews={}
+        for gate in config["skill_gates"]:
+            rank=gate["rank"]
+            verified=gate["achievement"] in row.verified_achievements
+            skill_previews[rank]=preview_rank_transition(rank,held_at_launch=rank in row.held_skill_ranks,
+                completed_months=row.completed_months,points=points,verified_active=True,
+                achievement_verified=verified,config=config)
+        results.append({**base,"status":"member_preview","completed_months":row.completed_months,
+                        "launch_transition":transition,"next_gate":next_gate,"skills":skill_previews})
+    summary={"eligible":len(eligible),"members":len(snapshot.active_members),"trials":len(snapshot.active_trials),
+             "missing_evidence":sum(r["status"].startswith("missing") for r in results),
+             "proposed_launch_caps":sum(r.get("launch_transition",{}).get("status")=="launch_cap" for r in results),
+             "next_gate_ready":sum((r.get("next_gate") or {}).get("status") in ("eligible_preview","review_required") for r in results),
+             "trial_review_ready":sum(r.get("trial",{}).get("status")=="review_required" for r in results)}
+    return {"policy_version":config["version"],"approved":False,"summary":summary,"members":results}
