@@ -60,3 +60,29 @@ class EventAttestationTests(unittest.IsolatedAsyncioTestCase):
         await service.submit(interaction,"42","12",None,False)
         loader.assert_not_awaited()
         self.assertTrue(interaction.followup.send.call_args.kwargs["ephemeral"])
+
+
+    async def test_private_review_retrieves_only_pending_event_evidence(self):
+        from contributions_event_commands import pending_event_proposals,EventReviewCommands,install_event_review
+        from novus_roles import STAFF_IDS
+        key=self.store.retain(self.event,self.attestation,self.proof)
+        ledger=ReviewLedger(self.root/"review.sqlite3")
+        proposal="community:attendance:discord-event:42:10"
+        ledger.submit(proposal,10,"events",self.event.end_time,{10:20},"council-draft-test",key)
+        ledger.submit("drop:1",10,"drops",self.event.end_time,{10:10},"council-draft-test","proof")
+        self.assertEqual([r["event_key"] for r in pending_event_proposals(ledger)],[proposal])
+        service=EventReviewCommands(ledger,self.archive)
+        member=Obj(id=99,bot=False,roles=[Obj(id=next(iter(STAFF_IDS)))])
+        interaction=Obj(guild_id=GUILD_ID,user=member,guild=Obj(fetch_member=AsyncMock(return_value=member)),
+                        response=Obj(defer=AsyncMock()),followup=Obj(send=AsyncMock()))
+        await service.inspect(interaction,proposal)
+        args=interaction.followup.send.call_args.kwargs
+        self.assertTrue(args["ephemeral"])
+        self.assertEqual(args["file"].filename,"event-proof.png")
+        self.assertIn("20",args["embed"].description)
+        member.roles=[]
+        await service.inspect(interaction,proposal)
+        self.assertNotIn("file",interaction.followup.send.call_args.kwargs)
+        tree=discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
+        install_event_review(tree,service)
+        self.assertIsNotNone(tree.get_command("eventreview",guild=discord.Object(id=GUILD_ID)))
