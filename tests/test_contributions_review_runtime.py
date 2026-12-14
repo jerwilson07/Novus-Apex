@@ -83,3 +83,21 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await runtime.close()
         lease.close.assert_called_once()
         self.assertIsNone(runtime.lease)
+
+
+    async def test_notification_recovery_optional_and_bounded(self):
+        runtime=ReviewRuntime.__new__(ReviewRuntime)
+        runtime.bot=Obj(is_ready=Mock(return_value=True))
+        runtime.controller=Obj(register_page=AsyncMock(return_value=None))
+        runtime.worker=Obj(recover_page=AsyncMock(return_value={"results":[],"next_after":None}))
+        runtime.register_after=0
+        runtime.delivery_after=None
+        runtime.notification_after=""
+        runtime.event_notifications=Obj(recover_page=AsyncMock(side_effect=[
+            {"results":[("review:1","unknown")],"next_after":"review:1"},
+            {"results":[],"next_after":""}]))
+        await runtime.tick()
+        runtime.event_notifications.recover_page.assert_awaited_with(after="",limit=25)
+        await runtime.tick()
+        runtime.event_notifications.recover_page.assert_awaited_with(after="review:1",limit=25)
+        self.assertEqual(runtime.notification_after,"")
