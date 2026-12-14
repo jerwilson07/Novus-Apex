@@ -943,6 +943,10 @@ class PB(commands.Bot):
  async def setup_hook(self):
   global TOP10_ACCENT
   await store.open()
+  # Back up only the existing database on the persistent volume.
+  if Path(DBPATH).is_absolute() and Path(DBPATH).resolve().is_relative_to(Path('/data')) and os.path.ismount('/data'):
+   from novus_db_backup import run_backups
+   self._db_backup_task=start_logged_task(run_backups([DBPATH]),name="apex-db-backup")
   try:
    revision,TOP10_ACCENT=await asyncio.to_thread(
     load_branding,DBPATH,Path(__file__).with_name("apex_branding.json"))
@@ -964,6 +968,10 @@ class PB(commands.Bot):
   else:await self.tree.sync()
 
  async def close(self):
+  backup_task=getattr(self,"_db_backup_task",None)
+  if backup_task:
+   backup_task.cancel()
+   await asyncio.gather(backup_task,return_exceptions=True)
   milestone_task=getattr(self,"_bingo_milestone_task",None)
   if milestone_task:
    milestone_task.cancel()
