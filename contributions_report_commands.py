@@ -18,11 +18,22 @@ def profile_embed(profile):
     progress=profile.get("rank_progress")
     if progress and progress.get("status")=="preview" and progress.get("next_rank"):
         req=progress["next_requirements"]
-        embed.add_field(name="Next rank (proposed)",value=(
-            f"{progress['next_rank'].title()}\n"
-            f"CP: {req['points']['current']:,} / {req['points']['required']:,}\n"
-            f"Tenure: {req['tenure']['current']} / {req['tenure']['required']} months"
-            "\nAdditional requirements may apply."),inline=False)
+        lines=[progress["next_rank"].title(),
+               f"CP: {req['points']['current']:,} / {req['points']['required']:,}",
+               f"Tenure: {req['tenure']['current']} / {req['tenure']['required']} months"]
+        ca=req.get("ca")
+        if ca:
+            current=ca["current"].title() if ca["current"] else "Unverified"
+            lines.append(f"CA: {current} / {ca['required'].title()}")
+        names={"cox_cm":"CoX CM","tob_hm":"ToB HM","toa_expert":"ToA Expert","tfa":"TFA"}
+        for key,raid in req.get("raids",{}).items():
+            current=raid["current"] if raid["current"] is not None else "?"
+            lines.append(f"{names[key]}: {current} / {raid['required']} KC")
+        if req.get("approval_required"):
+            lines.append("Staff approval required")
+        else:
+            lines.append("Proposed requirements; no automatic promotion")
+        embed.add_field(name="Next rank (proposed)",value="\n".join(lines),inline=False)
     embed.set_footer(text="Approved contributions only")
     return embed
 
@@ -58,7 +69,8 @@ class ReportCommands:
             snapshot=await self._context(interaction)
             row=(snapshot.rank_evidence or {}).get(interaction.user.id,{})
             profile=await asyncio.to_thread(self.reports.profile,interaction.user.id,snapshot,
-                rank=row.get("current_rank"),completed_months=row.get("completed_months"))
+                rank=row.get("current_rank"),completed_months=row.get("completed_months"),
+                ca_tier=row.get("ca_tier"),raid_kc=row.get("raid_kc"))
             embed=profile_embed(profile)
         except Exception:
             await interaction.followup.send("Clan Points are unavailable for your current membership.",ephemeral=True)
