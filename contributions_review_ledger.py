@@ -148,7 +148,8 @@ class ReviewLedger:
                     raise ValueError("Only pending submissions can be reviewed")
                 state={"approve":"approved","deny":"denied","correction":"correction"}[decision]
                 if decision=="approve":
-                    if proposal["policy_version"] not in approved_policy_versions:
+                    if (proposal["policy_version"].startswith(("council-draft-", "draft-"))
+                            or proposal["policy_version"] not in approved_policy_versions):
                         raise ValueError("Policy is not approved")
                     if not set(awards)<=set(active_recipient_ids):
                         raise ValueError("Recipient eligibility changed; request correction")
