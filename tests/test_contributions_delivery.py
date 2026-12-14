@@ -61,3 +61,33 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ledger.record_delivery("decision:1","dm_state","unknown","sending")
         self.assertTrue(self.ledger.record_delivery("decision:1","card_state","pending","done"))
+
+    def test_recovery_queue_after_restart_and_completed_approval(self):
+        self.assertEqual(self.ledger.unfinished_deliveries(),[])
+        self.decision()
+        self.ledger=ReviewLedger(self.path)
+        page=self.ledger.unfinished_deliveries(limit=1)
+        self.assertEqual([r["action_id"] for r in page],["decision:1"])
+        self.assertEqual(page[0]["card_state"],"pending")
+        self.assertEqual(self.ledger.unfinished_deliveries(after="decision:1"),[])
+        self.ledger.record_delivery("decision:1","card_state","pending","done")
+        self.assertEqual(self.ledger.unfinished_deliveries(),[])
+
+    def test_recovery_queue_preserves_uncertain_or_failed_private_dm(self):
+        self.decision("deny",reason="Missing proof")
+        self.ledger.record_delivery("decision:1","dm_state","pending","sending")
+        self.ledger=ReviewLedger(self.path)
+        self.assertEqual(self.ledger.unfinished_deliveries()[0]["dm_state"],"sending")
+        self.ledger.record_delivery("decision:1","dm_state","sending","unknown")
+        self.ledger.record_delivery("decision:1","card_state","pending","done")
+        self.assertEqual(self.ledger.unfinished_deliveries()[0]["dm_state"],"unknown")
+        self.ledger.record_delivery("decision:1","dm_state","unknown","failed")
+        self.assertEqual(self.ledger.unfinished_deliveries()[0]["dm_state"],"failed")
+        self.assertEqual(self.ledger.totals(10)["points"],0)
+
+    def test_invalid_recovery_page_arguments(self):
+        for limit in (0,501,True,1.5):
+            with self.assertRaises(ValueError):
+                self.ledger.unfinished_deliveries(limit=limit)
+        with self.assertRaises(ValueError):
+            self.ledger.unfinished_deliveries(after="not a valid cursor")
