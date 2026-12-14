@@ -78,7 +78,15 @@ class ReviewLedger:
                 FOREIGN KEY(event_key,revision) REFERENCES reviewed_message_bindings(event_key,revision)
             )""")
 
-    def bind_message(self,event_key,revision,*,channel_id,message_id,bot_id,original_embed,archive_ref):
+            db.execute("""CREATE TABLE IF NOT EXISTS reviewed_card_values (
+                event_key TEXT NOT NULL, revision INTEGER NOT NULL,
+                drop_value_gp INTEGER, fixed_reward INTEGER NOT NULL CHECK(fixed_reward IN (0,1)),
+                PRIMARY KEY(event_key,revision),
+                FOREIGN KEY(event_key,revision) REFERENCES reviewed_message_bindings(event_key,revision)
+            )""")
+
+    def bind_message(self,event_key,revision,*,channel_id,message_id,bot_id,original_embed,archive_ref,
+                     drop_value_gp=None,fixed_reward=False):
         """Persist the exact bot-owned card and an independently retained evidence reference.
 
         The caller must verify bot ownership and archive durability before binding.
@@ -93,6 +101,10 @@ class ReviewLedger:
         if len(raw)>64000:
             raise ValueError("Original embed too large")
         archive_ref=text(archive_ref,500,"durable evidence archive")
+        if type(fixed_reward) is not bool or (drop_value_gp is not None and
+                (not positive_int(drop_value_gp) or fixed_reward)):
+            raise ValueError("Invalid immutable card valuation")
+        card_value=(drop_value_gp,int(fixed_reward))
         values=(event_key,revision,channel_id,message_id,bot_id,raw,archive_ref)
         with self.transaction() as db:
             row=db.execute("SELECT state,revision FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
@@ -100,27 +112,32 @@ class ReviewLedger:
                 raise ValueError("Unknown or stale pending submission")
             old=db.execute("SELECT * FROM reviewed_message_bindings WHERE event_key=? AND revision=?",(event_key,revision)).fetchone()
             if old:
-                if tuple(old)!=values:
+                prior_value=db.execute("SELECT drop_value_gp,fixed_reward FROM reviewed_card_values WHERE event_key=? AND revision=?",(event_key,revision)).fetchone()
+                if tuple(old)!=values or (tuple(prior_value) if prior_value else (None,0))!=card_value:
                     raise ValueError("Conflicting message binding")
                 return
             if db.execute("SELECT 1 FROM reviewed_message_bindings WHERE message_id=?",(message_id,)).fetchone():
                 raise ValueError("Message already bound")
             db.execute("INSERT INTO reviewed_message_bindings VALUES (?,?,?,?,?,?,?)",values)
+            db.execute("INSERT INTO reviewed_card_values VALUES (?,?,?,?)",(event_key,revision,*card_value))
 
     def delivery(self,action_id):
         """Return committed delivery work, including private denial reason."""
         with self.transaction() as db:
             row=db.execute("""SELECT d.*,b.channel_id,b.message_id,b.bot_id,b.original_embed,
-                b.archive_ref,a.actor,a.reason,a.occurred_at,s.submitter,s.state,p.allocation
+                b.archive_ref,a.actor,a.reason,a.occurred_at,s.submitter,s.state,p.allocation,
+                v.drop_value_gp,COALESCE(v.fixed_reward,0) AS fixed_reward
                 FROM reviewed_delivery d JOIN reviewed_message_bindings b
                 ON b.event_key=d.event_key AND b.revision=d.revision
                 JOIN reviewed_actions a ON a.action_id=d.action_id
                 JOIN reviewed_submissions s ON s.event_key=d.event_key
                 JOIN reviewed_proposals p ON p.event_key=d.event_key AND p.revision=d.revision
+                LEFT JOIN reviewed_card_values v ON v.event_key=d.event_key AND v.revision=d.revision
                 WHERE d.action_id=?""",(action_id,)).fetchone()
             if not row:
                 return None
             result=dict(row)
+            result["fixed_reward"]=bool(result["fixed_reward"])
             result["original_embed"]=json.loads(result["original_embed"])
             result["allocation"]=dict(json.loads(result["allocation"]))
             return result
