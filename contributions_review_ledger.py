@@ -125,6 +125,23 @@ class ReviewLedger:
             result["allocation"]=dict(json.loads(result["allocation"]))
             return result
 
+    def unfinished_deliveries(self, *, after=None, limit=100):
+        """Read a bounded, ordered recovery page without sending or editing anything.
+
+        A runtime worker must reconcile sending/unknown DMs without blind replay.
+        Failed private DMs remain visible for staff follow-up even after card removal.
+        Use the last returned action_id as the next page cursor.
+        """
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("Invalid recovery page size")
+        cursor = "" if after is None else identifier(after,160,"recovery cursor")
+        with self.transaction() as db:
+            rows=db.execute("""SELECT action_id,event_key,revision,kind,dm_state,card_state
+                FROM reviewed_delivery WHERE action_id > ?
+                AND (card_state != 'done' OR dm_state IN ('pending','sending','unknown','failed'))
+                ORDER BY action_id LIMIT ?""",(cursor,limit)).fetchall()
+            return [dict(row) for row in rows]
+
     def record_delivery(self,action_id,step,expected,new):
         """Compare-and-set durable delivery receipts. An ambiguous DM is not retried blindly."""
         transitions={
