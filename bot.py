@@ -590,6 +590,20 @@ def team_size(cat,variant,activity=None):
  if "Trio" in variant:return 3
  m=re.search(r"(\d+)-Man",variant);return int(m.group(1)) if m else None
 
+def validate_cp_pb_record(row,member_ids):
+ """Use the native PB catalog and archived proof; unresolved teams stay held."""
+ category,activity,variant=(row[k] for k in ("category","activity","variant"))
+ canonical=canonical_raid_variant(category,activity,variant)
+ if canonical not in CATS.get(category,{}).get(activity,()):
+  return None
+ expected=team_size(category,canonical,activity)
+ if expected is None or expected!=len(member_ids):
+  return None
+ proof=archive_path(DBPATH,row["proof"])
+ if proof is None or proof.is_symlink() or not proof.is_file():
+  return None
+ return canonical
+
 def review_members(r):
  return public_members(r)
 
@@ -939,7 +953,7 @@ class PB(commands.Bot):
   if os.environ.get("CP_REVIEW_RUNTIME_ENABLED")=="true":
    try:
     from contributions_review_runtime import configured_runtime
-    self._cp_review_runtime=await asyncio.to_thread(configured_runtime,self)
+    self._cp_review_runtime=await asyncio.to_thread(configured_runtime,self,pb_db_path=DBPATH,pb_validate=validate_cp_pb_record)
     self._cp_review_runtime.start()
    except Exception:
     logging.warning("CP review runtime disabled: configuration unavailable")
