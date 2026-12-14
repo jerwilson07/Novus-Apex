@@ -101,3 +101,18 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await runtime.tick()
         runtime.event_notifications.recover_page.assert_awaited_with(after="review:1",limit=25)
         self.assertEqual(runtime.notification_after,"")
+
+
+    async def test_weekly_capture_runs_without_commands_and_is_throttled(self):
+        runtime=ReviewRuntime.__new__(ReviewRuntime)
+        runtime.bot=Obj(is_ready=Mock(return_value=True))
+        runtime.controller=Obj(register_page=AsyncMock(return_value=None))
+        runtime.worker=Obj(recover_page=AsyncMock(return_value={"results":[],"next_after":None}))
+        runtime.register_after=0
+        runtime.delivery_after=None
+        runtime.event_notifications=None
+        runtime.weekly_next=0
+        runtime.weekly_observation=AsyncMock(return_value={"observed":1,"conflicts":0})
+        await runtime.tick()
+        await runtime.tick()
+        runtime.weekly_observation.assert_awaited_once()
