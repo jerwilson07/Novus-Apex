@@ -179,7 +179,7 @@ class EventReviewCommands:
                 ext={"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[proof.media_type]
                 amount=sum(row["allocation"].values())
                 embed=discord.Embed(title="NOVUS | Event contribution review",colour=discord.Colour(BLUE),
-                    description=f"Proposal: `{row['event_key']}`\nRecipient: <@{row['submitter']}>\nProposed CP: **{amount:,}**\nAttested by: <@{metadata['reviewer_id']}>\nEvent ID: {metadata['event_id']}")
+                    description=f"Proposal: `{row['event_key']}`\nRevision: {row['revision']}\nRecipient: <@{row['submitter']}>\nProposed CP: **{amount:,}**\nAttested by: <@{metadata['reviewer_id']}>\nEvent ID: {metadata['event_id']}")
                 embed.set_footer(text="Draft policy · no points awarded")
                 await interaction.followup.send(embed=embed,file=discord.File(io.BytesIO(proof.data),filename=f"event-proof.{ext}"),
                     ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
@@ -196,6 +196,88 @@ class EventReviewCommands:
             await interaction.followup.send(message,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
         except Exception:
             await interaction.followup.send("Event review unavailable or evidence could not be verified.",ephemeral=True)
+
+class EventDecisionCommands:
+    """Explicit staff-only decision adapter. No startup registration or public messages."""
+    def __init__(self,ledger,archive,load_membership,*,approved_policy_versions=()):
+        if not isinstance(ledger,ReviewLedger) or not callable(load_membership):
+            raise TypeError("Trusted event review services required")
+        self.ledger=ledger
+        self.archive=EventAttestationArchive(archive)
+        self.load_membership=load_membership
+        self.approved=frozenset(approved_policy_versions)
+        self.lock=asyncio.Lock()
+
+    async def _staff(self,interaction):
+        if interaction.guild_id!=GUILD_ID or interaction.user.bot or not positive_int(interaction.id):
+            raise PermissionError("Novus staff only")
+        staff=await interaction.guild.fetch_member(interaction.user.id)
+        if staff.id!=interaction.user.id or staff.bot or not any(r.id in STAFF_IDS for r in staff.roles):
+            raise PermissionError("Current staff required")
+        return staff
+
+    async def decide(self,interaction,event_key,revision,decision,reason=""):
+        from contributions_membership import MAX_AGE_SECONDS
+        import time
+        if decision not in ("approve","deny","correction") or not positive_int(revision):
+            raise ValueError("Invalid event decision")
+        async with self.lock:
+            staff=await self._staff(interaction)
+            rows=await asyncio.to_thread(pending_event_proposals,self.ledger,event_key=event_key,limit=1)
+            if not rows or rows[0]["revision"]!=revision:
+                raise ValueError("Stale pending event")
+            row=rows[0]
+            metadata,_=await asyncio.to_thread(self.archive.read,row["evidence_ref"])
+            parts=event_key.split(":")
+            if (len(parts)!=5 or parts[0]!="community" or parts[1] not in ("attendance","event_host")
+                    or parts[2]!="discord-event" or parts[3]!=str(metadata["event_id"])
+                    or parts[4]!=str(row["submitter"]) or metadata["guild_id"]!=GUILD_ID
+                    or metadata["reviewer_id"]!=row["attestor_id"] or metadata["event_end"]!=row["occurred_at"]
+                    or metadata["membership_at_event_verified"] is not True
+                    or set(row["allocation"])!={row["submitter"]}):
+                raise ValueError("Event evidence mismatch")
+            if staff.id in (row["submitter"],row["attestor_id"]):
+                raise PermissionError("Independent staff review required")
+            active=set()
+            if decision=="approve":
+                if row["policy_version"] not in self.approved or row["policy_version"].startswith(("draft-","council-draft-")):
+                    raise ValueError("Policy is not approved")
+                snapshot=await self.load_membership()
+                if not isinstance(snapshot,MembershipSnapshot):
+                    raise ValueError("Verified membership required")
+                wid=snapshot.primary_wom_ids.get(row["submitter"])
+                allowed=metadata["attended_wom_ids"] if parts[1]=="attendance" else [metadata["actual_host_wom_id"]]
+                if wid is None or wid not in allowed:
+                    raise ValueError("Current primary does not match event evidence")
+                active=snapshot.active_members|snapshot.active_trials
+            staff=await self._staff(interaction)
+            if decision=="approve" and not 0<=int(time.time())-snapshot.generated_at<=MAX_AGE_SECONDS:
+                raise ValueError("Membership expired during review")
+            return await asyncio.to_thread(self.ledger.decide,event_key,"event-review:"+str(interaction.id),
+                staff.id,decision,revision,staff_ids={staff.id},active_recipient_ids=active,reason=reason,
+                approved_policy_versions=self.approved,expected_evidence_ref=row["evidence_ref"],require_unbound=True)
+
+    async def submit(self,interaction,event_key,revision,decision,reason=""):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            result=await self.decide(interaction,event_key,revision,decision,reason)
+        except Exception:
+            await interaction.followup.send("Decision not confirmed. Check the current proposal, authorization, proof and policy before retrying.",ephemeral=True)
+            return
+        await interaction.followup.send(f"Event review recorded: {result}.",ephemeral=True,
+                                        allowed_mentions=discord.AllowedMentions.none())
+
+def install_event_decision(tree,service):
+    if not isinstance(service,EventDecisionCommands):
+        raise TypeError("Trusted event decision service required")
+    guild=discord.Object(id=GUILD_ID)
+    if tree.get_command("eventdecision",guild=guild) or tree.get_command("eventdecision"):
+        raise ValueError("Event decision command already exists")
+    @app_commands.choices(decision=[app_commands.Choice(name="Approve",value="approve"),
+        app_commands.Choice(name="Deny",value="deny"),app_commands.Choice(name="Request correction",value="correction")])
+    async def eventdecision(interaction:discord.Interaction,event_key:str,revision:int,decision:str,reason:str=""):
+        await service.submit(interaction,event_key,revision,decision,reason)
+    tree.add_command(app_commands.Command(name="eventdecision",description="Record independent staff event decision",callback=eventdecision),guild=guild)
 
 def install_event_review(tree,service):
     if not isinstance(service,EventReviewCommands):
