@@ -59,3 +59,20 @@ class EventSourceTests(unittest.IsolatedAsyncioTestCase):
         self.guild.fetch_member.return_value.roles=[]
         with self.assertRaises(PermissionError):
             await self.queue()
+
+
+    async def test_proof_retained_before_proposal_and_failure_holds(self):
+        retain=AsyncMock(side_effect=ValueError("archive unavailable"))
+        with self.assertRaises(ValueError):
+            await queue_scheduled_event(self.guild,self.ledger,self.snapshot,self.attestation,
+                launch_at=self.now-timedelta(days=10),raider_bot_id=555,now=self.now,retain_attestation=retain)
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
+        retain.side_effect=None
+        retain.return_value="event-attestation:fixture"
+        result=await queue_scheduled_event(self.guild,self.ledger,self.snapshot,self.attestation,
+            launch_at=self.now-timedelta(days=10),raider_bot_id=555,now=self.now,retain_attestation=retain)
+        self.assertEqual(len(result["queued"]),3)
+        with self.ledger.transaction() as db:
+            refs={r[0] for r in db.execute("SELECT evidence_ref FROM reviewed_proposals")}
+        self.assertEqual(refs,{"event-attestation:fixture"})
