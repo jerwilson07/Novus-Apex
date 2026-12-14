@@ -82,6 +82,8 @@ class ReviewController:
                 or getattr(interaction.message,"webhook_id",None) is not None):
             raise PermissionError("Invalid review interaction")
         async with self.worker.lock:
+            if self.worker.stopped:
+                raise ValueError("Review runtime stopped")
             row = await asyncio.to_thread(self.ledger.pending_card,mid)
             if row is None or row["bot_id"] != bot_id or row["channel_id"] != DROPS_CHANNEL_ID:
                 raise ValueError("Stale bound review")
