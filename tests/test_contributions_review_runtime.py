@@ -116,3 +116,19 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await runtime.tick()
         await runtime.tick()
         runtime.weekly_observation.assert_awaited_once()
+
+
+    async def test_ca_capture_runs_automatically_and_is_throttled(self):
+        runtime=ReviewRuntime.__new__(ReviewRuntime)
+        runtime.bot=Obj(is_ready=Mock(return_value=True))
+        runtime.controller=Obj(register_page=AsyncMock(return_value=None))
+        runtime.worker=Obj(recover_page=AsyncMock(return_value={"results":[],"next_after":None}))
+        runtime.register_after=0
+        runtime.delivery_after=None
+        runtime.event_notifications=None
+        runtime.weekly_observation=None
+        runtime.ca_next=0
+        runtime.ca_observation=AsyncMock(return_value={"queued":2,"unchanged":0,"held":0})
+        await runtime.tick()
+        await runtime.tick()
+        runtime.ca_observation.assert_awaited_once()
