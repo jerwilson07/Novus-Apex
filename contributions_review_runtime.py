@@ -9,7 +9,7 @@ from contributions_review_discord import DiscordReviewAdapter
 from contributions_review_delivery import ReviewDeliveryWorker
 from contributions_review_controller import ReviewController
 from contributions_event_notifications import EventNotificationWorker
-from contributions_membership import fetch_membership, fetch_membership_https
+from contributions_membership import fetch_membership, fetch_membership_https, fetch_apex_rank_https
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +117,15 @@ def configured_runtime(bot, environ=None):
     url = env.get("CP_MEMBERSHIP_URL","")
     https_host = env.get("CP_MEMBERSHIP_HTTPS_HOST","")
     token = env.get("CP_MEMBERSHIP_HTTPS_TOKEN","") if https_host else env.get("RANKING_REGISTRY_TOKEN","")
+    apex_host=env.get("CP_APEX_EVIDENCE_HTTPS_HOST","")
+    apex_url=env.get("CP_APEX_RANK_HTTPS_URL","")
+    apex_token=env.get("CP_APEX_EVIDENCE_HTTPS_TOKEN","")
+    if any((apex_host,apex_url,apex_token)) and (not all((apex_host,apex_url,apex_token))
+            or apex_token in (token,env.get("RANKING_REGISTRY_TOKEN",""),env.get("CP_MEMBERSHIP_HTTPS_TOKEN",""))):
+        raise ValueError("Separate complete Apex evidence transport required")
     async def load():
+        if apex_host:
+            return await asyncio.to_thread(fetch_apex_rank_https,apex_url,apex_token,expected_host=apex_host)
         if https_host:
             return await asyncio.to_thread(fetch_membership_https,url,token,expected_host=https_host)
         return await asyncio.to_thread(fetch_membership,url,token)
