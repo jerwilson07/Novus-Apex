@@ -2036,19 +2036,8 @@ async def on_ready():
  if not getattr(bot,"_proof_links_task",None):
   bot._proof_links_task=start_logged_task(refresh_live_proof_links(),name="pb-proof-refresh")
 
- # Update the tracked message in place after the animated asset deploys.
- # Do not delete/repost the board or alter its other panels.
- for tracked in await store.all("SELECT guild,channel,message FROM panels"):
-  try:
-   channel=bot.get_channel(tracked["channel"]) or await bot.fetch_channel(tracked["channel"])
-   message=await channel.fetch_message(tracked["message"])
-   view=await public_home_view(tracked["guild"])
-   await paced_startup_edit(message,
-    **view.edit_options(message),
-    allowed_mentions=discord.AllowedMentions.none()
-   )
-  except discord.HTTPException:
-   logging.exception("Could not refresh PB banner in channel %s",tracked["channel"])
+ # The home view is already refreshed and read back in the guild startup loop.
+ # Do not upload the same podium and banner a second time on each reconnect.
 
  if not getattr(bot,"_daily_pb_cleanup_task",None):
   bot._daily_pb_cleanup_task=start_logged_task(daily_pb_cleanup_loop(),name="pb-daily-cosmetic-cleanup")
