@@ -1,0 +1,56 @@
+import unittest
+from types import SimpleNamespace as Obj
+from unittest.mock import AsyncMock, Mock, patch
+from contributions_review_runtime import configured_runtime, ReviewRuntime
+
+class RuntimeTests(unittest.IsolatedAsyncioTestCase):
+    def test_disabled_default_does_not_open_storage(self):
+        with patch("contributions_review_runtime.ReviewLedger") as ledger:
+            self.assertIsNone(configured_runtime(Obj(),{}))
+            ledger.assert_not_called()
+
+    def test_recovery_only_requires_persistent_volume(self):
+        with patch("contributions_review_runtime.os.path.ismount",return_value=False):
+            with self.assertRaises(ValueError):
+                configured_runtime(Obj(),{"CP_REVIEW_RUNTIME_ENABLED":"true",
+                                          "CP_REVIEW_RUNTIME_MODE":"recovery_only"})
+        with self.assertRaises(ValueError):
+            configured_runtime(Obj(),{"CP_REVIEW_RUNTIME_ENABLED":"true",
+                                      "CP_REVIEW_RUNTIME_MODE":"live"})
+
+    async def test_tick_paginates_and_waits_for_ready(self):
+        runtime=ReviewRuntime.__new__(ReviewRuntime)
+        runtime.bot=Obj(is_ready=Mock(return_value=False))
+        runtime.controller=Obj(register_page=AsyncMock(side_effect=[123,None]))
+        runtime.worker=Obj(recover_page=AsyncMock(side_effect=[
+            {"next_after":"action:1","results":[("action:1","done")]},
+            {"next_after":None,"results":[]}]))
+        runtime.register_after=0
+        runtime.delivery_after=None
+        await runtime.tick()
+        runtime.controller.register_page.assert_not_awaited()
+        runtime.bot.is_ready.return_value=True
+        await runtime.tick()
+        self.assertEqual(runtime.register_after,123)
+        self.assertEqual(runtime.delivery_after,"action:1")
+        await runtime.tick()
+        runtime.controller.register_page.assert_awaited_with(after=123,limit=100)
+        runtime.worker.recover_page.assert_awaited_with(after="action:1",limit=100)
+        self.assertEqual(runtime.register_after,0)
+        self.assertIsNone(runtime.delivery_after)
+
+    async def test_start_is_idempotent_and_close_stops_views(self):
+        import asyncio
+        runtime=ReviewRuntime.__new__(ReviewRuntime)
+        runtime.task=None
+        runtime.run=AsyncMock(side_effect=lambda: None)
+        view=Obj(stop=Mock())
+        runtime.controller=Obj(views={123:view})
+        runtime.start()
+        task=runtime.task
+        runtime.start()
+        self.assertIs(runtime.task,task)
+        await runtime.close()
+        self.assertIsNone(runtime.task)
+        view.stop.assert_called_once()
+        self.assertEqual(runtime.controller.views,{})
