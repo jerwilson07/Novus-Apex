@@ -46,6 +46,10 @@ class ReviewLedger:
                 policy_version TEXT NOT NULL, evidence_ref TEXT NOT NULL,
                 PRIMARY KEY(event_key,revision)
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS reviewed_source_attestors (
+                event_key TEXT PRIMARY KEY REFERENCES reviewed_submissions(event_key),
+                attestor_id INTEGER NOT NULL
+            )""")
             db.execute("""CREATE TABLE IF NOT EXISTS reviewed_actions (
                 event_key TEXT NOT NULL REFERENCES reviewed_submissions(event_key),
                 action_id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL,
@@ -227,12 +231,16 @@ class ReviewLedger:
         finally:
             db.close()
 
-    def submit(self,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref):
+    def submit(self,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref,*,attestor_id=None):
         """A replay cannot replace the original proposal or award any points."""
         event_key=identifier(event_key,160,"event key")
         if not positive_int(submitter) or category not in CATEGORIES:
             raise ValueError("Invalid submission identity or category")
         proposal=(allocation(awards),identifier(policy_version,80,"policy version"),text(evidence_ref,500,"evidence reference"))
+        if attestor_id is not None and (not positive_int(attestor_id) or attestor_id==submitter or attestor_id in awards):
+            raise ValueError("Independent source attestor required")
+        if proposal[2].startswith("event-attestation:") and attestor_id is None:
+            raise ValueError("Event evidence requires recorded source attestor")
         at=stamp(occurred_at)
         with self.transaction() as db:
             old=db.execute("SELECT * FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
@@ -240,9 +248,14 @@ class ReviewLedger:
                 prior=db.execute("SELECT allocation,policy_version,evidence_ref FROM reviewed_proposals WHERE event_key=? AND revision=1",(event_key,)).fetchone()
                 if (old["submitter"],old["category"],old["occurred_at"])!=(submitter,category,at) or tuple(prior)!=proposal:
                     raise ValueError("Conflicting duplicate evidence")
+                existing=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
+                if (existing[0] if existing else None)!=attestor_id:
+                    raise ValueError("Conflicting source attestor")
                 return old["state"]
             db.execute("INSERT INTO reviewed_submissions VALUES (?,?,?,?,'pending',1)",(event_key,submitter,category,at))
             db.execute("INSERT INTO reviewed_proposals VALUES (?,1,?,?,?)",(event_key,*proposal))
+            if attestor_id is not None:
+                db.execute("INSERT INTO reviewed_source_attestors VALUES (?,?)",(event_key,attestor_id))
             return "pending"
 
     def correct(self,event_key,submitter,expected_revision,awards,policy_version,evidence_ref):
@@ -289,8 +302,11 @@ class ReviewLedger:
             elif bound_message is not None:
                 raise ValueError("Unexpected bound message")
             awards=dict(json.loads(proposal["allocation"]))
-            if actor==row["submitter"] or actor in awards:
-                raise PermissionError("Reviewer cannot be submitter or recipient")
+            attestor=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
+            if proposal["evidence_ref"].startswith("event-attestation:") and attestor is None:
+                raise ValueError("Unbound source attestation; reconcile before review")
+            if actor==row["submitter"] or actor in awards or (attestor is not None and actor==attestor[0]):
+                raise PermissionError("Reviewer cannot be submitter, recipient or source attestor")
             if decision=="reverse":
                 if row["state"]!="approved":
                     raise ValueError("Only an approved award can be reversed")
