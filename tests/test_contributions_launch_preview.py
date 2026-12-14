@@ -61,3 +61,33 @@ class LaunchPreviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             simulate_launch(self.reports,self.snapshot,[row,row],now=self.now)
         self.assertEqual(self.ledger.totals(10)["points"],8000)
+
+
+    def test_authenticated_rank_snapshot_and_missing_evidence(self):
+        from contributions_launch_preview import simulate_sync_snapshot
+        import time
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+            "generated_at":int(self.now.timestamp()),"complete":True,
+            "roster":[{"wom_id":1,"rsn":"Main"},{"wom_id":2,"rsn":"Trial"},{"wom_id":3,"rsn":"Third"}],
+            "links":[{"wom_id":1,"discord_id":10,"primary":True},{"wom_id":2,"discord_id":20,"primary":True},
+                     {"wom_id":3,"discord_id":30,"primary":True}],
+            "active_discord_ids":[10,30],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+            "rank_evidence":[
+                {"discord_id":10,"current_rank":"paladin","completed_months":18,"held_skill_ranks":["challenger"]},
+                {"discord_id":20,"current_rank":None,"completed_months":None,"held_skill_ranks":[]},
+                {"discord_id":30,"current_rank":None,"completed_months":None,"held_skill_ranks":[]}]}
+        snapshot=MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        result=simulate_sync_snapshot(self.reports,snapshot,now=self.now)
+        self.assertEqual(result["members"][0]["actual_rank"],"paladin")
+        self.assertEqual(result["members"][0]["skills"]["challenger"]["status"],"grandfathered")
+        self.assertEqual(result["members"][0]["next_gate"]["status"],"pending_policy_or_evidence")
+        self.assertEqual(result["members"][1]["status"],"missing_evidence")
+        self.assertEqual(result["members"][0]["authorized_role_changes"],[])
+        with self.assertRaises(ValueError):
+            simulate_sync_snapshot(self.reports,self.snapshot,now=self.now)
+        doc["rank_evidence"][1]["completed_months"]=1
+        with self.assertRaises(ValueError):
+            MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        doc["rank_evidence"].pop()
+        with self.assertRaises(ValueError):
+            MembershipSnapshot(doc,now=int(self.now.timestamp()))
