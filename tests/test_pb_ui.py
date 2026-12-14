@@ -801,9 +801,13 @@ class PBStartupRefreshTests(unittest.TestCase):
             node for node in ast.walk(ready)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
-            and node.func.id == "paced_startup_edit"
+            and node.func.id in {"paced_startup_edit", "paced_top10_refresh"}
         ]
         self.assertGreaterEqual(len(calls), 4)
+        self.assertEqual(sum(call.func.id == "paced_top10_refresh" for call in calls), 2)
+        for call in calls:
+            if call.func.id == "paced_top10_refresh":
+                self.assertEqual(len(call.args), 2, "Target message and generated view required")
         for call in calls:
             self.assertTrue(call.args, "Target Discord message must be first argument")
             self.assertIsInstance(call.args[0], ast.Name)

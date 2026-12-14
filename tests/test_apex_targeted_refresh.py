@@ -25,3 +25,41 @@ class PodiumRefreshComparisonTests(unittest.TestCase):
   value=[{"media":{"url":src},"label":src},{"media":{"url":src+"?other"}}]
   self.assertEqual(normalize_verified_podium_media(value,src,"podium.webp"),
    [{"media":{"url":"attachment://podium.webp"},"label":src},{"media":{"url":src+"?other"}}])
+
+
+class Top10UploadTests(unittest.IsolatedAsyncioTestCase):
+ async def test_exact_podium_bytes_and_components_skip_upload(self):
+  from unittest.mock import AsyncMock,patch
+  from types import SimpleNamespace as NS
+  import bot
+  source="https://cdn.discordapp.com/attachments/1/2/podium.webp"
+  filename="podium.webp"
+  payload=b"podium bytes"
+  old=NS(author=NS(id=42),webhook_id=None,components=[NS(to_dict=lambda:{"media":{"url":source}})],
+         edit=AsyncMock())
+  view=NS(podium_image=payload,podium_filename=filename,
+          to_components=lambda:[{"media":{"url":"attachment://"+filename}}],
+          edit_options=lambda message:{"view":"replacement"})
+  http=NS(get_from_cdn=AsyncMock(return_value=payload))
+  with patch.object(bot,"bot",NS(user=NS(id=42),http=http)),patch.object(bot.ui.LayoutView,"from_message"),patch.object(bot,"podium_gallery_tile",return_value=NS(media=NS(url=source))):
+   self.assertIs(await bot.refresh_top10_if_changed(old,view),old)
+   old.edit.assert_not_awaited()
+   http.get_from_cdn.assert_awaited_once_with(source)
+   http.get_from_cdn.return_value=b"changed"
+   await bot.refresh_top10_if_changed(old,view)
+   old.edit.assert_awaited_once()
+ async def test_changed_component_requires_refresh_without_downloading(self):
+  from unittest.mock import AsyncMock,patch
+  from types import SimpleNamespace as NS
+  import bot
+  source="https://cdn.discordapp.com/attachments/1/2/podium.webp"
+  old=NS(author=NS(id=42),webhook_id=None,components=[NS(to_dict=lambda:{"media":{"url":source},"label":"old"})],
+         edit=AsyncMock())
+  view=NS(podium_image=b"podium",podium_filename="podium.webp",
+          to_components=lambda:[{"media":{"url":"attachment://podium.webp"},"label":"new"}],
+          edit_options=lambda message:{"view":"replacement"})
+  http=NS(get_from_cdn=AsyncMock())
+  with patch.object(bot,"bot",NS(user=NS(id=42),http=http)),patch.object(bot.ui.LayoutView,"from_message"),patch.object(bot,"podium_gallery_tile",return_value=NS(media=NS(url=source))):
+   await bot.refresh_top10_if_changed(old,view)
+   http.get_from_cdn.assert_not_awaited()
+   old.edit.assert_awaited_once()
