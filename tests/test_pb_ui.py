@@ -658,6 +658,20 @@ class PBLayoutTests(unittest.TestCase):
                 self.assertNotIn("<@101>", submitted)
                 self.assertNotIn(" · **", submitted)
 
+    def test_staff_review_thumbnail_keeps_label_and_heading_in_same_section(self):
+        from unittest.mock import patch
+        pb = record(category="Bosses", activity="Royal Titans", variant="Standard", ms=46800)
+        with patch.object(bot, "activity_icon", return_value="<:royal_titans:123456789> "):
+            view = bot.Review(pb)
+        detail = next(
+            item for item in view.children[0].children
+            if isinstance(item, bot.ui.Section)
+            and isinstance(item.accessory, bot.ui.Thumbnail)
+        )
+        self.assertEqual(detail.children[0].content, "-# SUBMITTED PB")
+        self.assertEqual(detail.children[1].content, "## 46.80\n-# PB DATE\n**2026-11-07**")
+        self.assertEqual(detail.accessory.media.url, "https://cdn.discordapp.com/emojis/123456789.png?size=128")
+
     def test_review_submission_precedes_empty_current_record(self):
         pending = record(id=42, ms=46800, status="pending")
         review = bot.Review(pending, None, placement=1)
