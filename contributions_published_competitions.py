@@ -94,3 +94,85 @@ def queue_published_result(ledger,document,competition_id,snapshot,*,now,launch_
     evidence=VerifiedCompetition(competition_id,row["activity"],content_type,ended,tuple(sorted(scores.items())),
                  frozenset(expected),ref,True,True,historical_wom_ids=historical_wom_ids,attestor_id=attestor_id)
     return queue_competition(ledger,evidence,snapshot,now=now,launch_at=launch_at)
+
+
+def read_competition_evidence(ledger,evidence_ref):
+    """Verify retained result integrity before private staff review."""
+    import re
+    if not isinstance(ledger,ReviewLedger) or not isinstance(evidence_ref,str) or not re.fullmatch(r"competition-evidence:[0-9a-f]{64}",evidence_ref):
+        raise ValueError("Invalid competition evidence reference")
+    with ledger.transaction() as db:
+        row=db.execute("SELECT record_json FROM reviewed_competition_evidence WHERE evidence_ref=?",(evidence_ref,)).fetchone()
+    if row is None or evidence_ref!="competition-evidence:"+hashlib.sha256(row[0].encode()).hexdigest():
+        raise ValueError("Missing or changed competition evidence")
+    record=json.loads(row[0])
+    if record.get("group_id")!=GROUP_ID:
+        raise ValueError("Wrong competition group")
+    return record
+
+
+def pending_competition_proposals(ledger,*,after="",limit=10,event_key=None):
+    from contributions_review_ledger import identifier
+    if not isinstance(ledger,ReviewLedger) or type(limit) is not int or not 1<=limit<=25:
+        raise ValueError("Invalid competition review page")
+    if after:
+        identifier(after,160,"cursor")
+    if event_key is not None:
+        identifier(event_key,160,"event key")
+    with ledger.transaction() as db:
+        rows=db.execute("""SELECT s.event_key,s.revision,s.submitter,s.occurred_at,p.allocation,
+            p.policy_version,p.evidence_ref,a.attestor_id
+            FROM reviewed_submissions s JOIN reviewed_proposals p
+            ON s.event_key=p.event_key AND s.revision=p.revision
+            JOIN reviewed_source_attestors a ON a.event_key=s.event_key
+            LEFT JOIN reviewed_message_bindings b ON b.event_key=s.event_key AND b.revision=s.revision
+            WHERE s.state='pending' AND s.category='competitions' AND b.message_id IS NULL
+            AND p.evidence_ref LIKE 'competition-evidence:%'
+            AND s.event_key>? AND (? IS NULL OR s.event_key=?)
+            ORDER BY s.event_key LIMIT ?""",(after,event_key,event_key,limit)).fetchall()
+        result=[]
+        for row in rows:
+            record=dict(row)
+            record["allocation"]=dict(json.loads(record["allocation"]))
+            result.append(record)
+        return result
+
+
+def verify_competition_proposal(ledger,row,snapshot,*,now):
+    """Resolve the exact positive historical account to the current Discord owner.
+
+    No cross-account aggregation. Recompute the draft reward from retained
+    standings rather than trusting a displayed point value.
+    """
+    from contributions_policy import stamp
+    from contributions_ranking_preview import load_draft,preview_community_reward
+    if not isinstance(snapshot,MembershipSnapshot) or not positive_int(now) or not 0<=now-snapshot.generated_at<=MAX_AGE_SECONDS:
+        raise ValueError("Current verified membership required")
+    record=read_competition_evidence(ledger,row["evidence_ref"])
+    did=row["submitter"]
+    if (row["event_key"]!=f"competition:{record['competition_id']}:{did}"
+            or stamp(datetime.fromisoformat(record["ended_at"]))!=row["occurred_at"]
+            or record["attestor_id"]!=row["attestor_id"]
+            or did==row["attestor_id"] or set(row["allocation"])!={did}):
+        raise ValueError("Competition proposal and evidence disagree")
+    linked=[]
+    for wid,gain in record["participants"]:
+        identity=snapshot.identity(wid,now=now)
+        if identity is not None and identity.eligible_for_cp() and identity.discord_id==did and gain>0:
+            linked.append((wid,gain))
+    if len(linked)!=1:
+        raise ValueError("Ambiguous or unavailable current competition identity")
+    wid,gain=linked[0]
+    if wid not in record["historical_wom_ids"]:
+        raise ValueError("Historical eligibility not verified")
+    draft=load_draft()
+    if row["policy_version"]!=draft["version"]:
+        raise ValueError("Competition policy requires separate approval and revaluation")
+    reward=preview_community_reward(record["activity"],verified_active=True,verified_evidence=True,
+            won=wid in record["winner_wom_ids"],kc_gained=gain,content_type=record["content_type"],config=draft)
+    if reward["status"]!="preview" or reward["points"]!=row["allocation"][did]:
+        raise ValueError("Competition award does not match retained result")
+    return {"competition_id":record["competition_id"],"discord_id":did,"wom_id":wid,
+            "gain":gain,"winner":wid in record["winner_wom_ids"],"points":reward["points"],
+            "activity":record["activity"],"content_type":record["content_type"],
+            "attestor_id":record["attestor_id"],"historical_proof":record["historical_proof"]}
