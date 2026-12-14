@@ -40,3 +40,13 @@ class SnapshotTests(unittest.TestCase):
                 with self.assertRaises(OSError):
                     snapshot(db,day="2026-12-14")
             self.assertTrue(verified(db.parent/"novus-db-backups"/"test.sqlite3.2026-12-13.snapshot"))
+    def test_corrupt_daily_copy_can_be_replaced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db=Path(tmp)/"test.sqlite3"
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute("CREATE TABLE entries (value INTEGER)")
+            snapshot(db,day="2026-12-13")
+            target=db.parent/"novus-db-backups"/"test.sqlite3.2026-12-13.snapshot"
+            target.write_bytes(b"invalid SQLite data")
+            self.assertTrue(snapshot(db,day="2026-12-13"))
+            self.assertTrue(verified(target))
