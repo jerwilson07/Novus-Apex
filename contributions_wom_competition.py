@@ -22,6 +22,8 @@ class VerifiedCompetition:
     evidence_ref: str
     complete: bool
     membership_at_event_verified: bool
+    historical_wom_ids: frozenset | None = None
+    attestor_id: int | None = None
 
 def queue_competition(ledger, evidence, snapshot, *, now, launch_at):
     """Propose one reviewed reward per eligible Discord member and event."""
@@ -51,6 +53,10 @@ def queue_competition(ledger, evidence, snapshot, *, now, launch_at):
         scores[wid]=kc
     if any(not positive_int(wid) or scores.get(wid,0)<=0 for wid in evidence.winner_wom_ids):
         raise ValueError("Winner must have verified positive score")
+    if evidence.historical_wom_ids is not None and (not isinstance(evidence.historical_wom_ids,frozenset) or not evidence.historical_wom_ids<=scores.keys()):
+        raise ValueError("Invalid historical membership coverage")
+    if evidence.attestor_id is not None and not positive_int(evidence.attestor_id):
+        raise ValueError("Invalid competition attestor")
     by_owner={}
     held=[]
     for wid,kc in sorted(scores.items()):
@@ -73,12 +79,15 @@ def queue_competition(ledger, evidence, snapshot, *, now, launch_at):
         if not positive:
             continue
         wid,kc=positive[0]
+        if (evidence.historical_wom_ids is not None and wid not in evidence.historical_wom_ids) or did==evidence.attestor_id:
+            held.append({"discord_id":did,"reason":"independent historical eligibility required"})
+            continue
         result=preview_community_reward(evidence.activity,verified_active=True,verified_evidence=True,
             won=wid in evidence.winner_wom_ids,kc_gained=kc,content_type=evidence.content_type,config=config)
         if result["status"]!="preview" or not result["points"]:
             continue
         key=f"competition:{evidence.competition_id}:{did}"
         points=result["points"]
-        state=ledger.submit(key,did,"competitions",ended,{did:points},config["version"],proof)
+        state=ledger.submit(key,did,"competitions",ended,{did:points},config["version"],proof,attestor_id=evidence.attestor_id)
         queued.append({"event_key":key,"discord_id":did,"points":points,"state":state})
     return {"status":"preview","queued":queued,"held":held}
