@@ -70,9 +70,18 @@ class VerifiedIdentity:
     discord_id: int
     wom_id: int
     active_member: bool
+    active_trial: bool = False
+
     def eligible(self):
+        """Full-member identity only; legacy auto-award and promotion paths stay unchanged."""
         return (positive_int(self.discord_id) and positive_int(self.wom_id)
-                and self.active_member is True)
+                and self.active_member is True and self.active_trial is False)
+
+    def eligible_for_cp(self):
+        """Preview/review eligibility only, with an explicitly exclusive membership state."""
+        return (positive_int(self.discord_id) and positive_int(self.wom_id)
+                and type(self.active_member) is bool and type(self.active_trial) is bool
+                and self.active_member != self.active_trial)
 
 @dataclass(frozen=True)
 class Award:

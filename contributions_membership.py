@@ -1,0 +1,82 @@
+"""Strict reader for Sync's staged CP membership snapshot; no live calls or writes."""
+import time
+from contributions_policy import GUILD_ID, VerifiedIdentity, normalize_rsn, positive_int
+
+GROUP_ID = 25802
+MAX_AGE_SECONDS = 120
+
+class MembershipSnapshot:
+    """Accept only authenticated-source documents supplied by a future trusted adapter.
+
+    Separate trial eligibility from full membership. An unresolved roster account
+    never becomes a confirmed guest. A snapshot is not proof of a drop or a promotion.
+    """
+    def __init__(self, document, *, now=None):
+        now = int(time.time()) if now is None else now
+        if (not isinstance(document, dict) or type(now) is not int
+                or type(document.get("schema_version")) is not int
+                or document["schema_version"] != 2 or document.get("guild_id") != GUILD_ID
+                or document.get("group_id") != GROUP_ID or document.get("complete") is not True
+                or type(document.get("generated_at")) is not int
+                or not 0 <= now - document["generated_at"] <= MAX_AGE_SECONDS):
+            raise ValueError("Invalid, stale or incomplete CP membership snapshot")
+
+        def unique_ids(field):
+            values = document.get(field)
+            if (not isinstance(values, list) or any(not positive_int(v) for v in values)
+                    or len(values) != len(set(values))):
+                raise ValueError("Invalid or duplicate membership IDs")
+            return set(values)
+
+        self.active_members = frozenset(unique_ids("active_discord_ids"))
+        self.active_trials = frozenset(unique_ids("trial_discord_ids"))
+        self.ineligible = frozenset(unique_ids("ineligible_wom_ids"))
+        eligible = self.active_members | self.active_trials
+        if self.active_members & self.active_trials:
+            raise ValueError("Conflicting full and trial membership")
+        self.roster = {}
+        names = set()
+        roster = document.get("roster")
+        if not isinstance(roster, list):
+            raise ValueError("Missing roster")
+        for row in roster:
+            if not isinstance(row, dict) or set(row) != {"wom_id", "rsn"}:
+                raise ValueError("Invalid roster row")
+            wid, name = row["wom_id"], normalize_rsn(row["rsn"])
+            if not positive_int(wid) or wid in self.roster or name in names:
+                raise ValueError("Ambiguous roster")
+            self.roster[wid] = name
+            names.add(name)
+        if not self.ineligible <= self.roster.keys():
+            raise ValueError("Ineligible identity outside roster")
+
+        links = document.get("links")
+        if not isinstance(links, list):
+            raise ValueError("Missing links")
+        self.identities = {}
+        primary_owners = set()
+        for row in links:
+            if not isinstance(row, dict) or set(row) != {"wom_id", "discord_id", "primary"}:
+                raise ValueError("Invalid link row")
+            wid, did, primary = row["wom_id"], row["discord_id"], row["primary"]
+            if (not positive_int(wid) or not positive_int(did) or type(primary) is not bool
+                    or wid not in self.roster or wid in self.ineligible
+                    or wid in self.identities or did not in eligible):
+                raise ValueError("Invalid or ambiguous linked identity")
+            if primary:
+                if did in primary_owners:
+                    raise ValueError("Duplicate primary")
+                primary_owners.add(did)
+            self.identities[wid] = VerifiedIdentity(
+                did, wid, did in self.active_members, did in self.active_trials)
+        if primary_owners != eligible:
+            raise ValueError("Eligible identity requires exactly one current primary")
+        self.generated_at = document["generated_at"]
+
+    def identity(self, wom_id, *, now=None):
+        now = int(time.time()) if now is None else now
+        if type(now) is not int or not 0 <= now - self.generated_at <= MAX_AGE_SECONDS:
+            raise ValueError("CP membership snapshot no longer fresh")
+        if not positive_int(wom_id):
+            raise ValueError("Stable WOM identity required")
+        return self.identities.get(wom_id)

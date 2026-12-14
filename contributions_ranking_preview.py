@@ -55,7 +55,7 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
         if name in names:
             return {"status":"needs_review","awards":{}}
         names[name]=member
-        if isinstance(member.identity,VerifiedIdentity) and member.identity.eligible() and not member.confirmed_guest:
+        if isinstance(member.identity,VerifiedIdentity) and member.identity.eligible_for_cp() and not member.confirmed_guest:
             if member.identity.discord_id in ids:
                 return {"status":"needs_review","awards":{}}
             ids.add(member.identity.discord_id)
