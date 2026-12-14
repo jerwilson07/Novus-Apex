@@ -101,10 +101,6 @@ royal_titans_35_partner_id=None
 
 def solo_boss_variant(activity,variant):
  return team_size("Bosses",variant,activity)==1
-PB_EARLIEST_DATE=datetime(2026,11,7).date()
-
-def pb_date_eligible(value):
- return value>=PB_EARLIEST_DATE
 
 
 def parse_pb_date(raw):
@@ -1916,14 +1912,14 @@ class RulesModal(LoggedModal,title="✦ NOVUS | PB Rules"):
  def __init__(self):
   super().__init__(timeout=300)
   self.add_item(ui.TextDisplay(
-   "**1. Eligibility:** PBs must be achieved on or after November 7, 2026, and during your Novus membership.\n\n"
-   "**2. Team Composition:** All participants in group PBs must be Novus members at the time of completion.\n\n"
-   "**3. Member Departures:** Group PBs remain valid provided the majority of the original team remains in Novus.\n\n"
-   "**4. Precise Timing:** Enable precise timing in your in-game settings. Times that do not align with a 0.6-second game tick will be rounded to the nearest tick. If precise timing is disabled, the displayed time will be used for rounding.\n\n"
-   "**5. Raid Timing:** Raid PBs are based on overall completion time, except for Normal Mode ToB, which uses total room time.\n\n"
-   "**6. Proof Requirements:** Full-screen screenshots must clearly display the completion time, RSN, date of completion and all participants, where applicable. Full-screen screenshots showing the raid scoreboard in the loot room are also valid proof, provided all required details are visible.\n\n"
-   "**7. Scoring:** First place earns 5 points, second place earns 3 points and third place earns 1 point.\n\n"
-   "**8. Verification:** All submissions are subject to staff review. Insufficient or misleading evidence may result in rejection or removal."
+   "**1. Eligibility**\nPBs must be achieved during your Novus membership.\n\n"
+   "**2. Team Composition**\nAll participants must be Novus members at the time of completion.\n\n"
+   "**3. Member Departures**\nGroup PBs remain valid while a majority of the original team remains in Novus.\n\n"
+   "**4. Precise Timing**\nEnable precise timing in-game. All times are rounded to the nearest 0.6-second game tick using the displayed time.\n\n"
+   "**5. Raid Timing**\nUse overall completion time, except Normal Mode ToB, which uses total room time.\n\n"
+   "**6. Proof Requirements**\nFull-screen screenshots must show the completion time, RSN, run date and all participants, where applicable. Loot-room raid scoreboards are accepted if all required details are visible.\n\n"
+   "**7. Scoring**\n1st: 5 pts  |  2nd: 3 pts  |  3rd: 1 pt\n\n"
+   "**8. Verification**\nAll submissions require staff approval. Insufficient or misleading proof may result in rejection or removal."
   ))
 
  async def on_submit(self,i):
@@ -4262,7 +4258,7 @@ async def cache_proof_date(proof):
   if row:
    return row["suggested_date"]
   try:
-   date_hint=await asyncio.to_thread(suggest_image_date,path,PB_EARLIEST_DATE,datetime.now(timezone.utc).date())
+   date_hint=await asyncio.to_thread(suggest_image_date,path,datetime.min.date(),datetime.now(timezone.utc).date())
   except Exception:
    logging.exception("PB date extraction failed")
    date_hint=None
@@ -5174,8 +5170,6 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
    parsed_date=parse_pb_date(verified_date)
    if parsed_date is None:
     return await notice(i, False, "Enter the proof date as MM/DD/YYYY or MM-DD-YYYY.",ephemeral=True)
-   if not pb_date_eligible(parsed_date):
-    return await notice(i, False, "Only PBs on or after November 7, 2026 are eligible.",ephemeral=True)
    if parsed_date>datetime.now(timezone.utc).date():
     return await notice(i, False, "The PB date cannot be in the future.",ephemeral=True)
    normalized_date=parsed_date.isoformat()
@@ -5361,10 +5355,6 @@ async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
  parsed_date=parse_pb_date(pb_date) if pb_date else None
  if pb_date and parsed_date is None:
   return await pb_submission_error(i, False, "Invalid PB date format.",ephemeral=True)
- if parsed_date and not pb_date_eligible(parsed_date):
-  return await pb_submission_error(i, False, 
-   "Only PBs achieved on or after **November 7, 2026** are eligible.",ephemeral=True
-  )
  if parsed_date and parsed_date>datetime.now(timezone.utc).date():
   return await pb_submission_error(i, False, "The PB date cannot be in the future.",ephemeral=True)
  normalized_date=parsed_date.isoformat() if parsed_date else None
