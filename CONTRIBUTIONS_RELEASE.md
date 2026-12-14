@@ -152,3 +152,9 @@ The 200 CP cap applies to the whole GP-derived item reward before splitting, not
 - Event proposals now retain their source attestor ID in the review ledger. The recipient, submitter and original attestor are excluded from subsequent decisions. Archived event evidence without a recorded attestor is held for reconciliation, rather than silently bypassing independent review. Private inspection also verifies that the archive attestor matches the ledger.
 - Sync's earlier regression fixes passed CI (cb4112a25ee168bdae22db2fae3cdef9a53562a8). Production main has continued to change concurrently; PR #55 remains open for reconciliation into staging, not production. The equivalent short KC/navigation and immutable eligibility fixes have been preserved in staging. Resolve outstanding conflicts and re-run the full suite before any release.
 - Non-drop decision UI, actual data transport, Dink intake and Council approval remain release gates. No live CP or Discord changes.
+
+
+## Dec 14: Evidence freshness and correction audit
+- Independently attested proposals cannot use the generic recipient correction path to replace proof, recipients or valuation. Dedicated independently authenticated correction intake remains required; existing correction-state records are preserved.
+- Scheduled event intake rechecks current staff authorization and membership freshness after external event lookup and evidence archival, before proposals are created. Revocation or expiry holds the intake without credit.
+- Sync reconciliation: as of production c68466d8e19808a24ae548114512e497956b8109, all four files affected by the remaining five production-only commits match staging byte-for-byte, including the prohibition on publishing to the old rules channel. Sync validation passed on 75b344dfbc3df012c40a50134276467ea0fdfed9. PR #55 still reports a merge conflict in branch ancestry; no forced ref changes or production merges were performed.
