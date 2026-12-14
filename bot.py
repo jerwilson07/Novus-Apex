@@ -37,12 +37,8 @@ TOP10_ACCENT=DEFAULT_ACCENT
 BLUE=0x00A8E1
 PB_CARD_CYAN=0x00A8E1
 RED=0xFF626A
-# Use the uploaded animation when present in the deployed repository.
-# PB_BANNER_URL can override this with another public image URL.
-PB_BANNER_WEBP=Path(__file__).parent / "assets" / "Novus_Animated_Banner.webp"
-PB_BANNER_STATIC="https://raw.githubusercontent.com/jerwilson07/Novus-PB-Board/e56d115997dde7d1696ef4c535ce366da87ba84b/assets/novus_pb_banner.jpg"
-PB_BANNER_ANIMATED="https://raw.githubusercontent.com/jerwilson07/Novus-Apex/main/assets/Novus_Animated_Banner.webp"
-PB_BANNER_URL=os.getenv("PB_BANNER_URL") or (PB_BANNER_ANIMATED if PB_BANNER_WEBP.is_file() else PB_BANNER_STATIC)
+# The canonical banner lives in Apex; never fall back to superseded artwork.
+PB_BANNER_URL="https://raw.githubusercontent.com/jerwilson07/Novus-Apex/main/assets/Novus_Animated_Banner.webp"
 PB_DIRECTORY_DIVIDER_URL="https://raw.githubusercontent.com/jerwilson07/Novus-Apex/main/assets/pb-directory-divider.png"
 REGULAR_RAID_SIZES=("Solo","Duo","Trio","4-Man","5-Man")
 SHARED_SIZE_RAIDS=("The Fractured Archive","Theatre of Blood","Chambers of Xeric")
@@ -2041,18 +2037,17 @@ async def on_ready():
 
  # Update the tracked message in place after the animated asset deploys.
  # Do not delete/repost the board or alter its other panels.
- if PB_BANNER_URL != PB_BANNER_STATIC:
-  for tracked in await store.all("SELECT guild,channel,message FROM panels"):
-   try:
-    channel=bot.get_channel(tracked["channel"]) or await bot.fetch_channel(tracked["channel"])
-    message=await channel.fetch_message(tracked["message"])
-    view=await public_home_view(tracked["guild"])
-    await paced_startup_edit(message,
-     **view.edit_options(message),
-     allowed_mentions=discord.AllowedMentions.none()
-    )
-   except discord.HTTPException:
-    logging.exception("Could not refresh PB banner in channel %s",tracked["channel"])
+ for tracked in await store.all("SELECT guild,channel,message FROM panels"):
+  try:
+   channel=bot.get_channel(tracked["channel"]) or await bot.fetch_channel(tracked["channel"])
+   message=await channel.fetch_message(tracked["message"])
+   view=await public_home_view(tracked["guild"])
+   await paced_startup_edit(message,
+    **view.edit_options(message),
+    allowed_mentions=discord.AllowedMentions.none()
+   )
+  except discord.HTTPException:
+   logging.exception("Could not refresh PB banner in channel %s",tracked["channel"])
 
  if not getattr(bot,"_daily_pb_cleanup_task",None):
   bot._daily_pb_cleanup_task=start_logged_task(daily_pb_cleanup_loop(),name="pb-daily-cosmetic-cleanup")
