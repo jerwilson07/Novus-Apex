@@ -1,6 +1,6 @@
 """Validate and retain authenticated published weekly standings before CP review.
 
-No polling, automatic awards, production registration, or inferred historical eligibility.
+No automatic awards, production registration, or inferred historical eligibility.
 """
 import hashlib
 import json
@@ -18,18 +18,14 @@ def fetch_published_competitions_https(url,token,*,expected_host):
     from contributions_membership import fetch_evidence_https
     return fetch_evidence_https(url,token,expected_host=expected_host,endpoint="/contributions/competitions")
 
-def queue_published_result(ledger,document,competition_id,snapshot,*,now,launch_at,
-                           content_type,attestor_id,historical_wom_ids,historical_proof):
-    """Trusted staff adapter must authenticate the attestor and individual historical proof."""
-    if not isinstance(ledger,ReviewLedger) or not isinstance(snapshot,MembershipSnapshot):
-        raise TypeError("Trusted ledger and membership required")
-    if not positive_int(competition_id) or not positive_int(attestor_id) or not positive_int(now):
-        raise ValueError("Invalid competition or attestor identity")
+def normalized_published_result(document,competition_id,*,now,launch_at):
+    """Validate the shared published result envelope, without claiming historical eligibility."""
+    if not positive_int(now) or not positive_int(competition_id):
+        raise ValueError("Invalid weekly result identity")
     if (not isinstance(document,dict) or document.get("schema_version")!=1
             or document.get("group_id")!=GROUP_ID or document.get("coverage_complete") is not True
             or type(document.get("generated_at")) is not int
-            or not 0<=now-document["generated_at"]<=MAX_AGE_SECONDS
-            or not 0<=now-snapshot.generated_at<=MAX_AGE_SECONDS):
+            or not 0<=now-document["generated_at"]<=MAX_AGE_SECONDS):
         raise ValueError("Incomplete or stale authenticated weekly results")
     results=document.get("results")
     if not isinstance(results,list) or len(results)>8 or any(not isinstance(r,dict) for r in results):
@@ -44,13 +40,11 @@ def queue_published_result(ledger,document,competition_id,snapshot,*,now,launch_
     if ended.timestamp()>now:
         raise ValueError("Future competition")
     if ended<utc(launch_at):
-        return {"status":"historical_excluded","queued":[],"held":[]}
+        return None
     metrics=row.get("metrics")
     if (not isinstance(metrics,list) or not metrics or len(metrics)>16
             or any(not isinstance(m,str) or not m or len(m)>100 for m in metrics)
             or len(set(metrics))!=len(metrics)
-            or (row["activity"]=="rotw")!=(content_type=="raid")
-            or content_type not in ("standard_boss","long_or_wave_boss","raid")
             or (row["activity"]=="botw" and len(metrics)!=1)):
         raise ValueError("Verified activity classification required")
     rows=row.get("participants")
@@ -71,14 +65,34 @@ def queue_published_result(ledger,document,competition_id,snapshot,*,now,launch_
     expected=[wid for wid,gain in scores.items() if gain==top]
     if len(expected)!=1 or winners!=expected:
         raise ValueError("Published unique winner mismatch")
+    return {"group_id":GROUP_ID,"competition_id":competition_id,"activity":row["activity"],
+            "ended_at":ended.isoformat(),"metrics":sorted(metrics),"participants":sorted(scores.items()),
+            "winner_wom_ids":expected,"participant_count":count}
+
+
+def queue_published_result(ledger,document,competition_id,snapshot,*,now,launch_at,
+                           content_type,attestor_id,historical_wom_ids,historical_proof):
+    """Trusted staff adapter must authenticate the attestor and individual historical proof."""
+    if not isinstance(ledger,ReviewLedger) or not isinstance(snapshot,MembershipSnapshot):
+        raise TypeError("Trusted ledger and membership required")
+    if not positive_int(competition_id) or not positive_int(attestor_id) or not positive_int(now):
+        raise ValueError("Invalid competition or attestor identity")
+    if not 0<=now-snapshot.generated_at<=MAX_AGE_SECONDS:
+        raise ValueError("Stale membership evidence")
+    base=normalized_published_result(document,competition_id,now=now,launch_at=launch_at)
+    if base is None:
+        return {"status":"historical_excluded","queued":[],"held":[]}
+    if content_type not in ("standard_boss","long_or_wave_boss","raid") or (base["activity"]=="rotw")!=(content_type=="raid"):
+        raise ValueError("Verified activity classification required")
+    scores=dict(base["participants"])
+    expected=base["winner_wom_ids"]
+    ended=utc(datetime.fromisoformat(base["ended_at"]))
     if (not isinstance(historical_wom_ids,frozenset) or not historical_wom_ids
             or any(not positive_int(wid) for wid in historical_wom_ids)
             or not historical_wom_ids<=scores.keys()):
         raise ValueError("Individual historical eligibility proof required")
     proof=text(historical_proof,500,"historical eligibility evidence")
-    normalized={"group_id":GROUP_ID,"competition_id":competition_id,"activity":row["activity"],
-                "ended_at":ended.isoformat(),"metrics":sorted(metrics),"content_type":content_type,
-                "participants":sorted(scores.items()),"winner_wom_ids":expected,"participant_count":count,
+    normalized={**base,"content_type":content_type,
                 "historical_wom_ids":sorted(historical_wom_ids),"attestor_id":attestor_id,
                 "historical_proof":proof}
     raw=json.dumps(normalized,sort_keys=True,separators=(",",":"),allow_nan=False)
@@ -91,7 +105,7 @@ def queue_published_result(ledger,document,competition_id,snapshot,*,now,launch_
             db.execute("INSERT INTO reviewed_competition_evidence VALUES (?,?)",(ref,raw))
         elif old[0]!=raw:
             raise ValueError("Competition evidence integrity conflict")
-    evidence=VerifiedCompetition(competition_id,row["activity"],content_type,ended,tuple(sorted(scores.items())),
+    evidence=VerifiedCompetition(competition_id,base["activity"],content_type,ended,tuple(sorted(scores.items())),
                  frozenset(expected),ref,True,True,historical_wom_ids=historical_wom_ids,attestor_id=attestor_id)
     return queue_competition(ledger,evidence,snapshot,now=now,launch_at=launch_at)
 
