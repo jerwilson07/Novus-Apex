@@ -100,7 +100,7 @@ class MembershipSnapshot:
             parsed={}
             for row in rows:
                 required={"discord_id","current_rank","completed_months","held_skill_ranks"}
-                optional={"trial_completed_months","trial_pathway","trial_pathway_completed","ca_tier","prestige_wom_id"}
+                optional={"trial_completed_months","trial_pathway","trial_pathway_completed","ca_tier","prestige_wom_id","raid_kc"}
                 if not isinstance(row,dict) or not required<=set(row) or not set(row)<=required|optional:
                     raise ValueError("Invalid rank evidence row")
                 did,rank,months,held=(row[k] for k in ("discord_id","current_rank","completed_months","held_skill_ranks"))
@@ -129,10 +129,17 @@ class MembershipSnapshot:
                         did not in self.active_members or not positive_int(wid) or wid!=primary_ids[did]
                         or tier not in ("easy","medium","hard","elite","master","grandmaster")):
                     raise ValueError("CA evidence must match current primary")
+                kc=row.get("raid_kc")
+                if "raid_kc" in row and (
+                        tier not in ("master","grandmaster") or wid!=primary_ids[did]
+                        or not isinstance(kc,dict)
+                        or set(kc)!={"cox_cm","tob_hm","toa_expert","tfa"}
+                        or any(v is not None and (type(v) is not int or not 0<=v<=2**63-1) for v in kc.values())):
+                    raise ValueError("Invalid same-primary prestige KC evidence")
                 achievements=frozenset(("master_ca","grandmaster_ca") if tier=="grandmaster" else ("master_ca",) if tier=="master" else ())
                 parsed[did]={"current_rank":rank,"completed_months":trial_months if did in self.active_trials else months,
                              "held_skill_ranks":tuple(held),"trial_pathway":pathway,"trial_pathway_completed":completed,
-                             "ca_tier":tier,"prestige_wom_id":wid,"verified_achievements":achievements}
+                             "ca_tier":tier,"prestige_wom_id":wid,"raid_kc":kc,"verified_achievements":achievements}
             if set(parsed)!=eligible:
                 raise ValueError("Incomplete rank evidence coverage")
             self.rank_evidence=parsed
