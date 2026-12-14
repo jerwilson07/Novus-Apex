@@ -86,3 +86,49 @@ class EventAttestationTests(unittest.IsolatedAsyncioTestCase):
         tree=discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
         install_event_review(tree,service)
         self.assertIsNotNone(tree.get_command("eventreview",guild=discord.Object(id=GUILD_ID)))
+
+
+    async def test_event_decision_draft_policy_independence_and_revision(self):
+        from contributions_event_commands import EventDecisionCommands
+        from novus_roles import STAFF_IDS
+        key=self.store.retain(self.event,self.attestation,self.proof)
+        ledger=ReviewLedger(self.root/"decisions.sqlite3")
+        proposal="community:attendance:discord-event:42:10"
+        ledger.submit(proposal,10,"events",self.event.end_time,{10:20},"council-draft-test",key,attestor_id=99)
+        loader=AsyncMock()
+        service=EventDecisionCommands(ledger,self.archive,loader,approved_policy_versions={"council-draft-test"})
+        member=Obj(id=98,bot=False,roles=[Obj(id=next(iter(STAFF_IDS)))])
+        interaction=Obj(id=123,guild_id=GUILD_ID,user=member,guild=Obj(fetch_member=AsyncMock(return_value=member)))
+        with self.assertRaises(ValueError):
+            await service.decide(interaction,proposal,1,"approve")
+        loader.assert_not_awaited()
+        with self.assertRaises(ValueError):
+            await service.decide(interaction,proposal,2,"deny","Stale")
+        member.id=99
+        with self.assertRaises(PermissionError):
+            await service.decide(interaction,proposal,1,"deny","Self review")
+        member.id=98
+        self.assertEqual(await service.decide(interaction,proposal,1,"deny","Independent denial"),"denied")
+        with self.assertRaises(ValueError):
+            await service.decide(interaction,proposal,1,"deny","Independent denial")
+        self.assertEqual(ledger.totals(10)["points"],0)
+
+    async def test_event_decision_rejects_wrong_attestation_and_revoked_staff(self):
+        from contributions_event_commands import EventDecisionCommands
+        from novus_roles import STAFF_IDS
+        key=self.store.retain(self.event,self.attestation,self.proof)
+        ledger=ReviewLedger(self.root/"decisions.sqlite3")
+        wrong="community:attendance:discord-event:43:10"
+        correct="community:attendance:discord-event:42:10"
+        for proposal in (wrong,correct):
+            ledger.submit(proposal,10,"events",self.event.end_time,{10:20},"council-draft-test",key,attestor_id=99)
+        service=EventDecisionCommands(ledger,self.archive,AsyncMock())
+        member=Obj(id=98,bot=False,roles=[Obj(id=next(iter(STAFF_IDS)))])
+        interaction=Obj(id=123,guild_id=GUILD_ID,user=member,guild=Obj(fetch_member=AsyncMock(return_value=member)))
+        with self.assertRaises(ValueError):
+            await service.decide(interaction,wrong,1,"deny","Wrong proof")
+        interaction.guild.fetch_member.side_effect=[member,Obj(id=98,bot=False,roles=[])]
+        with self.assertRaises(PermissionError):
+            await service.decide(interaction,correct,1,"deny","Revoked")
+        with ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_actions").fetchone()[0],0)
