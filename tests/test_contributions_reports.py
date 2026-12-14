@@ -1,0 +1,65 @@
+import unittest
+import tempfile
+from pathlib import Path
+from datetime import datetime, timezone
+from contributions_policy import GUILD_ID
+from contributions_membership import MembershipSnapshot
+from contributions_review_ledger import ReviewLedger
+from contributions_reports import ContributionReports
+
+class ReportTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ledger=ReviewLedger(Path(tmp.name)/"review.sqlite3")
+        self.reports=ContributionReports(self.ledger)
+        self.now=datetime(2026,12,14,14,tzinfo=timezone.utc)
+        self.snapshot=MembershipSnapshot({"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+            "generated_at":int(self.now.timestamp()),"complete":True,
+            "roster":[{"wom_id":1,"rsn":"Main"},{"wom_id":2,"rsn":"Trial"},{"wom_id":3,"rsn":"Third"}],
+            "links":[{"wom_id":1,"discord_id":10,"primary":True},{"wom_id":2,"discord_id":20,"primary":True},
+                     {"wom_id":3,"discord_id":30,"primary":True}],
+            "active_discord_ids":[10,30],"trial_discord_ids":[20],"ineligible_wom_ids":[]},
+            now=int(self.now.timestamp()))
+
+    def award(self,key,at,awards,category="drops",decision="approve"):
+        self.ledger.submit(key,10,category,at,awards,"test-policy","fixture")
+        if decision:
+            self.ledger.decide(key,"action:"+key,99,decision,1,staff_ids={99},
+                               active_recipient_ids=set(awards),approved_policy_versions={"test-policy"},
+                               reason="Denied" if decision=="deny" else "")
+
+    def test_month_boundary_approved_only_and_reversal(self):
+        # Midnight New York is 05:00 UTC on December 1.
+        self.award("old",datetime(2026,12,1,4,59,tzinfo=timezone.utc),{10:100})
+        self.award("new",datetime(2026,12,1,5,0,tzinfo=timezone.utc),{10:30,20:30})
+        self.award("pending",self.now,{10:500},decision=None)
+        self.award("denied",self.now,{10:100},decision="deny")
+        self.award("reverse",self.now,{10:50},category="events")
+        self.ledger.decide("reverse","reverse:1",98,"reverse",1,staff_ids={98},
+                           active_recipient_ids={10},reason="Correction")
+        p=self.reports.profile(10,self.snapshot,now=self.now,rank="squire",completed_months=1)
+        self.assertEqual((p["monthly"],p["lifetime"]),(30,130))
+        self.assertNotIn("events",p["categories"])
+        self.assertEqual(p["rank_progress"]["next_rank"],"duellist")
+        t=self.reports.profile(20,self.snapshot,now=self.now)
+        self.assertEqual(t["membership"],"trial")
+        self.assertEqual(t["monthly"],30)
+        self.assertIsNone(t["rank_progress"])
+
+    def test_ties_departed_users_and_zero_points(self):
+        self.award("a",self.now,{10:50,20:50,30:20,40:100})
+        result=self.reports.standings(self.snapshot,now=self.now)
+        self.assertEqual([(r["discord_id"],r["rank"]) for r in result["entries"]],[(10,1),(20,1),(30,3)])
+        with self.assertRaises(PermissionError):
+            self.reports.profile(40,self.snapshot,now=self.now)
+        with self.assertRaises(ValueError):
+            self.reports.standings(self.snapshot,period="invalid",now=self.now)
+
+    def test_missing_stale_and_empty(self):
+        self.assertEqual(self.reports.profile(10,self.snapshot,now=self.now)["lifetime"],0)
+        self.assertEqual(self.reports.standings(self.snapshot,now=self.now)["entries"],[])
+        with self.assertRaises(ValueError):
+            self.reports.standings(None,now=self.now)
+        with self.assertRaises(ValueError):
+            self.reports.standings(self.snapshot,now=datetime(2026,12,14,14,3,tzinfo=timezone.utc))
