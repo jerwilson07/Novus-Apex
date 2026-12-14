@@ -14,6 +14,10 @@ def fetch_published_competitions(url,token):
     from contributions_dink_vetting import fetch_private_document
     return fetch_private_document(url,token,endpoint="/contributions/competitions")
 
+def fetch_published_competitions_https(url,token,*,expected_host):
+    from contributions_membership import fetch_evidence_https
+    return fetch_evidence_https(url,token,expected_host=expected_host,endpoint="/contributions/competitions")
+
 def queue_published_result(ledger,document,competition_id,snapshot,*,now,launch_at,
                            content_type,attestor_id,historical_wom_ids,historical_proof):
     """Trusted staff adapter must authenticate the attestor and individual historical proof."""
