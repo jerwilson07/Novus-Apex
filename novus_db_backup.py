@@ -1,7 +1,7 @@
 """Private local SQLite snapshots. No network, restore, or live database writes."""
 import asyncio
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timezone
 import logging
 import os
 from pathlib import Path
@@ -10,13 +10,11 @@ import shutil
 import sqlite3
 import tempfile
 import time
-from zoneinfo import ZoneInfo
 
 log = logging.getLogger("novus.backup")
-ET = ZoneInfo("America/New_York")
 
 def verified(path):
-    with closing(sqlite3.connect(path.as_uri()+"?mode=ro", uri=True, timeout=10)) as db:
+    with closing(sqlite3.connect(path.as_uri()+"?mode=ro&immutable=1", uri=True, timeout=10)) as db:
         return db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
 
 def snapshot(source, *, day=None, retention=3):
@@ -26,7 +24,7 @@ def snapshot(source, *, day=None, retention=3):
     if not 1 <= retention <= 7:
         raise ValueError("Invalid backup retention")
     source = source.resolve()
-    day = day or datetime.now(ET).date().isoformat()
+    day = day or datetime.now(timezone.utc).date().isoformat()
     if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
         raise ValueError("Invalid backup date")
     root = source.parent / "novus-db-backups"
@@ -36,8 +34,13 @@ def snapshot(source, *, day=None, retention=3):
     target = root / (source.name + "." + day + ".snapshot")
     if target.is_symlink():
         raise ValueError("Invalid backup target")
-    if target.is_file() and verified(target):
-        return False
+    if target.is_file():
+        try:
+            if verified(target):
+                return False
+        except sqlite3.DatabaseError:
+            # Replace a damaged same-day copy only after validating its replacement.
+            log.warning("Existing daily snapshot failed integrity validation")
     # Keep headroom for the new snapshot and normal database writes.
     wal = source.with_name(source.name+"-wal")
     estimate = source.stat().st_size + (wal.stat().st_size if wal.is_file() else 0)
@@ -68,7 +71,7 @@ def snapshot(source, *, day=None, retention=3):
     return True
 
 async def run_backups(paths, *, retention=3):
-    """Attempt on startup and hourly; one verified copy per Eastern calendar day."""
+    """Attempt on startup and hourly; one verified copy per UTC calendar day."""
     while True:
         for source in paths:
             try:
