@@ -91,3 +91,37 @@ def fetch_membership(url, token):
     from contributions_dink_vetting import fetch_private_document
     document = fetch_private_document(url, token, endpoint="/contributions/membership")
     return MembershipSnapshot(document)
+
+
+def fetch_membership_https(url, token, *, expected_host):
+    """Optional dedicated cross-project TLS transport; not enabled by default.
+
+    Only the explicitly configured Railway HTTPS hostname and schema-2 route
+    are accepted. The separate 256-bit credential is never sent via redirects.
+    """
+    import re
+    import json
+    from urllib.parse import urlsplit
+    from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+    from contributions_dink_receiver import unique_object, invalid_constant
+    if not isinstance(expected_host,str) or not re.fullmatch(r"[a-z0-9-]+\.up\.railway\.app",expected_host):
+        raise ValueError("Explicit Railway HTTPS host required")
+    if url != "https://" + expected_host + "/contributions/membership":
+        raise ValueError("Unexpected membership HTTPS URL")
+    parts=urlsplit(url)
+    if parts.hostname!=expected_host or parts.scheme!="https":
+        raise ValueError("Unexpected HTTPS origin")
+    if not isinstance(token,str) or not re.fullmatch(r"[0-9a-f]{64}",token):
+        raise ValueError("Dedicated membership HTTPS credential required")
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs):
+            return None
+    opener=build_opener(ProxyHandler({}),NoRedirect())
+    request=Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/json"})
+    with opener.open(request,timeout=35) as response:
+        if response.status!=200 or response.headers.get_content_type()!="application/json":
+            raise ValueError("Unexpected membership response")
+        raw=response.read(1024*1024+1)
+    if len(raw)>1024*1024:
+        raise ValueError("Membership response too large")
+    return MembershipSnapshot(json.loads(raw,object_pairs_hook=unique_object,parse_constant=invalid_constant))
