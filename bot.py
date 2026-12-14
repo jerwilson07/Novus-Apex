@@ -957,11 +957,14 @@ class PB(commands.Bot):
   self.add_view(BossDirectory())
   for r in await store.all("SELECT * FROM submissions WHERE status IN ('pending','awaiting_proof') AND review_message IS NOT NULL"):
    self.add_view(await Review.make(r),message_id=r["review_message"])
-  # Never expose a one-command destructive reset in the operational bot.
-  self.tree.remove_command("pbclear")
+  # Retain maintenance handlers without exposing them in the operational menu.
+  retired_commands=("pbclear","pbpanel","pbpost","apexconfig","apexbranding")
+  for name in retired_commands:
+   self.tree.remove_command(name)
   if GUILD_ID:
    guild=discord.Object(id=GUILD_ID)
-   self.tree.remove_command("pbclear",guild=guild)
+   for name in retired_commands:
+    self.tree.remove_command(name,guild=guild)
    self.tree.copy_global_to(guild=guild)
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
