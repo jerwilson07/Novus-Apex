@@ -57,7 +57,8 @@ def simulate_launch(reports,snapshot,evidence,*,now=None):
             continue
         if trial:
             if row.trial_pathway not in config["trial_membership"]["eligible_pathways"] or type(row.trial_pathway_completed) is not bool:
-                results.append({**base,"status":"missing_trial_evidence"})
+                results.append({**base,"status":"missing_trial_evidence","completed_months":row.completed_months,
+                                "trial_pathway":row.trial_pathway,"pathway_completed":None})
                 continue
             preview=preview_trial_approval(row.trial_pathway,row.completed_months,points,
                 verified_active_trial=True,pathway_completed=row.trial_pathway_completed,config=config)
