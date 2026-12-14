@@ -37,8 +37,8 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     """
     config=load_draft() if config is None else validate_offline_config(config)
     rules=config["drop"]
-    unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_drop"))
-    if (rules.get("cap_scope")!="whole_drop_before_split"
+    unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_person_per_drop"))
+    if (rules.get("cap_scope")!="per_eligible_person_after_split"
             or rules.get("rounding")!="half_up_total_pool_once"
             or rules.get("remainder_order")!="recipient_then_eligible_discord_id"
             or rules.get("minimum_award_scope")!="individual_after_split"
@@ -79,19 +79,19 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     gp=value_entry(entry,quote)
     if gp is None:
         return {"status":"missing_valuation","awards":{}}
-    # Round the total GP-derived pool once, then cap BEFORE splitting.
+    # Round the total GP-derived pool once, split, then cap each eligible owner.
     # Guests remain in the denominator but receive no CP. Whole-point
     # remainders go first to the recipient, then stable Discord IDs.
-    pool=min(cap,(2*gp*quantity+unit)//(2*unit)) if gp*quantity>=rules["minimum_effective_gp"] else 0
+    pool=(2*gp*quantity+unit)//(2*unit) if gp*quantity>=rules["minimum_effective_gp"] else 0
     base,remainder=divmod(pool,len(party))
     ordered=[owner.identity.discord_id]+sorted(ids-{owner.identity.discord_id})
     awards={}
     for index,did in enumerate(ordered):
-        points=base+int(index<remainder)
+        points=min(cap,base+int(index<remainder))
         if points>=minimum:
             awards[did]=points
     return {"status":"preview","effective_gp":gp*quantity,"team_size":len(party),
-            "point_pool":pool,"awards":awards}
+            "point_pool":pool,"per_person_cap":cap,"awards":awards}
 
 def preview_rank(rank,completed_months,points,*,verified_active=False,achievement_verified=False,ca_tier=None,raid_kc=None,config=None):
     """Check a single rank gate; existing tenure rules remain Sync's authority.
