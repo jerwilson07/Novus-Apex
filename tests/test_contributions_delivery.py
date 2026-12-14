@@ -14,7 +14,8 @@ class DeliveryTests(unittest.TestCase):
         self.ledger.submit("drop:one",10,"drops",datetime(2026,12,14,tzinfo=timezone.utc),
                            {10:50,20:50},"test-policy","fixture:proof")
         self.binding=dict(channel_id=DROPS_CHANNEL_ID,message_id=123,bot_id=456,
-                          original_embed={"description":"original proof"},archive_ref="fixture:retained")
+                          original_embed={"description":"original proof"},archive_ref="fixture:retained",
+                          drop_value_gp=100_000_000)
         self.ledger.bind_message("drop:one",1,**self.binding)
 
     def decision(self,kind="approve",**kw):
@@ -28,6 +29,8 @@ class DeliveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ledger.bind_message("drop:one",1,**dict(self.binding,message_id=124))
         with self.assertRaises(ValueError):
+            self.ledger.bind_message("drop:one",1,**dict(self.binding,drop_value_gp=200_000_000))
+        with self.assertRaises(ValueError):
             self.decision(bound_message=(DROPS_CHANNEL_ID,124,456))
         with self.assertRaises(ValueError):
             self.decision(bound_message=None)
@@ -39,6 +42,8 @@ class DeliveryTests(unittest.TestCase):
         job=self.ledger.delivery("decision:1")
         self.assertEqual(job["allocation"],{10:50,20:50})
         self.assertEqual(job["reviewer_name"],"Reviewer")
+        self.assertEqual(job["drop_value_gp"],100_000_000)
+        self.assertIs(job["fixed_reward"],False)
         self.assertEqual(job["dm_state"],"not_required")
         self.assertEqual(job["card_state"],"pending")
         self.assertEqual(self.decision(),"duplicate")
