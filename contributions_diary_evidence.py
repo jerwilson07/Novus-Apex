@@ -17,6 +17,9 @@ async def enrich_diary_evidence(diary_cog, snapshot, evidence, *, now=None):
         raise ValueError("Current verified membership required")
     if not isinstance(evidence,MemberRankEvidence) or not positive_int(evidence.discord_id):
         raise TypeError("Verified member evidence required")
+    keys=("diary_4","diary_7","diary_10")
+    achievements=set(evidence.verified_achievements).difference(keys)
+    evidence=replace(evidence,verified_achievements=frozenset(achievements))
     if evidence.discord_id not in snapshot.active_members:
         return evidence
     best=await diary_cog.best(evidence.discord_id,resolve_links=False)
@@ -24,10 +27,6 @@ async def enrich_diary_evidence(diary_cog, snapshot, evidence, *, now=None):
     if (not best.snapshot_available or not best.membership or best.verified is None
             or getattr(best,"proof_review_pending",False)):
         return evidence
-    keys=("diary_4","diary_7","diary_10")
-    achievements=set(evidence.verified_achievements)
-    # Do not preserve caller-supplied Diary flags when the current proof fails.
-    achievements.difference_update(keys)
     for tier,key in enumerate(keys):
         if rank_ready(best,tier):
             achievements.add(key)
