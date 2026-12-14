@@ -28,7 +28,9 @@ class PBPostTests(unittest.IsolatedAsyncioTestCase):
         view = bot.Home(points)
         self.assertEqual(len(view.children), 1)
         panel = view.children[0]
-        self.assertEqual(int(panel.accent_colour), bot.GOLD)
+        self.assertEqual(int(panel.accent_colour), bot.TOP10_ACCENT)
+        with patch.object(bot, "TOP10_ACCENT", 0x123456):
+            self.assertEqual(int(bot.Home(points).children[0].accent_colour), 0x123456)
         self.assertIsInstance(panel.children[0], bot.ui.MediaGallery)
         text = "\n".join(
             child.content for child in panel.children
