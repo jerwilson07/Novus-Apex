@@ -128,9 +128,10 @@ def pending_event_proposals(ledger, *, after="", limit=10, event_key=None):
         identifier(event_key,160,"event key")
     with ledger.transaction() as db:
         rows=db.execute("""SELECT s.event_key,s.revision,s.occurred_at,s.submitter,
-            p.allocation,p.evidence_ref,p.policy_version
+            p.allocation,p.evidence_ref,p.policy_version,a.attestor_id
             FROM reviewed_submissions s JOIN reviewed_proposals p
                 ON s.event_key=p.event_key AND s.revision=p.revision
+            JOIN reviewed_source_attestors a ON a.event_key=s.event_key
             LEFT JOIN reviewed_message_bindings b
                 ON b.event_key=s.event_key AND b.revision=s.revision
             WHERE s.state='pending' AND s.category='events' AND b.message_id IS NULL
@@ -172,7 +173,8 @@ class EventReviewCommands:
                 if (len(parts)!=5 or parts[:1]!=["community"]
                         or parts[1] not in ("attendance","event_host")
                         or parts[2]!="discord-event" or parts[3]!=str(metadata["event_id"])
-                        or parts[4]!=str(row["submitter"])):
+                        or parts[4]!=str(row["submitter"])
+                        or metadata["reviewer_id"]!=row["attestor_id"]):
                     raise ValueError("Proposal and proof disagree")
                 ext={"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[proof.media_type]
                 amount=sum(row["allocation"].values())
