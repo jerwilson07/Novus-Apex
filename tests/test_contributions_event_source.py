@@ -76,3 +76,25 @@ class EventSourceTests(unittest.IsolatedAsyncioTestCase):
         with self.ledger.transaction() as db:
             refs={r[0] for r in db.execute("SELECT evidence_ref FROM reviewed_proposals")}
         self.assertEqual(refs,{"event-attestation:fixture"})
+
+
+    async def test_original_attestor_cannot_review_own_evidence_after_restart(self):
+        result=await self.queue()
+        key=result["queued"][0]["event_key"]
+        ledger=ReviewLedger(self.ledger.path)
+        with self.assertRaises(PermissionError):
+            ledger.decide(key,"attestor:deny",99,"deny",1,
+                staff_ids={99},active_recipient_ids={10},reason="Test")
+        self.assertEqual(ledger.decide(key,"independent:deny",98,"deny",1,
+                staff_ids={98},active_recipient_ids={10},reason="Independent review"),"denied")
+        self.assertEqual(ledger.totals(10)["points"],0)
+
+    async def test_archived_event_requires_bound_attestor(self):
+        with self.assertRaises(ValueError):
+            self.ledger.submit("community:attendance:discord-event:42:10",10,"events",
+                self.event.end_time,{10:20},"council-draft-test","event-attestation:fixture")
+        await self.queue()
+        key="community:attendance:discord-event:42:10"
+        with self.ledger.transaction() as db:
+            row=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(key,)).fetchone()
+            self.assertEqual(row[0],99)
