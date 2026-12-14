@@ -23,7 +23,7 @@ class VerifiedCompetition:
     complete: bool
     membership_at_event_verified: bool
 
-def queue_competition(ledger, evidence, snapshot, *, now):
+def queue_competition(ledger, evidence, snapshot, *, now, launch_at):
     """Propose one reviewed reward per eligible Discord member and event."""
     if not isinstance(ledger,ReviewLedger) or not isinstance(evidence,VerifiedCompetition) or not isinstance(snapshot,MembershipSnapshot):
         raise TypeError("Verified competition, membership and review ledger required")
@@ -32,6 +32,8 @@ def queue_competition(ledger, evidence, snapshot, *, now):
     ended=utc(evidence.ended_at)
     if ended.timestamp()>now or not 0<=now-snapshot.generated_at<=MAX_AGE_SECONDS:
         raise ValueError("Future event or stale roster")
+    if ended < utc(launch_at):
+        return {"status":"historical_excluded","queued":[],"held":[]}
     if evidence.complete is not True or evidence.membership_at_event_verified is not True:
         return {"status":"needs_review","reason":"incomplete result or historical eligibility","queued":[],"held":[]}
     if evidence.activity not in ("botw","rotw") or evidence.content_type not in ("standard_boss","long_or_wave_boss","raid") or (evidence.activity=="rotw")!=(evidence.content_type=="raid"):
