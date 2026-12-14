@@ -34,9 +34,9 @@ STAFF_ROLES={int(s) for s in os.getenv("STAFF_ROLE_IDS","").split(",") if s.stri
 GOLD=0xD2AA7A
 from apex_branding import load_branding, DEFAULT_ACCENT, live_accent
 TOP10_ACCENT=DEFAULT_ACCENT
-BLUE=0x57B7FF
+BLUE=0x00A8E1
 PB_CARD_CYAN=0x00A8E1
-RED=0xD94A4A
+RED=0xFF626A
 # Use the uploaded animation when present in the deployed repository.
 # PB_BANNER_URL can override this with another public image URL.
 PB_BANNER_WEBP=Path(__file__).parent / "assets" / "Novus_Animated_Banner.webp"
@@ -1362,14 +1362,14 @@ def render_bingo_registration_dashboard(entries, total_responses, stamp):
  zone_rows=(len(items)+2)//3
  zone_end=1260+shift+pvm_shift+65*zone_rows
  H=zone_end+128
- im=Image.new("RGB",(W,H),"#12151c")
+ im=Image.new("RGB",(W,H),"#111314")
  d=ImageDraw.Draw(im)
- d.rounded_rectangle((24,24,W-24,H-24),radius=30,fill="#1c212b",outline="#394252",width=2)
+ d.rounded_rectangle((24,24,W-24,H-24),radius=30,fill="#1E2023",outline="#394252",width=2)
  txt(62,54,"✦  NOVUS BINGO 2027",38,gold,True)
  txt(64,107,"REGISTRATION OVERVIEW",21,muted,True)
  txt(W-64,115,stamp,20,muted,False,"ra")
  for x,w,label,value,color in [(64,310,"PARTICIPANTS",n,green),(405,310,"PVM RATING 6+",f"{high/n:.0%}" if n else "0%",fg),(746,310,"DUPLICATE RESPONSES",total_responses-n,fg)]:
-  d.rounded_rectangle((x,155,x+w,282),radius=18,fill="#262d38")
+  d.rounded_rectangle((x,155,x+w,282),radius=18,fill="#292B2E")
   txt(x+20,175,label,18,muted,True);txt(x+20,208,value,49,color,True)
  def section(y,title):
   txt(64,y,title,28,fg,True)
@@ -1408,7 +1408,7 @@ def render_bingo_registration_dashboard(entries, total_responses, stamp):
  section(1215+shift+pvm_shift,"Time zones")
  for i,(label,value) in enumerate(items):
   row,col=divmod(i,3);x=64+col*342;y=1260+shift+pvm_shift+row*65
-  d.rounded_rectangle((x,y,x+320,y+55),radius=12,fill="#262d38")
+  d.rounded_rectangle((x,y,x+320,y+55),radius=12,fill="#292B2E")
   txt(x+16,y+16,label[:23],21,muted,True);txt(x+300,y+14,value,25,fg,True,"ra")
  preferred=sum(bool(str(e.get("preferred_content","")).strip()) for e in entries)
  avoided=sum(bool(str(e.get("avoided_content","")).strip()) for e in entries)
