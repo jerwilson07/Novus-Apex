@@ -6,13 +6,17 @@ and return success only after the requested Discord operation is confirmed.
 """
 import asyncio
 from contributions_review_ledger import ReviewLedger
+from contributions_evidence_archive import EvidenceArchive
 
 class ReviewDeliveryWorker:
-    def __init__(self, ledger, *, approve_card, deny_dm, remove_denied_card):
+    def __init__(self, ledger, *, archive, approve_card, deny_dm, remove_denied_card):
         if not isinstance(ledger, ReviewLedger):
             raise TypeError("Review ledger required")
         if not all(callable(fn) for fn in (approve_card, deny_dm, remove_denied_card)):
             raise TypeError("Explicit delivery adapters required")
+        if not isinstance(archive, EvidenceArchive):
+            raise TypeError("Durable evidence archive required")
+        self.archive = archive
         self.ledger = ledger
         self.approve_card = approve_card
         self.deny_dm = deny_dm
@@ -25,6 +29,9 @@ class ReviewDeliveryWorker:
     async def _record(self, action_id, step, old, new):
         return await asyncio.to_thread(self.ledger.record_delivery, action_id, step, old, new)
 
+    async def _proof_retained(self, job):
+        return await asyncio.to_thread(self.archive.verify, job["event_key"], job["revision"], job["archive_ref"])
+
     async def deliver(self, action_id):
         async with self.lock:
             job = await self._read(action_id)
@@ -33,6 +40,8 @@ class ReviewDeliveryWorker:
             expected = {"approve": "approved", "deny": "denied"}.get(job["kind"])
             if expected is None or job["state"] != expected:
                 return "hold_state_changed"
+            if job["card_state"] != "done" and not await self._proof_retained(job):
+                return "hold_evidence"
             if job["kind"] == "deny":
                 if job["dm_state"] == "pending":
                     if not await self._record(action_id, "dm_state", "pending", "sending"):
@@ -62,6 +71,8 @@ class ReviewDeliveryWorker:
             current = await self._read(action_id)
             if current is None or current["state"] != expected:
                 return "hold_state_changed"
+            if not await self._proof_retained(current):
+                return "hold_evidence"
             adapter = self.approve_card if current["kind"] == "approve" else self.remove_denied_card
             try:
                 confirmed = await adapter(current)
