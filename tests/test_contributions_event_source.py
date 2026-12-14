@@ -98,3 +98,41 @@ class EventSourceTests(unittest.IsolatedAsyncioTestCase):
         with self.ledger.transaction() as db:
             row=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(key,)).fetchone()
             self.assertEqual(row[0],99)
+
+
+    async def test_attested_correction_cannot_replace_original_evidence(self):
+        result=await self.queue()
+        key=result["queued"][0]["event_key"]
+        self.ledger.decide(key,"correct:request",98,"correction",1,staff_ids={98},
+                           active_recipient_ids={10},reason="Clarify attendance")
+        with self.assertRaises(ValueError):
+            self.ledger.correct(key,10,1,{10:100},"test-policy","different-proof")
+        with self.ledger.transaction() as db:
+            row=db.execute("SELECT state,revision FROM reviewed_submissions WHERE event_key=?",(key,)).fetchone()
+            self.assertEqual(tuple(row),("correction",1))
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_proposals WHERE event_key=?",(key,)).fetchone()[0],1)
+
+    async def test_role_revocation_after_archive_prevents_proposals(self):
+        staff=self.guild.fetch_member.return_value
+        self.guild.fetch_member.side_effect=[staff,Obj(id=99,bot=False,roles=[])]
+        retain=AsyncMock(return_value="event-attestation:fixture")
+        with self.assertRaises(PermissionError):
+            await queue_scheduled_event(self.guild,self.ledger,self.snapshot,self.attestation,
+                launch_at=self.now-timedelta(days=10),raider_bot_id=555,now=self.now,retain_attestation=retain)
+        retain.assert_awaited_once()
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
+
+    async def test_live_snapshot_expiry_during_archive_prevents_proposals(self):
+        from unittest.mock import patch
+        retain=AsyncMock(return_value="event-attestation:fixture")
+        class Clock:
+            @staticmethod
+            def now(tz):
+                return self.now if not retain.await_count else self.now+timedelta(seconds=121)
+        with patch("contributions_event_source.datetime",Clock):
+            with self.assertRaises(ValueError):
+                await queue_scheduled_event(self.guild,self.ledger,self.snapshot,self.attestation,
+                    launch_at=self.now-timedelta(days=10),raider_bot_id=555,retain_attestation=retain)
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
