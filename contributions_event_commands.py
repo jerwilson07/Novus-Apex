@@ -4,7 +4,6 @@ import hashlib
 import json
 from datetime import datetime,timezone
 import discord
-from discord import app_commands
 from contributions_event_source import StaffEventAttestation,queue_scheduled_event
 from contributions_evidence_archive import EvidenceArchive,Screenshot,MAX_IMAGE_BYTES
 from contributions_review_ledger import ReviewLedger
@@ -333,54 +332,3 @@ class EventDecisionCommands:
             return
         await interaction.followup.send(f"Event review recorded: {result}.",ephemeral=True,
                                         allowed_mentions=discord.AllowedMentions.none())
-
-def install_event_decision(tree,service):
-    if not isinstance(service,EventDecisionCommands):
-        raise TypeError("Trusted event decision service required")
-    guild=discord.Object(id=GUILD_ID)
-    if tree.get_command("eventdecision",guild=guild) or tree.get_command("eventdecision"):
-        raise ValueError("Event decision command already exists")
-    @app_commands.choices(decision=[app_commands.Choice(name="Approve",value="approve"),
-        app_commands.Choice(name="Deny",value="deny"),app_commands.Choice(name="Request correction",value="correction")])
-    async def eventdecision(interaction:discord.Interaction,event_key:str,revision:int,decision:str,reason:str=""):
-        await service.submit(interaction,event_key,revision,decision,reason)
-    tree.add_command(app_commands.Command(name="eventdecision",description="Record independent staff event decision",callback=eventdecision),guild=guild)
-
-def install_event_correction(tree,service):
-    if not isinstance(service,EventDecisionCommands):
-        raise TypeError("Trusted event decision service required")
-    guild=discord.Object(id=GUILD_ID)
-    if tree.get_command("eventcorrect",guild=guild) or tree.get_command("eventcorrect"):
-        raise ValueError("Event correction command already exists")
-    async def eventcorrect(interaction:discord.Interaction,event_key:str,revision:int,proof:discord.Attachment,confirmed:bool):
-        await service.submit_correction(interaction,event_key,revision,proof,confirmed)
-    tree.add_command(app_commands.Command(name="eventcorrect",description="Replace proof for an event correction request",callback=eventcorrect),guild=guild)
-
-def install_event_review(tree,service):
-    if not isinstance(service,EventReviewCommands):
-        raise TypeError("Trusted event review required")
-    guild=discord.Object(id=GUILD_ID)
-    if tree.get_command("eventreview",guild=guild) or tree.get_command("eventreview"):
-        raise ValueError("Event review command already exists")
-    @app_commands.describe(event_key="Exact proposal key to inspect archived proof",after="Optional next page cursor")
-    async def eventreview(interaction:discord.Interaction,event_key:str="",after:str=""):
-        await service.inspect(interaction,event_key,after)
-    tree.add_command(app_commands.Command(name="eventreview",description="Inspect pending event contributions and proof",callback=eventreview),guild=guild)
-
-def install_event_credit(tree,service):
-    """Explicit future registration only; no automatic tree sync."""
-    if not isinstance(service,EventCreditCommands):
-        raise TypeError("Trusted event intake required")
-    guild=discord.Object(id=GUILD_ID)
-    if tree.get_command("eventcredit",guild=guild) or tree.get_command("eventcredit"):
-        raise ValueError("Event credit command already exists")
-    @app_commands.describe(event_id="Completed Discord scheduled event ID",
-        attendees="Actual attendees' Discord IDs, separated by spaces or commas",
-        proof="Screenshot supporting the attestation",
-        confirmed="Confirm actual attendance and eligible membership at the time",
-        host_id="Actual host's Discord ID, if verified")
-    async def eventcredit(interaction:discord.Interaction,event_id:str,attendees:str,
-                          proof:discord.Attachment,confirmed:bool,host_id:str=""):
-        await service.submit(interaction,event_id,attendees,proof,confirmed,host_id)
-    command=app_commands.Command(name="eventcredit",description="Stage verified event contribution proposals",callback=eventcredit)
-    tree.add_command(command,guild=guild)
