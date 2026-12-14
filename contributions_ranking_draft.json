@@ -35,7 +35,12 @@
       "notify_submitter": "dm_reason",
       "retain_denied_evidence_private": true,
       "denial_award_points": 0
-    }
+    },
+    "cap_scope": "whole_drop_before_split",
+    "rounding": "half_up_total_pool_once",
+    "remainder_order": "recipient_then_eligible_discord_id",
+    "minimum_effective_gp": 1000000,
+    "minimum_award_scope": "individual_after_split"
   },
   "rank_gates": [
     {
