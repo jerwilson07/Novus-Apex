@@ -121,6 +121,39 @@ class ReviewLedger:
             db.execute("INSERT INTO reviewed_message_bindings VALUES (?,?,?,?,?,?,?)",values)
             db.execute("INSERT INTO reviewed_card_values VALUES (?,?,?,?)",(event_key,revision,*card_value))
 
+    def pending_cards(self, *, after=0, limit=100):
+        """Page current bound pending revisions for persistent view registration."""
+        if type(after) is not int or after<0 or type(limit) is not int or not 1<=limit<=500:
+            raise ValueError("Invalid pending page")
+        with self.transaction() as db:
+            rows=db.execute("""SELECT b.event_key,b.revision,b.channel_id,b.message_id,b.bot_id,b.archive_ref
+                FROM reviewed_message_bindings b JOIN reviewed_submissions s
+                ON s.event_key=b.event_key AND s.revision=b.revision
+                WHERE s.state='pending' AND b.message_id>?
+                ORDER BY b.message_id LIMIT ?""",(after,limit)).fetchall()
+            return [dict(row) for row in rows]
+
+    def pending_card(self, message_id):
+        """Read only the current revision; stale and terminal cards cannot be reviewed."""
+        if not positive_int(message_id):
+            raise ValueError("Invalid message ID")
+        with self.transaction() as db:
+            row=db.execute("""SELECT b.event_key,b.revision,b.channel_id,b.message_id,b.bot_id,b.archive_ref,
+                b.original_embed,s.submitter,p.allocation,p.policy_version,
+                v.drop_value_gp,COALESCE(v.fixed_reward,0) AS fixed_reward
+                FROM reviewed_message_bindings b JOIN reviewed_submissions s
+                ON s.event_key=b.event_key AND s.revision=b.revision
+                JOIN reviewed_proposals p ON p.event_key=b.event_key AND p.revision=b.revision
+                LEFT JOIN reviewed_card_values v ON v.event_key=b.event_key AND v.revision=b.revision
+                WHERE b.message_id=? AND s.state='pending'""",(message_id,)).fetchone()
+            if row is None:
+                return None
+            result=dict(row)
+            result["allocation"]=dict(json.loads(result["allocation"]))
+            result["original_embed"]=json.loads(result["original_embed"])
+            result["fixed_reward"]=bool(result["fixed_reward"])
+            return result
+
     def delivery(self,action_id):
         """Return committed delivery work, including private denial reason."""
         with self.transaction() as db:
