@@ -146,3 +146,47 @@ class VettingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             RegistrySnapshot({"generated_at":1000,"complete":True,"accounts":[
                 {"rsn":"Wrong","wom_username":"vecs","wom_id":1,"discord_id":2,"active":True}]},now=1000)
+
+
+class Schema2PilotTests(unittest.TestCase):
+    def snapshot(self):
+        from contributions_membership import MembershipSnapshot
+        from contributions_policy import GUILD_ID
+        return MembershipSnapshot({"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+            "generated_at":1000,"complete":True,
+            "roster":[{"wom_id":1,"rsn":"Vecs"},{"wom_id":2,"rsn":"Other"},
+                      {"wom_id":3,"rsn":"Unresolved"},{"wom_id":4,"rsn":"Friend"}],
+            "links":[{"wom_id":1,"discord_id":11,"primary":True},
+                     {"wom_id":2,"discord_id":12,"primary":True}],
+            "active_discord_ids":[11],"trial_discord_ids":[12],"ineligible_wom_ids":[4]},now=1000)
+
+    def test_member_and_trial_observations_never_claim_verification(self):
+        from contributions_dink_vetting import Schema2PilotRegistry
+        registry=Schema2PilotRegistry(self.snapshot())
+        event=parse_loot(loot())
+        result=registry.vet(event,now=1000)
+        self.assertEqual(result["status"],"observation_needs_review")
+        self.assertEqual(result["recipient_membership"],"member")
+        self.assertIn("unverified_account_fingerprint",result["reasons"])
+        self.assertEqual({m["discord_id"] for m in result["registered_party_members"]},{11,12})
+        data=loot()
+        data["playerName"]="Other"
+        trial=registry.vet(parse_loot(data),now=1000)
+        self.assertEqual(trial["recipient_membership"],"trial")
+        self.assertEqual(trial["recipient_discord_id"],12)
+
+    def test_unresolved_identity_held_and_nonmembers_ignored(self):
+        from contributions_dink_vetting import Schema2PilotRegistry
+        registry=Schema2PilotRegistry(self.snapshot())
+        for name,status in (("Unresolved","observation_needs_review"),
+                            ("Friend","ignored_nonmember"),("Outsider","ignored_nonmember")):
+            data=loot()
+            data["playerName"]=name
+            data["extra"]["party"]=[name]
+            result=registry.vet(parse_loot(data),now=1000)
+            self.assertEqual(result["status"],status)
+            if name=="Unresolved":
+                self.assertIn("unresolved_roster_identity",result["reasons"])
+                self.assertNotIn("recipient_discord_id",result)
+        with self.assertRaises(ValueError):
+            registry.vet(parse_loot(loot()),now=1121)
