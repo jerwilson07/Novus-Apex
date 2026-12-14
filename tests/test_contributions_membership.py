@@ -158,3 +158,37 @@ class MembershipHTTPSTransportTests(unittest.TestCase):
                 with self.subTest(url=url),self.assertRaises(ValueError):
                     fetch_membership_https(url,token,expected_host=host)
             build.assert_not_called()
+
+
+class ExternalTrialMembershipTests(unittest.TestCase):
+    def document(self):
+        doc=fixture()
+        doc["external_trial_accounts"]=[{"wom_id":99,"rsn":"New Trial"}]
+        doc["trial_discord_ids"].append(99)
+        doc["links"].append({"wom_id":99,"discord_id":99,"primary":True})
+        return doc
+
+    def test_external_trial_eligible_but_not_in_clan(self):
+        from contributions_dink_vetting import Schema2PilotRegistry
+        snap=MembershipSnapshot(self.document(),now=1000)
+        self.assertNotIn(99,snap.roster)
+        self.assertEqual(snap.account_names[99],"new trial")
+        self.assertTrue(snap.identity(99,now=1000).eligible_for_cp())
+        self.assertFalse(snap.identity(99,now=1000).eligible())
+        self.assertEqual(Schema2PilotRegistry(snap).by_name["new trial"],99)
+
+    def test_external_identity_cannot_be_member_or_unlinked(self):
+        doc=self.document()
+        doc["trial_discord_ids"].remove(99)
+        doc["active_discord_ids"].append(99)
+        with self.assertRaises(ValueError):
+            MembershipSnapshot(doc,now=1000)
+        doc=self.document()
+        doc["links"].pop()
+        doc["trial_discord_ids"].remove(99)
+        with self.assertRaises(ValueError):
+            MembershipSnapshot(doc,now=1000)
+        doc=self.document()
+        doc["external_trial_accounts"][0]["rsn"]=doc["roster"][0]["rsn"]
+        with self.assertRaises(ValueError):
+            MembershipSnapshot(doc,now=1000)
