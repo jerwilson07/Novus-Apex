@@ -5,6 +5,7 @@ The future adapter must supply authenticated, current staff/member identities,
 verified source event keys, approved valuations and validated evidence refs.
 This ledger is intentionally separate from the legacy auto-award draft.
 """
+import hashlib
 import json
 import re
 import sqlite3
@@ -49,6 +50,10 @@ class ReviewLedger:
             db.execute("""CREATE TABLE IF NOT EXISTS reviewed_source_attestors (
                 event_key TEXT PRIMARY KEY REFERENCES reviewed_submissions(event_key),
                 attestor_id INTEGER NOT NULL
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS reviewed_drop_valuations (
+                event_key TEXT PRIMARY KEY REFERENCES reviewed_submissions(event_key),
+                digest TEXT NOT NULL, record_json TEXT NOT NULL
             )""")
             db.execute("""CREATE TABLE IF NOT EXISTS reviewed_actions (
                 event_key TEXT NOT NULL REFERENCES reviewed_submissions(event_key),
@@ -118,6 +123,10 @@ class ReviewLedger:
             row=db.execute("SELECT state,revision FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
             if not row or row["state"]!="pending" or row["revision"]!=revision:
                 raise ValueError("Unknown or stale pending submission")
+            retained=db.execute("SELECT digest,record_json FROM reviewed_drop_valuations WHERE event_key=?",(event_key,)).fetchone()
+            if retained:
+                if hashlib.sha256(retained[1].encode()).hexdigest()!=retained[0] or card_value!=(json.loads(retained[1])["effective_gp"],0):
+                    raise ValueError("Card valuation differs from retained drop evidence")
             old=db.execute("SELECT * FROM reviewed_message_bindings WHERE event_key=? AND revision=?",(event_key,revision)).fetchone()
             if old:
                 prior_value=db.execute("SELECT drop_value_gp,fixed_reward FROM reviewed_card_values WHERE event_key=? AND revision=?",(event_key,revision)).fetchone()
@@ -235,7 +244,7 @@ class ReviewLedger:
         finally:
             db.close()
 
-    def submit(self,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref,*,attestor_id=None):
+    def submit(self,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref,*,attestor_id=None,drop_valuation=None):
         """A replay cannot replace the original proposal or award any points."""
         event_key=identifier(event_key,160,"event key")
         if not positive_int(submitter) or category not in CATEGORIES:
@@ -245,6 +254,19 @@ class ReviewLedger:
             raise ValueError("Independent source attestor required")
         if proposal[2].startswith(("event-attestation:","competition-evidence:")) and attestor_id is None:
             raise ValueError("Event evidence requires recorded source attestor")
+        retained=None
+        if drop_valuation is not None:
+            if category!="drops" or not isinstance(drop_valuation,dict) or attestor_id is None:
+                raise ValueError("Independent drop valuation required")
+            if (drop_valuation.get("policy_version")!=policy_version
+                    or drop_valuation.get("evidence_ref")!=proposal[2]
+                    or drop_valuation.get("awards")!=json.loads(proposal[0])
+                    or not positive_int(drop_valuation.get("effective_gp"))):
+                raise ValueError("Drop valuation does not match proposal")
+            raw=json.dumps(drop_valuation,sort_keys=True,separators=(",",":"),allow_nan=False)
+            if len(raw)>32000:
+                raise ValueError("Drop valuation too large")
+            retained=(hashlib.sha256(raw.encode()).hexdigest(),raw)
         at=stamp(occurred_at)
         with self.transaction() as db:
             old=db.execute("SELECT * FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
@@ -255,12 +277,27 @@ class ReviewLedger:
                 existing=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
                 if (existing[0] if existing else None)!=attestor_id:
                     raise ValueError("Conflicting source attestor")
+                saved=db.execute("SELECT digest,record_json FROM reviewed_drop_valuations WHERE event_key=?",(event_key,)).fetchone()
+                if (tuple(saved) if saved else None)!=retained:
+                    raise ValueError("Conflicting drop valuation evidence")
                 return old["state"]
             db.execute("INSERT INTO reviewed_submissions VALUES (?,?,?,?,'pending',1)",(event_key,submitter,category,at))
             db.execute("INSERT INTO reviewed_proposals VALUES (?,1,?,?,?)",(event_key,*proposal))
             if attestor_id is not None:
                 db.execute("INSERT INTO reviewed_source_attestors VALUES (?,?)",(event_key,attestor_id))
+            if retained is not None:
+                db.execute("INSERT INTO reviewed_drop_valuations VALUES (?,?,?)",(event_key,*retained))
             return "pending"
+
+    def drop_valuation(self,event_key):
+        """Read the immutable valuation captured with the original proposal."""
+        with self.transaction() as db:
+            row=db.execute("SELECT digest,record_json FROM reviewed_drop_valuations WHERE event_key=?",(event_key,)).fetchone()
+        if row is None:
+            return None
+        if hashlib.sha256(row[1].encode()).hexdigest()!=row[0]:
+            raise ValueError("Drop valuation integrity mismatch")
+        return json.loads(row[1])
 
     def correct(self,event_key,submitter,expected_revision,awards,policy_version,evidence_ref):
         """Retain every prior revision; only the original submitter may resubmit."""
