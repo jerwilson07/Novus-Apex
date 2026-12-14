@@ -132,3 +132,32 @@ class EventAttestationTests(unittest.IsolatedAsyncioTestCase):
             await service.decide(interaction,correct,1,"deny","Revoked")
         with ledger.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_actions").fetchone()[0],0)
+
+
+    async def test_future_approved_policy_needs_matching_current_primary(self):
+        from contributions_event_commands import EventDecisionCommands
+        from contributions_membership import MembershipSnapshot
+        from novus_roles import STAFF_IDS
+        key=self.store.retain(self.event,self.attestation,self.proof)
+        ledger=ReviewLedger(self.root/"decisions.sqlite3")
+        proposal="community:attendance:discord-event:42:10"
+        ledger.submit(proposal,10,"events",self.event.end_time,{10:20},"approved-fixture",key,attestor_id=99)
+        now=int(datetime.now(timezone.utc).timestamp())
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,"generated_at":now,"complete":True,
+             "roster":[{"wom_id":3,"rsn":"Main"}],"links":[{"wom_id":3,"discord_id":10,"primary":True}],
+             "active_discord_ids":[10],"trial_discord_ids":[],"ineligible_wom_ids":[]}
+        loader=AsyncMock(return_value=MembershipSnapshot(doc,now=now))
+        service=EventDecisionCommands(ledger,self.archive,loader,approved_policy_versions={"approved-fixture"})
+        member=Obj(id=98,bot=False,roles=[Obj(id=next(iter(STAFF_IDS)))])
+        interaction=Obj(id=123,guild_id=GUILD_ID,user=member,guild=Obj(fetch_member=AsyncMock(return_value=member)))
+        with self.assertRaises(ValueError):
+            await service.decide(interaction,proposal,1,"approve")
+        self.assertEqual(ledger.totals(10)["points"],0)
+        doc["roster"][0]["wom_id"]=1
+        doc["links"][0]["wom_id"]=1
+        loader.return_value=MembershipSnapshot(doc,now=now)
+        self.assertEqual(await service.decide(interaction,proposal,1,"approve"),"approved")
+        self.assertEqual(ledger.totals(10)["points"],20)
+        with self.assertRaises(ValueError):
+            await service.decide(interaction,proposal,1,"approve")
+        self.assertEqual(ledger.totals(10)["points"],20)
