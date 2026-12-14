@@ -1908,22 +1908,19 @@ def is_council_or_founder(i):
  if not i.guild or not isinstance(i.user,discord.Member):return False
  return any(role.id in COUNCIL_IDS for role in i.user.roles)
 
-class RulesModal(LoggedModal,title="✦ NOVUS | PB Rules"):
- def __init__(self):
-  super().__init__(timeout=300)
-  self.add_item(ui.TextDisplay(
-   "**1. Eligibility**\nPBs must be achieved during your Novus membership.\n\n"
-   "**2. Team Composition**\nAll participants must be Novus members at the time of completion.\n\n"
-   "**3. Member Departures**\nGroup PBs remain valid while a majority of the original team remains in Novus.\n\n"
-   "**4. Precise Timing**\nEnable precise timing in-game. All times are rounded to the nearest 0.6-second game tick using the displayed time.\n\n"
-   "**5. Raid Timing**\nUse overall completion time, except Normal Mode ToB, which uses total room time.\n\n"
-   "**6. Proof Requirements**\nFull-screen screenshots must show the completion time, RSN, run date and all participants, where applicable. Loot-room raid scoreboards are accepted if all required details are visible.\n\n"
-   "**7. Scoring**\n1st: 5 pts  |  2nd: 3 pts  |  3rd: 1 pt\n\n"
-   "**8. Verification**\nAll submissions require staff approval. Insufficient or misleading proof may result in rejection or removal."
-  ))
+PB_RULES_TEXT=(
+ "**1. Eligibility**\nPBs must be achieved during your Novus membership.\n\n"
+ "**2. Team Composition**\nAll participants must be Novus members at the time of completion.\n\n"
+ "**3. Member Departures**\nGroup PBs remain valid while a majority of the original team remains in Novus.\n\n"
+ "**4. Precise Timing**\nEnable precise timing in-game. All times are rounded to the nearest 0.6-second game tick using the displayed time.\n\n"
+ "**5. Raid Timing**\nUse overall completion time, except Normal Mode ToB, which uses total room time.\n\n"
+ "**6. Proof Requirements**\nFull-screen screenshots must show the completion time, RSN, run date and all participants, where applicable. Loot-room raid scoreboards are accepted if all required details are visible.\n\n"
+ "**7. Scoring**\n1st: 5 pts  |  2nd: 3 pts  |  3rd: 1 pt\n\n"
+ "**8. Verification**\nAll submissions require staff approval. Insufficient or misleading proof may result in rejection or removal."
+)
 
- async def on_submit(self,i):
-  await i.response.defer(ephemeral=True)
+async def show_pb_rules(i):
+ await i.response.send_message(PB_RULES_TEXT,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
 
 def top10_standings_parts(points,guild_id,*,text_limit=4000,title=PB_TOP10_TITLE):
@@ -2031,7 +2028,7 @@ class Home(PBLayoutView):
   async def open_boss(i):
    await i.response.send_modal(BossSubmitModal())
   async def open_rules(i):
-   await i.response.send_modal(RulesModal())
+   await show_pb_rules(i)
   raid_submit.callback=open_raid
   boss_submit.callback=open_boss
   rules.callback=open_rules
@@ -3425,7 +3422,7 @@ class RaidBrowser(PBLayoutView):
   async def open_submit(i):
    await i.response.send_modal(RaidSubmitModal(activity))
   async def open_rules(i):
-   await i.response.send_modal(RulesModal())
+   await show_pb_rules(i)
   async def open_bosses(i):
    await i.response.edit_message(view=await Browser.make(self.g,"Bosses",0))
 
@@ -3495,7 +3492,7 @@ class Browser(PBLayoutView):
   async def open_submit(i):
    await i.response.send_modal(BossSubmitModal())
   async def open_rules(i):
-   await i.response.send_modal(RulesModal())
+   await show_pb_rules(i)
   submit.callback=open_submit
   rules.callback=open_rules
   shortcuts.add_item(submit)
