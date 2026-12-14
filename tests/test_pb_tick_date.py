@@ -21,3 +21,19 @@ class TickDateTests(unittest.TestCase):
   today=date(2026,12,14)
   self.assertEqual(unique_eligible_date("2026-10-21",date.min,today),"2026-10-21")
   self.assertIsNone(unique_eligible_date("2027-01-01",date.min,today))
+
+
+class RulesDisplayTests(unittest.IsolatedAsyncioTestCase):
+ async def test_rules_are_private_and_read_only(self):
+  from types import SimpleNamespace
+  from unittest.mock import AsyncMock
+  from bot import PB_RULES_TEXT,show_pb_rules
+  response=SimpleNamespace(send_message=AsyncMock())
+  await show_pb_rules(SimpleNamespace(response=response))
+  response.send_message.assert_awaited_once()
+  args,kwargs=response.send_message.await_args
+  self.assertEqual(args,(PB_RULES_TEXT,))
+  self.assertTrue(kwargs["ephemeral"])
+  self.assertTrue(PB_RULES_TEXT.startswith("**1. Eligibility**"))
+  self.assertLessEqual(len(PB_RULES_TEXT),2000)
+  self.assertNotIn("November 7",PB_RULES_TEXT)
