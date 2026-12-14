@@ -1,0 +1,61 @@
+import tempfile
+import unittest
+from pathlib import Path
+from datetime import datetime,timezone,timedelta
+from types import SimpleNamespace as Obj
+from unittest.mock import AsyncMock
+from dataclasses import replace
+import discord
+from contributions_event_source import StaffEventAttestation,queue_scheduled_event
+from contributions_membership import MembershipSnapshot
+from contributions_policy import GUILD_ID
+from contributions_review_ledger import ReviewLedger
+from novus_roles import STAFF_IDS
+
+class EventSourceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ledger=ReviewLedger(Path(tmp.name)/"ledger.sqlite3")
+        self.now=datetime(2026,12,14,15,tzinfo=timezone.utc)
+        self.snapshot=MembershipSnapshot({"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+            "generated_at":int(self.now.timestamp()),"complete":True,
+            "roster":[{"wom_id":1,"rsn":"Main"},{"wom_id":2,"rsn":"Alt"},{"wom_id":3,"rsn":"Trial"},{"wom_id":4,"rsn":"Staff"}],
+            "links":[{"wom_id":1,"discord_id":10,"primary":True},{"wom_id":2,"discord_id":10,"primary":False},
+                     {"wom_id":3,"discord_id":20,"primary":True},{"wom_id":4,"discord_id":99,"primary":True}],
+            "active_discord_ids":[10,99],"trial_discord_ids":[20],"ineligible_wom_ids":[]},now=int(self.now.timestamp()))
+        self.event=Obj(id=42,guild_id=GUILD_ID,status=discord.EventStatus.completed,
+            start_time=self.now-timedelta(hours=4),end_time=self.now-timedelta(hours=1),
+            description="GEOTW week 2026-12-07\nHost: <@10>",creator_id=555,name="Novus | Group PvM",location="OSRS | W346")
+        self.guild=Obj(id=GUILD_ID,fetch_member=AsyncMock(return_value=Obj(id=99,bot=False,roles=[Obj(id=next(iter(STAFF_IDS)))])),
+                       fetch_scheduled_event=AsyncMock(return_value=self.event))
+        self.attestation=StaffEventAttestation(42,99,(1,2,3,4),1,"staff:event:42",True)
+
+    async def queue(self,attestation=None):
+        return await queue_scheduled_event(self.guild,self.ledger,self.snapshot,attestation or self.attestation,
+                    launch_at=self.now-timedelta(days=10),raider_bot_id=555,now=self.now)
+
+    async def test_completed_event_attendance_and_host_with_no_double_credit(self):
+        result=await self.queue()
+        self.assertEqual([(r["discord_id"],r["points"]) for r in result["queued"]],[(10,20),(20,20),(10,30)])
+        self.assertEqual(result["held"],[{"wom_id":4,"reason":"independent staff attestation required"}])
+        self.assertEqual(await self.queue(),result)
+        self.assertEqual(self.ledger.totals(10)["points"],0)
+
+    async def test_scheduled_cancelled_or_wrong_creator_never_awarded(self):
+        for status in (discord.EventStatus.scheduled,discord.EventStatus.cancelled):
+            self.event.status=status
+            with self.assertRaises(ValueError):
+                await self.queue()
+        self.event.status=discord.EventStatus.completed
+        self.event.creator_id=123
+        with self.assertRaises(ValueError):
+            await self.queue()
+        self.assertEqual(self.ledger.totals(10)["points"],0)
+
+    async def test_unverified_history_and_revoked_staff(self):
+        self.assertEqual((await self.queue(replace(self.attestation,membership_at_event_verified=False)))["status"],"needs_review")
+        self.guild.fetch_scheduled_event.assert_not_awaited()
+        self.guild.fetch_member.return_value.roles=[]
+        with self.assertRaises(PermissionError):
+            await self.queue()
