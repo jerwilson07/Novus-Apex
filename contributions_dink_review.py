@@ -63,7 +63,7 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
     recipient = snapshot.identity(evidence.recipient_wom_id, now=now)
     if recipient is None or not recipient.eligible_for_cp():
         return hold("recipient unresolved")
-    recipient_name = snapshot.roster[evidence.recipient_wom_id]
+    recipient_name = snapshot.account_names[evidence.recipient_wom_id]
     if normalize_rsn(observation.get("rsn")) != recipient_name:
         return hold("recipient name mismatch")
     if observation.get("party_status") == "conflicting":
@@ -82,12 +82,12 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
         seen_names.add(name)
         if wid is None:
             # A known WOM roster name cannot be declared an external guest.
-            if name in snapshot.roster.values():
+            if name in snapshot.account_names.values():
                 return hold("roster identity cannot be assumed guest")
             participants.append(Participant(name, None, True))
         else:
             identity = snapshot.identity(wid, now=now)
-            if identity is None or snapshot.roster.get(wid) != name:
+            if identity is None or snapshot.account_names.get(wid) != name:
                 return hold("party identity unresolved")
             participants.append(Participant(name, identity))
             recipient_seen |= wid == evidence.recipient_wom_id
