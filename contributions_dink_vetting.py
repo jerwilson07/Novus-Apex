@@ -152,10 +152,10 @@ class Schema2PilotRegistry:
         if not isinstance(snapshot,MembershipSnapshot):
             raise TypeError("Verified schema-2 membership required")
         self.snapshot=snapshot
-        self.by_name={name:wid for wid,name in snapshot.roster.items()}
+        self.by_name={name:wid for wid,name in snapshot.account_names.items()}
         self.registry=RegistrySnapshot({
             "generated_at":snapshot.generated_at,"complete":True,
-            "accounts":[{"rsn":snapshot.roster[wid],"wom_id":wid,
+            "accounts":[{"rsn":snapshot.account_names[wid],"wom_id":wid,
                          "discord_id":identity.discord_id,"active":True,"fingerprint":None}
                         for wid,identity in snapshot.identities.items()]
         },now=snapshot.generated_at)
