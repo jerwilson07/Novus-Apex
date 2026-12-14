@@ -200,15 +200,15 @@ class RankingSystemTests(unittest.TestCase):
         entry=CatalogueEntry(123,"fixture")
         quote=Quote(123,300000000,1000,1000)
         result=preview_drop(entry,quote,1,"Vecs",team,verified_party=True)
-        self.assertEqual(result["awards"],{MEMBER:67,MEMBER+1:67})
-        self.assertEqual(result["point_pool"],200)
+        self.assertEqual(result["awards"],{MEMBER:100,MEMBER+1:100})
+        self.assertEqual(result["point_pool"],300)
         result=preview_drop(entry,Quote(123,1200000000,1000,1000),1,"Vecs",team,verified_party=True)
-        self.assertEqual(result["awards"],{MEMBER:67,MEMBER+1:67})
-        self.assertEqual(result["point_pool"],200)
+        self.assertEqual(result["awards"],{MEMBER:250,MEMBER+1:250})
+        self.assertEqual(result["point_pool"],1200)
         self.assertEqual(preview_drop(entry,quote,1,"Vecs",team)["status"],"needs_review")
         self.assertEqual(preview_drop(entry,quote,1,"Vecs",team+[Participant("Unknown",None)],verified_party=True)["status"],"needs_review")
 
-    def test_shared_drop_cap_and_remainder(self):
+    def test_individual_drop_cap_and_remainder(self):
         from contributions_ranking_preview import Participant,preview_drop
         from contributions_valuation import CatalogueEntry,Quote
         entry=CatalogueEntry(123,"fixture")
@@ -216,8 +216,8 @@ class RankingSystemTests(unittest.TestCase):
         for count in range(1,7):
             team=[Participant(f"Player{i}",VerifiedIdentity(MEMBER+i,456+i,True)) for i in range(count)]
             result=preview_drop(entry,quote,1,"Player0",team,verified_party=True)
-            self.assertEqual(result["point_pool"],200)
-            self.assertEqual(sum(result["awards"].values()),200)
+            self.assertEqual(result["point_pool"],1500)
+            self.assertEqual(sum(result["awards"].values()),250*count)
             self.assertLessEqual(max(result["awards"].values())-min(result["awards"].values()),1)
             self.assertEqual(result,preview_drop(entry,quote,1,"Player0",list(reversed(team)),verified_party=True))
         result=preview_drop(entry,Quote(123,100000000,1000,1000),1,"Player0",team[:2],verified_party=True)
