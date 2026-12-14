@@ -12,6 +12,24 @@ from contributions_membership import fetch_membership, fetch_membership_https
 
 logger = logging.getLogger(__name__)
 
+class VolumeLease:
+    """Prevent overlapping recovery workers using the same persistent volume."""
+    def __init__(self,path):
+        import fcntl
+        self.fd=None
+        fd=os.open(path,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BaseException:
+            os.close(fd)
+            raise
+        self.fd=fd
+
+    def close(self):
+        if self.fd is not None:
+            fd,self.fd=self.fd,None
+            os.close(fd)
+
 class ReviewRuntime:
     def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60):
         if type(interval) is not int or not 15 <= interval <= 3600:
@@ -25,6 +43,7 @@ class ReviewRuntime:
         self.worker = worker
         self.interval = interval
         self.task = None
+        self.lease = None
         self.register_after = 0
         self.delivery_after = None
 
@@ -60,6 +79,11 @@ class ReviewRuntime:
         for view in self.controller.views.values():
             view.stop()
         self.controller.views.clear()
+        lease=getattr(self,"lease",None)
+        if lease is not None:
+            async with self.worker.lock:
+                lease.close()
+                self.lease=None
 
 def configured_runtime(bot, environ=None):
     """Explicit isolated-volume recovery mode. No approved scoring policies."""
@@ -88,6 +112,13 @@ def configured_runtime(bot, environ=None):
         return await asyncio.to_thread(fetch_membership,url,token)
     # Recovery-only permits processing previously committed decisions. It
     # cannot approve new awards because the allowlist is intentionally empty.
-    return ReviewRuntime(bot,ReviewLedger(directory/"review.sqlite3"),
-                         EvidenceArchive(directory/"proof.sqlite3"),
-                         load_membership=load,approved_policy_versions=())
+    lease=VolumeLease(directory/"review-runtime.lock")
+    try:
+        runtime=ReviewRuntime(bot,ReviewLedger(directory/"review.sqlite3"),
+                             EvidenceArchive(directory/"proof.sqlite3"),
+                             load_membership=load,approved_policy_versions=())
+        runtime.lease=lease
+        return runtime
+    except BaseException:
+        lease.close()
+        raise
