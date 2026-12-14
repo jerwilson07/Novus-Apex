@@ -11,6 +11,7 @@ from contributions_review_discord import DiscordReviewAdapter
 from contributions_review_delivery import ReviewDeliveryWorker
 from contributions_review_controller import ReviewController
 from contributions_event_notifications import EventNotificationWorker
+from contributions_ca_observation import observe_ca
 from contributions_published_competitions import observe_published_results,fetch_published_competitions_https
 from contributions_membership import fetch_membership, fetch_membership_https, fetch_apex_rank_https
 
@@ -35,7 +36,7 @@ class VolumeLease:
             os.close(fd)
 
 class ReviewRuntime:
-    def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60, event_notifications=False, weekly_observation=None):
+    def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60, event_notifications=False, weekly_observation=None, ca_observation=None):
         if type(interval) is not int or not 15 <= interval <= 3600:
             raise ValueError("Invalid review recovery interval")
         adapter = DiscordReviewAdapter(bot)
@@ -49,6 +50,8 @@ class ReviewRuntime:
         self.notification_after = ""
         self.weekly_observation=weekly_observation
         self.weekly_next=0
+        self.ca_observation=ca_observation
+        self.ca_next=0
         self.interval = interval
         self.task = None
         self.lease = None
@@ -82,6 +85,16 @@ class ReviewRuntime:
                     logger.info("CP weekly standings: %d new observations, %d conflicts",summary["observed"],summary["conflicts"])
             except Exception:
                 logger.warning("CP weekly standings unavailable; no points awarded")
+
+        ca=getattr(self,"ca_observation",None)
+        if ca is not None and time.monotonic()>=self.ca_next:
+            self.ca_next=time.monotonic()+900
+            try:
+                summary=await ca()
+                if summary["queued"] or summary["held"]:
+                    logger.info("CP CA evidence: %d draft proposals, %d held",summary["queued"],summary["held"])
+            except Exception:
+                logger.warning("CP CA evidence unavailable; no points awarded")
 
     async def run(self):
         await self.bot.wait_until_ready()
@@ -145,14 +158,18 @@ def configured_runtime(bot, environ=None):
             return await asyncio.to_thread(fetch_membership_https,url,token,expected_host=https_host)
         return await asyncio.to_thread(fetch_membership,url,token)
     weekly_enabled=env.get("CP_WEEKLY_OBSERVATION_ENABLED")=="true"
+    ca_enabled=env.get("CP_CA_OBSERVATION_ENABLED")=="true"
+    if weekly_enabled or ca_enabled:
+        from contributions_policy import utc
+        launch_at=utc(datetime.fromisoformat(env["CP_LAUNCH_AT"]))
+    if ca_enabled and not apex_host:
+        raise ValueError("Dedicated Apex rank evidence transport required for CA capture")
     if weekly_enabled:
         if not apex_host:
             raise ValueError("Dedicated Apex evidence transport required for weekly capture")
         weekly_url=env.get("CP_APEX_COMPETITIONS_HTTPS_URL","")
         if weekly_url!="https://"+apex_host+"/contributions/competitions":
             raise ValueError("Exact weekly evidence URL required")
-        from contributions_policy import utc
-        launch_at=utc(datetime.fromisoformat(env["CP_LAUNCH_AT"]))
     # Recovery-only permits processing previously committed decisions. It
     # cannot approve new awards because the allowlist is intentionally empty.
     lease=VolumeLease(directory/"review-runtime.lock")
@@ -161,11 +178,15 @@ def configured_runtime(bot, environ=None):
         async def observe_weekly():
             document=await asyncio.to_thread(fetch_published_competitions_https,weekly_url,apex_token,expected_host=apex_host)
             return await asyncio.to_thread(observe_published_results,ledger,document,now=int(time.time()),launch_at=launch_at)
+        async def observe_achievements():
+            snapshot=await load()
+            return await asyncio.to_thread(observe_ca,ledger,snapshot,now=int(time.time()),launch_at=launch_at)
         runtime=ReviewRuntime(bot,ledger,
                              EvidenceArchive(directory/"proof.sqlite3"),
                              load_membership=load,approved_policy_versions=(),
                              event_notifications=env.get("CP_EVENT_NOTIFICATION_RECOVERY_ENABLED")=="true",
-                             weekly_observation=observe_weekly if weekly_enabled else None)
+                             weekly_observation=observe_weekly if weekly_enabled else None,
+                             ca_observation=observe_achievements if ca_enabled else None)
         runtime.lease=lease
         return runtime
     except BaseException:
