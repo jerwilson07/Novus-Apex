@@ -55,6 +55,18 @@ def build(env):
     async def health(request):
         return web.Response(text="observation-only pilot")
     app.router.add_get("/health",health)
+    # Private pilot snapshots stay on its dedicated volume; never access Apex data.
+    async def backup_context(_app):
+        import asyncio
+        from novus_db_backup import run_backups
+        task=asyncio.create_task(run_backups([root/"dink_feed_tokens.sqlite3",
+            root/"dink_feed_observations.sqlite3"]),name="dink-db-backup")
+        try:
+            yield
+        finally:
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+    app.cleanup_ctx.append(backup_context)
     return app,port
 
 if __name__=="__main__":
@@ -63,6 +75,10 @@ if __name__=="__main__":
     logger.setLevel(logging.INFO)
     logger.addHandler(logging.StreamHandler())
     logger.propagate = False
+    backup_logger = logging.getLogger("novus.backup")
+    backup_logger.setLevel(logging.INFO)
+    backup_logger.addHandler(logging.StreamHandler())
+    backup_logger.propagate = False
     app,port=build(os.environ)
     logger.info("Dink pilot startup mode=%s", "observation-only" if os.environ.get("DINK_PILOT_ENABLED") == "true" else "disabled")
     # Query parameters contain credentials: application access logs must be disabled.
