@@ -2086,7 +2086,7 @@ class RulesModal(LoggedModal,title="✦ NOVUS | PB Rules"):
    "**3. Member Departures:** Group PBs remain valid provided the majority of the original team remains in Novus.\n\n"
    "**4. Precise Timing:** Enable precise timing in your in-game settings. Times that do not align with a 0.6-second game tick will be rounded to the nearest tick. If precise timing is disabled, the displayed time will be used for rounding.\n\n"
    "**5. Raid Timing:** Raid PBs are based on overall completion time, except for Normal Mode ToB, which uses total room time.\n\n"
-   "**6. Proof Requirements:** Full-screen screenshots must clearly display the completion time, RSN, date of completion and all participants, where applicable. Raid scoreboards may be used as supporting evidence.\n\n"
+   "**6. Proof Requirements:** Full-screen screenshots must clearly display the completion time, RSN, date of completion and all participants, where applicable. Full-screen screenshots showing the raid scoreboard in the loot room are also valid proof, provided all required details are visible.\n\n"
    "**7. Scoring:** First place earns 5 points, second place earns 3 points and third place earns 1 point.\n\n"
    "**8. Verification:** All submissions are subject to staff review. Insufficient or misleading evidence may result in rejection or removal."
   ))
