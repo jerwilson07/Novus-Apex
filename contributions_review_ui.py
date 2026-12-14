@@ -1,0 +1,138 @@
+"""Staged CP review UI. No registration, posting or awarding on import.
+
+The runtime adapter must bind bot-owned messages to durable ledger records and
+revalidate staff, evidence, membership, policy and revision at decision time.
+"""
+import discord
+from contributions_policy import GUILD_ID, DROPS_CHANNEL_ID, positive_int, utc
+from contributions_review_ledger import allocation, text
+from novus_brand_palette import BLUE
+from novus_emojis import NOVUS_CHECK
+from novus_roles import STAFF_IDS
+
+POINTS_FIELD = "Clan Points"
+
+def review_card(original, awards, *, reviewer_name=None, reviewed_at=None):
+    """Preserve drop evidence and use the shared cyan palette in both states."""
+    if not isinstance(original, discord.Embed):
+        raise TypeError("Original drop embed required")
+    allocation(awards)
+    card = original.copy()
+    card.colour = discord.Colour(BLUE)
+    for i in range(len(card.fields)-1, -1, -1):
+        if card.fields[i].name == POINTS_FIELD:
+            card.remove_field(i)
+    lines = [f"<@{did}> · {points:,} CP" for did, points in sorted(awards.items())]
+    value = "\n".join(lines)
+    if len(value) > 1024:
+        raise ValueError("Allocation requires a separate review layout")
+    if len(card.fields) >= 25:
+        raise ValueError("No space for CP allocation")
+    card.add_field(name=POINTS_FIELD, value=value, inline=False)
+    if reviewer_name is None:
+        card.set_footer(text="Pending Review")
+    else:
+        name = text(reviewer_name, 100, "reviewer display name").lstrip("@")
+        if not name or reviewed_at is None:
+            raise ValueError("Verified reviewer and timestamp required")
+        stamp = utc(reviewed_at)
+        card.set_footer(text=f"Approved by @{name} · {stamp:%b %d, %Y %H:%M} UTC")
+        title = card.title or "Drop"
+        if not title.startswith(NOVUS_CHECK):
+            card.title = f"{NOVUS_CHECK} {title}"
+    if len(card) > 6000 or len(card.title or "") > 256:
+        raise ValueError("Review embed exceeds Discord limits")
+    return card
+
+def staff_interaction(interaction, *, message_id, bot_id):
+    """Only existing Novus staff, on the exact bot-owned drop message."""
+    guild = interaction.guild
+    message = interaction.message
+    user = interaction.user
+    return (guild is not None and guild.id == GUILD_ID
+            and interaction.channel_id == DROPS_CHANNEL_ID
+            and message is not None and message.id == message_id
+            and message.author.id == bot_id
+            and not getattr(user, "bot", False)
+            and any(role.id in STAFF_IDS for role in getattr(user, "roles", ())))
+
+class DenialModal(discord.ui.Modal, title="Deny drop submission"):
+    reason = discord.ui.TextInput(label="Reason", style=discord.TextStyle.paragraph,
+                                  required=True, min_length=1, max_length=500)
+    def __init__(self, view, actor_id):
+        super().__init__(timeout=300)
+        self.review_view = view
+        self.actor_id = actor_id
+
+    async def on_submit(self, interaction):
+        if (interaction.user.id != self.actor_id
+                or not self.review_view.authorized(interaction)):
+            await interaction.response.send_message("You cannot review this submission.", ephemeral=True)
+            return
+        reason = str(self.reason.value).strip()
+        if not reason:
+            await interaction.response.send_message("A denial reason is required.", ephemeral=True)
+            return
+        await self.review_view.dispatch(interaction, "deny", reason)
+
+class DropReviewView(discord.ui.View):
+    """Persistent staff controls; injected handler is responsible for durable review."""
+    def __init__(self, *, message_id, bot_id, handler):
+        if not positive_int(message_id) or not positive_int(bot_id) or not callable(handler):
+            raise ValueError("Bound message and review handler required")
+        super().__init__(timeout=None)
+        self.message_id, self.bot_id, self.handler = message_id, bot_id, handler
+
+    def authorized(self, interaction):
+        return staff_interaction(interaction, message_id=self.message_id, bot_id=self.bot_id)
+
+    async def interaction_check(self, interaction):
+        if self.authorized(interaction):
+            return True
+        await interaction.response.send_message("Only authorized Novus staff may review this drop.", ephemeral=True)
+        return False
+
+    async def dispatch(self, interaction, decision, reason=""):
+        if not self.authorized(interaction):
+            await interaction.response.send_message("You cannot review this submission.", ephemeral=True)
+            return
+        # Never trust a button state as proof of pending review. Handler must use
+        # the bound ledger record and revision; no public interaction responses.
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await self.handler(interaction, decision, reason)
+
+    @discord.ui.button(label="Approve", style=discord.ButtonStyle.success, custom_id="novus:cp:approve")
+    async def approve(self, interaction, button):
+        await self.dispatch(interaction, "approve")
+
+    @discord.ui.button(label="Deny", style=discord.ButtonStyle.danger, custom_id="novus:cp:deny")
+    async def deny(self, interaction, button):
+        if not self.authorized(interaction):
+            await interaction.response.send_message("You cannot review this submission.", ephemeral=True)
+            return
+        await interaction.response.send_modal(DenialModal(self, interaction.user.id))
+
+def denial_dm(reason):
+    reason = text(reason, 500, "denial reason")
+    return "Your Novus drop submission was denied. No Clan Points were awarded.\n\nReason: " + reason
+
+async def render_approved(message, original, awards, *, reviewer_name, reviewed_at, committed_state):
+    """Use only after a committed approval; remove both buttons in the same edit."""
+    if committed_state != "approved":
+        raise ValueError("Committed approval required")
+    card = review_card(original, awards, reviewer_name=reviewer_name, reviewed_at=reviewed_at)
+    await message.edit(embed=card, view=None, allowed_mentions=discord.AllowedMentions.none())
+
+async def notify_denial(submitter, reason, *, committed_state):
+    """Private delivery only. No channel fallback, even if DMs are disabled.
+
+    Caller persists delivery status and retries as needed. The public card must
+    only be removed after its denial/evidence is durably recorded.
+    """
+    if committed_state != "denied":
+        raise ValueError("Committed denial required")
+    try:
+        await submitter.send(denial_dm(reason), allowed_mentions=discord.AllowedMentions.none())
+    except discord.HTTPException:
+        return "dm_failed"
+    return "dm_sent"
