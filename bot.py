@@ -38,12 +38,12 @@ BLUE=0x57B7FF
 PB_CARD_CYAN=0x00A8E1
 RED=0xD94A4A
 # Use the uploaded animation when present in the deployed repository.
-# PB_BANNER_URL can override this with another public GIF URL.
-PB_BANNER_GIF=Path(__file__).parent / "assets" / "novus_pb_banner.gif"
+# PB_BANNER_URL can override this with another public image URL.
+PB_BANNER_WEBP=Path(__file__).parent / "assets" / "Novus_Animated_Banner.webp"
 PB_BANNER_STATIC="https://raw.githubusercontent.com/jerwilson07/Novus-PB-Board/e56d115997dde7d1696ef4c535ce366da87ba84b/assets/novus_pb_banner.jpg"
-PB_BANNER_ANIMATED="https://raw.githubusercontent.com/jerwilson07/Novus-PB-Board/main/assets/novus_pb_banner.gif"
-PB_BANNER_URL=os.getenv("PB_BANNER_URL") or (PB_BANNER_ANIMATED if PB_BANNER_GIF.is_file() else PB_BANNER_STATIC)
-PB_DIRECTORY_DIVIDER_URL="https://raw.githubusercontent.com/jerwilson07/Novus-PB-Board/main/assets/pb-directory-divider.png"
+PB_BANNER_ANIMATED="https://raw.githubusercontent.com/jerwilson07/Novus-Apex/main/assets/Novus_Animated_Banner.webp"
+PB_BANNER_URL=os.getenv("PB_BANNER_URL") or (PB_BANNER_ANIMATED if PB_BANNER_WEBP.is_file() else PB_BANNER_STATIC)
+PB_DIRECTORY_DIVIDER_URL="https://raw.githubusercontent.com/jerwilson07/Novus-Apex/main/assets/pb-directory-divider.png"
 REGULAR_RAID_SIZES=("Solo","Duo","Trio","4-Man","5-Man")
 SHARED_SIZE_RAIDS=("The Fractured Archive","Theatre of Blood","Chambers of Xeric")
 RAIDS={
