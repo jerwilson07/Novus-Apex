@@ -113,14 +113,16 @@ def safe_dynamic_config(settings):
     return dict(settings)
 
 
-def fetch_registry(url,token):
-    """Private Railway network only; refuse redirects and proxy forwarding."""
+def fetch_private_document(url,token,*,endpoint):
+    """Fetch only a known private Sync endpoint; refuse redirects and proxies."""
+    if endpoint not in ("/ranking/registry","/contributions/membership"):
+        raise ValueError("Unknown registry endpoint")
     from urllib.parse import urlsplit
     from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
     parts=urlsplit(url)
     if (parts.scheme!="http" or not parts.hostname or not parts.hostname.endswith(".railway.internal")
             or parts.username or parts.password or parts.port!=8091
-            or parts.path!="/ranking/registry" or parts.query or parts.fragment):
+            or parts.path!=endpoint or parts.query or parts.fragment):
         raise ValueError("Expected private Sync registry URL")
     if not isinstance(token,str) or len(token)<43 or not token.isascii():
         raise ValueError("Registry bearer token required")
@@ -135,4 +137,9 @@ def fetch_registry(url,token):
         raw=response.read(1024*1024+1)
     if len(raw)>1024*1024:
         raise ValueError("Registry response too large")
-    return RegistrySnapshot(json.loads(raw))
+    from contributions_dink_receiver import unique_object, invalid_constant
+    return json.loads(raw,object_pairs_hook=unique_object,parse_constant=invalid_constant)
+
+
+def fetch_registry(url,token):
+    return RegistrySnapshot(fetch_private_document(url,token,endpoint="/ranking/registry"))
