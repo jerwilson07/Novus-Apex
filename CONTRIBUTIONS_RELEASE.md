@@ -79,3 +79,9 @@ The 200 CP cap applies to the whole GP-derived item reward before splitting, not
 - `contributions_review_discord.py` implements the staged Discord edit, private DM and exact-message removal operations for committed review jobs. It checks Novus guild, drops channel, Apex bot identity, message ownership and non-webhook ownership before editing/removing. Only Discord Unknown Message (10008) counts as an already-removed card.
 - The ledger persists the immutable GP valuation or fixed reward flag at message binding; approval re-renders from the original embed and allocation, with original evidence attachments, approved footer and no buttons. Missing valuation fails closed rather than guessing.
 - No channel deletion API or public denial fallback is used. Runtime interaction handler, persistent view registration, durable reviewer avatar metadata if required, scheduler, live proof ingestion and explicit activation still remain. This adapter is not registered or deployed by this staging change.
+
+
+## Dec 14: Persistent review interaction controller
+- `contributions_review_controller.py` re-registers current bound pending review views by message ID, in bounded pages, and skips missing archived evidence. Explicit runtime installation is required.
+- Review commits are serialized with delivery, use fresh Discord staff roles and (for approval) a fresh schema-2 membership snapshot, require a Council-approved policy version and preflight the complete approved card. Denial remains available without the membership service; no self-review or public response.
+- Remaining: runtime installation and recovery scheduling, trusted live membership transport, genuine Dink evidence and safe publication/binding, durable reviewer avatar metadata, reversal UI reconciliation and explicit activation. No live changes authorized by this staging work.
