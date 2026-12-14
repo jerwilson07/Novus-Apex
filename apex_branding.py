@@ -11,7 +11,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-DEFAULT_ACCENT = 0xEAC17B
+DEFAULT_ACCENT = 0xD2AA7A
 log = logging.getLogger(__name__)
 
 
