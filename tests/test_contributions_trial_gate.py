@@ -1,6 +1,6 @@
 import unittest
 from copy import deepcopy
-from contributions_ranking_preview import load_draft, preview_trial_approval
+from contributions_ranking_preview import load_draft, preview_trial_approval, preview_rank
 
 class TrialGateTests(unittest.TestCase):
     def preview(self,months=1,points=300,completed=True,verified=True,pathway="raid_trial",config=None):
@@ -34,3 +34,19 @@ class TrialGateTests(unittest.TestCase):
         self.assertEqual(rule["entry_icon"],"bronze_scimitar")
         self.assertTrue(rule["trial_points_eligible"])
         self.assertEqual(rule["deadline_policy"],"pending_council_alignment")
+
+    def test_injected_config_cannot_bypass_offline_flags(self):
+        for flag in ("observe","award","promote","discord_post"):
+            for value in (True,0,None):
+                with self.subTest(flag=flag,value=value):
+                    config=load_draft()
+                    config["activation"][flag]=value
+                    with self.assertRaises(ValueError): self.preview(config=config)
+                    with self.assertRaises(ValueError):
+                        preview_rank("duellist",1,300,verified_active=True,config=config)
+        config=load_draft()
+        config["approved"]=True
+        with self.assertRaises(ValueError): self.preview(config=config)
+        config=load_draft()
+        del config["activation"]
+        with self.assertRaises(ValueError): self.preview(config=config)

@@ -11,7 +11,14 @@ DRAFT_PATH=Path(__file__).with_name("contributions_ranking_draft.json")
 def load_draft(path=DRAFT_PATH):
     with open(path,encoding="utf-8") as handle:
         config=json.load(handle)
-    if config.get("approved") is not False or config.get("activation")!={"observe":False,"award":False,"promote":False,"discord_post":False}:
+    return validate_offline_config(config)
+
+def validate_offline_config(config):
+    """Enforce draft-only flags for both disk-loaded and injected configs."""
+    flags=config.get("activation") if isinstance(config,dict) else None
+    if (not isinstance(flags,dict) or set(flags)!={"observe","award","promote","discord_post"}
+            or any(value is not False for value in flags.values())
+            or config.get("approved") is not False):
         raise ValueError("Offline draft cannot activate live behavior")
     return config
 
@@ -28,7 +35,7 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     alts) is held for review rather than paying the same person twice.
     Caller must establish item eligibility and membership at time of drop.
     """
-    config=load_draft() if config is None else config
+    config=load_draft() if config is None else validate_offline_config(config)
     rules=config["drop"]
     unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_member"))
     if not all(positive_int(v) for v in (unit,minimum,cap,quantity)) or minimum>cap:
@@ -76,7 +83,7 @@ def preview_rank(rank,completed_months,points,*,verified_active=False,achievemen
     """Check a single rank gate; existing tenure rules remain Sync's authority.
     Staff approvals are never granted here. Null thresholds stay unresolved.
     """
-    config=load_draft() if config is None else config
+    config=load_draft() if config is None else validate_offline_config(config)
     gates=config["rank_gates"]+config["skill_gates"]
     gate=next((g for g in gates if g["rank"]==rank),None)
     if gate is None:
@@ -126,7 +133,7 @@ def preview_community_reward(activity,*,verified_active=False,verified_evidence=
     For competition, use one award per competition/member, replacing participation
     with winner credit rather than stacking. Boosts use one member/month key.
     """
-    config=load_draft() if config is None else config
+    config=load_draft() if config is None else validate_offline_config(config)
     rules=config["community"]
     if not verified_active or not verified_evidence:
         return {"status":"pending_evidence","points":0}
@@ -162,7 +169,7 @@ def preview_rank_transition(rank,*,held_at_launch=False,completed_months=None,
                             points=None,verified_active=False,achievement_verified=False,
                             ca_tier=None,raid_kc=None,config=None):
     """Read-only launch decision; never modify roles or treat missing evidence as zero."""
-    config=load_draft() if config is None else config
+    config=load_draft() if config is None else validate_offline_config(config)
     membership=[g["rank"] for g in config["rank_gates"]]
     skills=[g["rank"] for g in config["skill_gates"]]
     if rank not in membership+skills:
@@ -186,7 +193,7 @@ def preview_fixed_reward(item,*,historical=False,verified_active=False,
                          verified_evidence=False,already_awarded=False,
                          prior_item_award=False,config=None):
     """Offline preview; callers verify distinct drops and member-level award history."""
-    config=load_draft() if config is None else config
+    config=load_draft() if config is None else validate_offline_config(config)
     if item not in config["fixed_points"]:
         raise ValueError("Unknown fixed reward")
     transition=config["transition"]
@@ -208,7 +215,7 @@ def preview_fixed_reward(item,*,historical=False,verified_active=False,
 def preview_bingo_reward(*,verified_active=False,verified_contribution=False,
                          placement=None,mvp=False,already_awarded=False,config=None):
     """One base reward per member/event; MVP is an additional award."""
-    config=load_draft() if config is None else config
+    config=load_draft() if config is None else validate_offline_config(config)
     rules=config["community"]["bingo"]
     if not verified_active or not verified_contribution:
         return {"status":"pending_evidence","points":0}
@@ -224,7 +231,7 @@ def preview_bingo_reward(*,verified_active=False,verified_contribution=False,
 def preview_tournament_reward(*,verified_active=False,verified_participation=False,
                               won=False,already_awarded=False,config=None):
     """Default special tournament rewards; custom values require separate approval."""
-    config=load_draft() if config is None else config
+    config=load_draft() if config is None else validate_offline_config(config)
     rules=config["community"]["special_events"]
     if not verified_active or not verified_participation:
         return {"status":"pending_evidence","points":0}
@@ -296,7 +303,7 @@ def preview_trial_approval(pathway, completed_months, points, *,
                            verified_active_trial=False, pathway_completed=False,
                            config=None):
     """Offline conditional Council proposal; no roles or ledger writes."""
-    config=load_draft() if config is None else config
+    config=load_draft() if config is None else validate_offline_config(config)
     rule=config["trial_membership"]
     if rule["activation"] is not False or config.get("approved") is not False:
         raise ValueError("Trial proposal must remain offline")

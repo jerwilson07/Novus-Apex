@@ -1,5 +1,7 @@
 name: Novus Contributions checks
 on:
+  push:
+    branches: ['feature/ranking-system']
   pull_request:
     paths:
       - 'contributions_*.py'
