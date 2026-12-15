@@ -222,3 +222,39 @@ class TrialWindowTransportTests(unittest.TestCase):
             del doc["rank_evidence"][0][key]
         snap=MembershipSnapshot(doc,now=int(now.timestamp()))
         self.assertEqual(simulate_sync_snapshot(ContributionReports(ledger),snap,now=now)["members"][0]["status"],"missing_trial_evidence")
+
+
+class GrandfatheringComparisonTests(LaunchPreviewTests):
+    def test_comparison_retains_actual_rank_and_never_changes_roles(self):
+        from contributions_launch_preview import compare_grandfathering
+        preview=simulate_launch(self.reports,self.snapshot,[
+            MemberRankEvidence(10,"paladin",18),MemberRankEvidence(30,"duellist",2),
+            MemberRankEvidence(20,None,None)],now=self.now)
+        result=compare_grandfathering(preview)
+        self.assertFalse(result["approved"])
+        self.assertEqual(result["summary"]["members_compared"],2)
+        self.assertEqual(result["summary"]["trials_excluded"],1)
+        self.assertEqual(result["summary"]["members_affected_by_cap"],1)
+        self.assertEqual(result["summary"]["retain_current_distribution"]["paladin"],1)
+        self.assertEqual(result["summary"]["draft_cap_distribution"]["inquisitor"],1)
+        a,b=result["private_member_comparison"]
+        self.assertEqual(a["retain_current"],{"starting_rank":"paladin","next_rank":"templar"})
+        self.assertEqual(a["draft_cap"],{"starting_rank":"inquisitor","next_rank":"expert"})
+        self.assertEqual(a["reviewed_cp"],8000)
+        self.assertEqual(a["completed_months"],18)
+        self.assertFalse(b["affected_by_cap"])
+        self.assertTrue(all(not r["authorized_role_changes"] for r in result["private_member_comparison"]))
+        self.assertEqual(self.ledger.totals(10)["points"],8000)
+        self.assertEqual(preview["members"][0]["actual_rank"],"paladin")
+
+    def test_missing_evidence_excluded_and_unsafe_input_rejected(self):
+        from contributions_launch_preview import compare_grandfathering
+        preview=simulate_launch(self.reports,self.snapshot,[
+            MemberRankEvidence(10,"ascendant",None)],now=self.now)
+        result=compare_grandfathering(preview)
+        self.assertEqual(result["summary"]["missing_member_evidence"],2)
+        self.assertEqual(result["summary"]["members_compared"],0)
+        self.assertEqual(result["summary"]["members_affected_by_cap"],0)
+        preview["members"][0]["authorized_role_changes"]=["inquisitor"]
+        with self.assertRaises(ValueError):
+            compare_grandfathering(preview)

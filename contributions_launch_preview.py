@@ -164,3 +164,58 @@ async def simulate_with_diary(reports,snapshot,diary_cog,*,now=None):
     result=simulate_launch(reports,snapshot,[row for row,_ in values],now=now)
     result["summary"]["diary_lookup_failed_or_skipped"]=sum(held for _,held in values)
     return result
+
+
+def compare_grandfathering(launch_preview):
+    """Compare two unresolved launch policies on the same completed preview.
+
+    Retain actual membership ranks versus the existing draft Inquisitor cap.
+    Never infer missing roles, promote a trial, assign points or authorize edits.
+    Return private per-member rows and an aggregate safe for council discussion.
+    """
+    from collections import Counter
+    if (not isinstance(launch_preview,dict) or launch_preview.get("approved") is not False
+            or not isinstance(launch_preview.get("members"),list)):
+        raise ValueError("Unapproved cohort preview required")
+    config=load_draft()
+    ranks=[g["rank"] for g in config["rank_gates"]]
+    cap=config["transition"]["grandfather_membership_max_rank"]
+    if launch_preview.get("policy_version")!=config["version"] or cap not in ranks:
+        raise ValueError("Stale grandfathering preview")
+    rows=[]
+    seen=set()
+    retained,limited=Counter(),Counter()
+    unresolved=trials=affected=0
+    def next_rank(rank):
+        index=ranks.index(rank)
+        return ranks[index+1] if index+1<len(ranks) else None
+    for row in launch_preview["members"]:
+        did=row.get("discord_id")
+        if not positive_int(did) or did in seen or row.get("authorized_role_changes")!=[]:
+            raise ValueError("Ambiguous or authorized migration input")
+        seen.add(did)
+        if row.get("membership")=="trial":
+            trials+=1
+            continue
+        if row.get("membership")!="member":
+            raise ValueError("Invalid membership category")
+        actual=row.get("actual_rank")
+        if row.get("status")!="member_preview" or actual not in ranks:
+            unresolved+=1
+            continue
+        capped=ranks[min(ranks.index(actual),ranks.index(cap))]
+        changed=capped!=actual
+        affected+=int(changed)
+        retained[actual]+=1
+        limited[capped]+=1
+        rows.append({"discord_id":did,"actual_rank":actual,
+            "retain_current":{"starting_rank":actual,"next_rank":next_rank(actual)},
+            "draft_cap":{"starting_rank":capped,"next_rank":next_rank(capped)},
+            "affected_by_cap":changed,"reviewed_cp":row["reviewed_cp"],
+            "completed_months":row["completed_months"],"authorized_role_changes":[]})
+    return {"approved":False,"policy_version":config["version"],"draft_cap":cap,
+        "summary":{"members_compared":len(rows),"trials_excluded":trials,
+            "missing_member_evidence":unresolved,"members_affected_by_cap":affected,
+            "retain_current_distribution":{r:retained[r] for r in ranks},
+            "draft_cap_distribution":{r:limited[r] for r in ranks}},
+        "private_member_comparison":rows,"authorized_role_changes":[]}
