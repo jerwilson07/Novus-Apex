@@ -63,10 +63,13 @@ logger = logging.getLogger("Novus Apex")
 
 def native_diary_owner(topic):
     match=re.fullmatch(r"novus-native-ticket:v1:pvm-diary:([1-9][0-9]*)",topic or "")
+    if not match:
+        match=re.fullmatch(r"Novus Ticket \| PvM Diary Application \| Owner: <@([1-9][0-9]{16,19})>",topic or "")
     return int(match.group(1)) if match else None
 
 def native_diary_marker(topic):
-    return (topic or "").startswith("novus-native-ticket:")
+    # Malformed native markers must not fall through to legacy ticket handling.
+    return (topic or "").startswith(("novus-native-ticket:","Novus Ticket |"))
 
 def native_diary_receipt(message,channel_id,member_id,*,public=False):
     # A user-authored message or copied topic is never a trusted handoff.
