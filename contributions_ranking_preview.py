@@ -313,30 +313,35 @@ def preview_member_progress(current_rank, completed_months, points, *,
     return result
 
 
-def preview_trial_approval(pathway, completed_months, points, *,
+def preview_trial_approval(pathway, completed_months, trial_points, *,
                            verified_active_trial=False, pathway_completed=False,
                            config=None):
-    """Offline conditional Council proposal; no roles or ledger writes."""
+    """Offline proposal. trial_points must be net reviewed current-episode CP."""
     config=load_draft() if config is None else validate_offline_config(config)
     rule=config["trial_membership"]
     if rule["activation"] is not False or config.get("approved") is not False:
         raise ValueError("Trial proposal must remain offline")
     if pathway not in rule["eligible_pathways"]:
         raise ValueError("Unknown trial pathway")
-    gate=next(g for g in config["rank_gates"] if g["rank"]==rule["approval_rank"])
+    required=rule.get("trial_points_required")
     if (verified_active_trial is not True
-            or type(completed_months) is not int or completed_months<0
-            or type(points) is not int or points<0
-            or type(gate["months"]) is not int or gate["months"]<0
-            or type(gate["points"]) is not int or gate["points"]<0
+            or rule.get("points_scope")!="verified_current_trial_window"
+            or rule.get("require_completed_months_from_trial_join") is not False
+            or rule.get("carry_approved_trial_points_to_member") is not True
+            or type(rule.get("graduation_cp_cost")) is not int or rule["graduation_cp_cost"]!=0
+            or type(trial_points) is not int or trial_points<0
+            or not positive_int(required)
             or type(pathway_completed) is not bool):
         return {"status":"pending_policy_or_evidence"}
-    months_remaining=max(0,gate["months"]-completed_months)
-    points_remaining=max(0,gate["points"]-points)
-    ready=not months_remaining and not points_remaining and pathway_completed
+    # Months are descriptive only. Graduation never consumes points.
+    months_remaining=0
+    points_remaining=max(0,required-trial_points)
+    ready=not points_remaining and pathway_completed
     return {"status":"review_required" if ready else "not_eligible",
             "current_rank":rule["entry_rank"],"target_rank":rule["approval_rank"],
             "months_remaining":months_remaining,"points_remaining":points_remaining,
+            "trial_points":trial_points,"required_trial_points":required,
+            "graduation_cp_cost":0,"carry_approved_trial_points_to_member":True,
             "pathway_completed":pathway_completed,"staff_approval_required":True,
             "deadline_policy":rule["deadline_policy"]}
 

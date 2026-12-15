@@ -267,3 +267,7 @@ Jeremy revised the drop rule to **250 CP per eligible person per unique drop, af
 
 ## Dec 15: Upper-rank approval wording
 - Templar, Sovereign and Ascendant now share the draft `staff` approval gate, matching the Council portal. All three continue to require manual review even when CP, tenure, CA and raid KC gates pass. No live staff permission changes, rank promotion or award activation. Other unresolved policy choices remain open.
+
+## Dec 15: Trial CP carryover and graduation preview
+- Website candidate uses 300 net approved CP earned in the verified current trial window, pathway completion and staff review; no additional minimum tenure. Graduation consumes zero CP. All approved CP and tenure are retained; changing membership status does not change the stable Discord-keyed ledger. Direct entry remains unresolved and the old general Duellist gate is not activated.
+- Offline launch preview now holds missing or expired trial windows rather than substituting lifetime CP. Current episode start and effective deadline must come from authoritative Sync evidence, including approved extensions. Exact timestamp transport and verified episode continuity still need integration. No live role changes, scoring, production deployments or permissions changed. All policy activation flags remain false.

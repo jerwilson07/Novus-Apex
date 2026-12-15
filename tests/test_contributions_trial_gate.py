@@ -9,7 +9,12 @@ class TrialGateTests(unittest.TestCase):
 
     def test_all_three_gates(self):
         self.assertEqual(self.preview()["status"],"review_required")
-        for kwargs in ({"months":0},{"points":299},{"completed":False}):
+        self.assertEqual(self.preview(months=0)["status"],"review_required")
+        self.assertEqual(self.preview(months=None)["status"],"review_required")
+        self.assertEqual(self.preview(points=450)["trial_points"],450)
+        self.assertEqual(self.preview(points=450)["graduation_cp_cost"],0)
+        self.assertTrue(self.preview(points=450)["carry_approved_trial_points_to_member"])
+        for kwargs in ({"points":299},{"completed":False}):
             self.assertEqual(self.preview(**kwargs)["status"],"not_eligible")
         self.assertTrue(self.preview()["staff_approval_required"])
 
@@ -17,7 +22,7 @@ class TrialGateTests(unittest.TestCase):
         config=load_draft()
         for pathway in config["trial_membership"]["eligible_pathways"]:
             self.assertEqual(self.preview(pathway=pathway)["target_rank"],"duellist")
-        next(g for g in config["rank_gates"] if g["rank"]=="duellist")["points"]=400
+        config["trial_membership"]["trial_points_required"]=400
         self.assertEqual(self.preview(config=config)["points_remaining"],100)
 
     def test_unknown_state_or_activation(self):

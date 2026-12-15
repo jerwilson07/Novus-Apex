@@ -22,6 +22,10 @@ class MemberRankEvidence:
     prestige_wom_id: int | None = None
     trial_pathway: str | None = None
     trial_pathway_completed: bool | None = None
+    # Must be independently verified current episode dates, including any
+    # authorized extension. Legacy Sync snapshots do not supply them yet.
+    trial_started_at: datetime | None = None
+    trial_deadline: datetime | None = None
 
 def simulate_launch(reports,snapshot,evidence,*,now=None):
     """Preview the Council draft for current eligible identities, without mutation.
@@ -52,17 +56,25 @@ def simulate_launch(reports,snapshot,evidence,*,now=None):
         base={"discord_id":did,"membership":"trial" if trial else "member",
               "reviewed_cp":points,"actual_rank":None if row is None else row.current_rank,
               "authorized_role_changes":[]}
-        if row is None or type(row.completed_months) is not int or row.completed_months<0:
+        if row is None or (not trial and (type(row.completed_months) is not int or row.completed_months<0)):
             results.append({**base,"status":"missing_evidence"})
             continue
         if trial:
             if row.trial_pathway not in config["trial_membership"]["eligible_pathways"] or type(row.trial_pathway_completed) is not bool:
                 results.append({**base,"status":"missing_trial_evidence","completed_months":row.completed_months,
-                                "trial_pathway":row.trial_pathway,"pathway_completed":None})
+                                "trial_pathway":row.trial_pathway,"pathway_completed":row.trial_pathway_completed})
                 continue
-            preview=preview_trial_approval(row.trial_pathway,row.completed_months,points,
+            try:
+                trial_points=reports.trial_window_points(did,snapshot,started_at=row.trial_started_at,
+                    deadline=row.trial_deadline,now=now)
+            except (TypeError,ValueError):
+                results.append({**base,"status":"missing_trial_window","completed_months":row.completed_months,
+                                "trial_pathway":row.trial_pathway,"pathway_completed":row.trial_pathway_completed})
+                continue
+            preview=preview_trial_approval(row.trial_pathway,row.completed_months,trial_points,
                 verified_active_trial=True,pathway_completed=row.trial_pathway_completed,config=config)
-            results.append({**base,"status":"trial_preview","trial":preview})
+            results.append({**base,"status":"trial_preview","trial":preview,
+                            "lifetime_cp_after_graduation":points})
             continue
         if (row.current_rank not in ranks or not isinstance(row.held_skill_ranks,tuple)
                 or len(set(row.held_skill_ranks))!=len(row.held_skill_ranks)

@@ -45,6 +45,30 @@ class ContributionReports:
                 target["categories"][row["category"]]={"lifetime":lifetime,"monthly":monthly}
         return totals
 
+    def trial_window_points(self, discord_id, snapshot, *, started_at, deadline, now=None):
+        """Net committed CP earned within the caller-verified current trial episode.
+
+        Start is inclusive; deadline is exclusive. No inferred dates, historical
+        as-of reconstruction, lifetime fallback or implicit deadline extension.
+        This read-only calculation uses current approved/reversed ledger state.
+        """
+        now=utc(now or datetime.now(timezone.utc))
+        if (not positive_int(discord_id) or discord_id not in self._eligible(snapshot,now)
+                or discord_id not in snapshot.active_trials):
+            raise PermissionError("Current verified trial required")
+        start,end=utc(started_at),utc(deadline)
+        if not start<=now<end:
+            raise ValueError("Current trial window unavailable or expired")
+        with self.ledger.transaction() as db:
+            row=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS points
+                FROM reviewed_points WHERE discord_id=? AND occurred_at>=?
+                AND occurred_at<? AND occurred_at<=?""",
+                (discord_id,stamp(start),stamp(end),stamp(now))).fetchone()
+        points=row["points"]
+        if type(points) is not int or points<0:
+            raise ValueError("Invalid net trial CP")
+        return points
+
     def profile(self, discord_id, snapshot, *, now=None, rank=None, completed_months=None,
                 ca_tier=None, raid_kc=None):
         now=utc(now or datetime.now(timezone.utc))

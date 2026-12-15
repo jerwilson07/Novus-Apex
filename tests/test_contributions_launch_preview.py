@@ -30,7 +30,9 @@ class LaunchPreviewTests(unittest.TestCase):
     def test_launch_cap_is_preview_not_role_change_and_trials_separate(self):
         result=simulate_launch(self.reports,self.snapshot,[
             MemberRankEvidence(10,"paladin",18,("challenger","master"),frozenset({"master_ca"})),
-            MemberRankEvidence(20,"squire",1,trial_pathway="raid_trial",trial_pathway_completed=True)
+            MemberRankEvidence(20,"squire",0,trial_pathway="raid_trial",trial_pathway_completed=True,
+                trial_started_at=datetime(2026,12,10,tzinfo=timezone.utc),
+                trial_deadline=datetime(2026,12,24,tzinfo=timezone.utc))
         ],now=self.now)
         a,b,c=result["members"]
         self.assertFalse(result["approved"])
@@ -40,9 +42,26 @@ class LaunchPreviewTests(unittest.TestCase):
         self.assertEqual(a["skills"]["challenger"]["status"],"grandfathered")
         self.assertEqual(a["skills"]["master"]["status"],"review_required")
         self.assertEqual(b["trial"]["status"],"review_required")
+        self.assertEqual(b["trial"]["trial_points"],300)
+        self.assertEqual(b["lifetime_cp_after_graduation"],300)
         self.assertEqual(c["status"],"missing_evidence")
         self.assertEqual(result["summary"]["proposed_launch_caps"],1)
         self.assertEqual(result["summary"]["missing_evidence"],1)
+
+    def test_lifetime_cp_cannot_substitute_for_current_trial_window(self):
+        row=MemberRankEvidence(20,"squire",0,trial_pathway="raid_trial",trial_pathway_completed=True)
+        self.ledger.submit("prior:1",20,"drops",datetime(2026,11,1,tzinfo=timezone.utc),
+                           {20:600},"test-policy","fixture")
+        self.ledger.decide("prior:1","approve:prior",99,"approve",1,staff_ids={99},
+                           active_recipient_ids={20},approved_policy_versions={"test-policy"})
+        result=simulate_launch(self.reports,self.snapshot,[row],now=self.now)["members"][1]
+        self.assertEqual(result["status"],"missing_trial_window")
+        self.assertEqual(result["reviewed_cp"],900)
+        row=replace(row,trial_started_at=self.now,trial_deadline=datetime(2026,12,28,tzinfo=timezone.utc))
+        result=simulate_launch(self.reports,self.snapshot,[row],now=self.now)["members"][1]
+        self.assertEqual(result["trial"]["trial_points"],300)
+        self.assertEqual(result["lifetime_cp_after_graduation"],900)
+        self.assertEqual(result["authorized_role_changes"],[])
 
     def test_prestige_requires_linked_account_and_staff_gate(self):
         evidence=MemberRankEvidence(10,"paladin",18,ca_tier="master",
@@ -81,7 +100,7 @@ class LaunchPreviewTests(unittest.TestCase):
         self.assertEqual(result["members"][0]["actual_rank"],"paladin")
         self.assertEqual(result["members"][0]["skills"]["challenger"]["status"],"grandfathered")
         self.assertEqual(result["members"][0]["next_gate"]["status"],"pending_policy_or_evidence")
-        self.assertEqual(result["members"][1]["status"],"missing_evidence")
+        self.assertEqual(result["members"][1]["status"],"missing_trial_evidence")
         self.assertEqual(result["members"][0]["authorized_role_changes"],[])
         with self.assertRaises(ValueError):
             simulate_sync_snapshot(self.reports,self.snapshot,now=self.now)

@@ -63,3 +63,34 @@ class ReportTests(unittest.TestCase):
             self.reports.standings(None,now=self.now)
         with self.assertRaises(ValueError):
             self.reports.standings(self.snapshot,now=datetime(2026,12,14,14,3,tzinfo=timezone.utc))
+
+    def test_trial_window_net_cp_and_full_membership_retains_balance(self):
+        start=datetime(2026,12,10,tzinfo=timezone.utc)
+        end=datetime(2026,12,24,tzinfo=timezone.utc)
+        self.award("prior_trial",datetime(2026,11,1,tzinfo=timezone.utc),{20:100})
+        self.award("start",start,{20:300})
+        self.award("extra",self.now,{20:150})
+        self.award("pending_trial",self.now,{20:500},decision=None)
+        self.award("denied_trial",self.now,{20:500},decision="deny")
+        self.award("reversed_trial",self.now,{20:500})
+        self.ledger.decide("reversed_trial","reverse:trial",98,"reverse",1,staff_ids={98},
+                           active_recipient_ids={20},reason="Correction")
+        self.assertEqual(self.reports.trial_window_points(20,self.snapshot,started_at=start,deadline=end,now=self.now),450)
+        self.assertEqual(self.reports.profile(20,self.snapshot,now=self.now)["lifetime"],550)
+        with self.assertRaises(ValueError):
+            self.reports.trial_window_points(20,self.snapshot,started_at=start,deadline=self.now,now=self.now)
+        with self.assertRaises(ValueError):
+            self.reports.trial_window_points(20,self.snapshot,started_at=None,deadline=end,now=self.now)
+        with self.assertRaises(PermissionError):
+            self.reports.trial_window_points(10,self.snapshot,started_at=start,deadline=end,now=self.now)
+        # Only membership status changes; the same stable Discord ID retains all CP.
+        full=MembershipSnapshot({"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+            "generated_at":int(self.now.timestamp()),"complete":True,
+            "roster":[{"wom_id":1,"rsn":"Main"},{"wom_id":2,"rsn":"Trial"},{"wom_id":3,"rsn":"Third"}],
+            "links":[{"wom_id":1,"discord_id":10,"primary":True},{"wom_id":2,"discord_id":20,"primary":True},
+                     {"wom_id":3,"discord_id":30,"primary":True}],
+            "active_discord_ids":[10,20,30],"trial_discord_ids":[],"ineligible_wom_ids":[]},
+            now=int(self.now.timestamp()))
+        result=self.reports.profile(20,full,now=self.now,rank="duellist",completed_months=0)
+        self.assertEqual((result["membership"],result["lifetime"]),("member",550))
+        self.assertEqual(result["rank_progress"]["next_requirements"]["points"]["remaining"],450)
