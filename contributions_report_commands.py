@@ -37,6 +37,27 @@ def profile_embed(profile):
     embed.set_footer(text="Approved contributions only")
     return embed
 
+def outstanding_rank_requirements(req):
+    """Show only unmet or unknown extra gates; CP and tenure are shown above."""
+    lines=[]
+    ca=req.get("ca")
+    if ca and ca.get("met") is not True:
+        current=ca.get("current")
+        lines.append(f"• {ca['required'].title()} Combat Achievements ({current.title() if current else 'unverified'})")
+    names={"cox_cm":"CoX CM","tob_hm":"ToB HM","toa_expert":"ToA Expert","tfa":"TFA"}
+    for key,raid in req.get("raids",{}).items():
+        if raid.get("remaining")==0:
+            continue
+        target=raid["required"]
+        current,remaining=raid.get("current"),raid.get("remaining")
+        if current is None or remaining is None:
+            lines.append(f"• {names[key]}: {target:,} KC required (unverified)")
+        else:
+            lines.append(f"• {names[key]}: {current:,}/{target:,} KC ({remaining:,} remaining)")
+    if req.get("approval_required"):
+        lines.append("• Staff approval")
+    return lines
+
 def rank_embed(profile,*,avatar_url=None):
     """One concise private dashboard. Never present a projected date as guaranteed."""
     def rank_name(value):
@@ -69,9 +90,13 @@ def rank_embed(profile,*,avatar_url=None):
             lines.append(pathway.replace("_"," ").title()+(" • Complete" if profile["trial_pathway_completed"] else " • Completion pending"))
         else:
             lines.append("Pathway awaiting verification")
-        lines.append("Staff approval required")
         lines.append("-# Retroactive credit is lifetime CP only.")
         embed.add_field(name="Next Rank • Full Membership",value="\n".join(lines),inline=False)
+        outstanding=[]
+        if not profile.get("trial_pathway_completed"):
+            outstanding.append("• Assigned trial pathway completion" if pathway else "• Trial pathway verification")
+        outstanding.append("• Staff approval")
+        embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding),inline=False)
     else:
         progress=profile.get("rank_progress") or {}
         if progress.get("status")=="preview" and progress.get("next_rank"):
@@ -80,15 +105,10 @@ def rank_embed(profile,*,avatar_url=None):
             lines=[f"{bar(cp['current'],cp['required'])} **{cp['current']:,}/{cp['required']:,} CP**",
                    f"{cp['remaining']:,} CP remaining",
                    f"Tenure: {tenure_req['current']}/{tenure_req['required']} months"]
-            if req.get("ca"):
-                ca=req["ca"]
-                lines.append(f"CA: {rank_name(ca['current'])} / {rank_name(ca['required'])}")
-            names={"cox_cm":"CoX CM","tob_hm":"ToB HM","toa_expert":"ToA Expert","tfa":"TFA"}
-            for key,raid in req.get("raids",{}).items():
-                lines.append(f"{names[key]}: {raid['current'] if raid['current'] is not None else '?'} / {raid['required']} KC")
-            if req.get("approval_required"):
-                lines.append("Staff approval required")
             embed.add_field(name="Next Rank • "+rank_name(progress["next_rank"]),value="\n".join(lines),inline=False)
+            outstanding=outstanding_rank_requirements(req)
+            if outstanding:
+                embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding),inline=False)
     embed.add_field(name="Estimated Promotion",value=profile["promotion_estimate"],inline=False)
     pace=profile.get("weekly_pace")
     if pace is not None:

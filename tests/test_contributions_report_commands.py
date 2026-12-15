@@ -78,3 +78,18 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         await service.rank(interaction)
         loader.assert_not_awaited()
         self.assertTrue(interaction.followup.send.call_args.kwargs["ephemeral"])
+
+    def test_outstanding_requirements_exclude_completed_gates(self):
+        from contributions_report_commands import outstanding_rank_requirements
+        req={"ca":{"current":"elite","required":"master","met":False},
+             "raids":{"cox_cm":{"current":18,"required":25,"remaining":7},
+                      "tob_hm":{"current":30,"required":25,"remaining":0},
+                      "toa_expert":{"current":None,"required":25,"remaining":None}},
+             "approval_required":True}
+        result="\n".join(outstanding_rank_requirements(req))
+        self.assertIn("Master Combat Achievements",result)
+        self.assertIn("7 remaining",result)
+        self.assertIn("unverified",result)
+        self.assertIn("Staff approval",result)
+        self.assertNotIn("ToB HM",result)
+        self.assertEqual(outstanding_rank_requirements({"ca":{"met":True},"raids":{"cox_cm":{"remaining":0}}}),[])
