@@ -405,7 +405,7 @@ class PBLayoutTests(unittest.TestCase):
         self.assertIn("### Trio", "\n".join(text_displays(boards[2])))
 
     def test_activity_browsers_use_blue_and_primary_boards_keep_champagne(self):
-        views=(bot.RaidBrowser(123,0,0,[]),bot.Browser(123,"Bosses",0,[("Standard",[])]))
+        views=(bot.RaidBrowser(123,0,0,[]),bot.Browser(123,"Bosses",list(bot.BOSSES).index("Vorkath"),[("Standard",[])]))
         for view in views:
             self.assertTrue(all(int(item.accent_colour)==bot.BLUE for item in view.children
                                 if isinstance(item,bot.ui.Container)))
