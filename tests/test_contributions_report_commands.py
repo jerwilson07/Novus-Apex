@@ -93,3 +93,21 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Staff approval",result)
         self.assertNotIn("ToB HM",result)
         self.assertEqual(outstanding_rank_requirements({"ca":{"met":True},"raids":{"cox_cm":{"remaining":0}}}),[])
+
+
+    def test_configured_rank_reports_disabled_and_requires_exact_scope(self):
+        from contributions_report_commands import configured_report_commands
+        from unittest.mock import patch
+        self.assertIsNone(configured_report_commands(GUILD_ID,{}))
+        env={"CP_RANK_REPORTS_ENABLED":"true","CP_APEX_EVIDENCE_HTTPS_HOST":"test.up.railway.app",
+            "CP_APEX_RANK_HTTPS_URL":"https://test.up.railway.app/contributions/rank-evidence",
+            "CP_APEX_EVIDENCE_HTTPS_TOKEN":"a"*64}
+        with patch("contributions_trial_projection.ReadOnlyLedger") as ledger:
+            for gid,config in ((GUILD_ID+1,env),(GUILD_ID,dict(env,CP_TRIAL_PROJECTION_TOKEN="a"*64)),
+                (GUILD_ID,dict(env,CP_APEX_RANK_HTTPS_URL="https://wrong.up.railway.app/contributions/rank-evidence"))):
+                with self.assertRaises(ValueError):
+                    configured_report_commands(gid,config)
+            with patch("os.path.ismount",return_value=False):
+                with self.assertRaises(ValueError):
+                    configured_report_commands(GUILD_ID,env)
+            ledger.assert_not_called()

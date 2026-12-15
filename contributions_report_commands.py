@@ -196,3 +196,35 @@ def install_report_commands(tree,service):
         await service.contributions(interaction,period)
     tree.add_command(app_commands.Command(name="rank",description="View your personal rank, tenure, Clan Points and promotion progress",callback=rank),guild=guild)
     tree.add_command(app_commands.Command(name="contributions",description="View the Novus Clan Points standings",callback=contributions),guild=guild)
+
+
+def configured_report_commands(guild_id,environ=None):
+    """Read-only reports can run without starting the award/recovery worker."""
+    import os
+    import re
+    from pathlib import Path
+    from contributions_trial_projection import ReadOnlyLedger
+    from contributions_membership import fetch_apex_rank_https
+    env=os.environ if environ is None else environ
+    if env.get("CP_RANK_REPORTS_ENABLED")!="true":
+        return None
+    host=env.get("CP_APEX_EVIDENCE_HTTPS_HOST","")
+    url=env.get("CP_APEX_RANK_HTTPS_URL","")
+    token=env.get("CP_APEX_EVIDENCE_HTTPS_TOKEN","")
+    if (guild_id!=GUILD_ID or not re.fullmatch(r"[a-z0-9-]+\.up\.railway\.app",host)
+            or url!="https://"+host+"/contributions/rank-evidence"
+            or not re.fullmatch(r"[0-9a-f]{64}",token)
+            or token in (env.get("CP_TRIAL_PROJECTION_TOKEN"),env.get("CP_MEMBERSHIP_HTTPS_TOKEN"),env.get("RANKING_REGISTRY_TOKEN"))):
+        raise ValueError("Dedicated rank evidence transport required")
+    root=Path("/data")
+    if not os.path.ismount(root) or (root/"clan_points").is_symlink():
+        raise ValueError("Existing persistent CP volume required")
+    reports=ContributionReports(ReadOnlyLedger(root/"clan_points"/"review.sqlite3"))
+    lock=asyncio.Lock()
+    async def load():
+        # Refuse a pileup rather than starting concurrent full-roster reads.
+        if lock.locked():
+            raise ValueError("Rank evidence busy")
+        async with lock:
+            return await asyncio.to_thread(fetch_apex_rank_https,url,token,expected_host=host)
+    return ReportCommands(reports,load)

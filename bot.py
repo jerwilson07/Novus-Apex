@@ -1012,6 +1012,14 @@ class PB(commands.Bot):
    for name in retired_commands:
     self.tree.remove_command(name,guild=guild)
    self.tree.copy_global_to(guild=guild)
+   if os.environ.get("CP_RANK_REPORTS_ENABLED")=="true":
+    try:
+     from contributions_report_commands import configured_report_commands,install_report_commands
+     service=configured_report_commands(GUILD_ID)
+     if service is not None:
+      install_report_commands(self.tree,service)
+    except Exception:
+     logging.warning("CP rank reports disabled: configuration unavailable")
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
 
