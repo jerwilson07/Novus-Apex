@@ -71,6 +71,9 @@ def rank_embed(profile,*,avatar_url=None):
     days=profile.get("trial_days")
     tenure=(f"{days} day"+("s" if days!=1 else "")+" in current trial" if days is not None else
             f"{months} completed month"+("s" if months!=1 else "") if months is not None else "Awaiting verification")
+    extra_days=profile.get("tenure_extra_days")
+    if extra_days is not None and months is not None:
+        tenure=f"{months} month"+("s" if months!=1 else "")+f", {extra_days} day"+("s" if extra_days!=1 else "")
     embed.add_field(name="Tenure",value=tenure,inline=True)
     embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**",inline=False)
     def bar(n,d):
@@ -105,6 +108,10 @@ def rank_embed(profile,*,avatar_url=None):
             lines=[f"{bar(cp['current'],cp['required'])} **{cp['current']:,}/{cp['required']:,} CP**",
                    f"{cp['remaining']:,} CP remaining",
                    f"Tenure: {tenure_req['current']}/{tenure_req['required']} months"]
+            if profile.get("tenure_eligible_on") and tenure_req["remaining"]:
+                from datetime import date
+                eligible_on=date.fromisoformat(profile["tenure_eligible_on"])
+                lines.append("Tenure eligible: "+eligible_on.strftime("%b %d, %Y").replace(" 0"," "))
             embed.add_field(name="Next Rank • "+rank_name(progress["next_rank"]),value="\n".join(lines),inline=False)
             outstanding=outstanding_rank_requirements(req)
             if outstanding:

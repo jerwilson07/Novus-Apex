@@ -27,6 +27,7 @@ class MemberRankEvidence:
     trial_episode_id: int | None = None
     trial_started_at: datetime | None = None
     trial_deadline: datetime | None = None
+    effective_tenure_date: object | None = None
 
 def simulate_launch(reports,snapshot,evidence,*,now=None):
     """Preview the Council draft for current eligible identities, without mutation.

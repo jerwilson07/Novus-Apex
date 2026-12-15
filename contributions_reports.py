@@ -145,6 +145,17 @@ class ContributionReports:
         profile.update(username=snapshot.account_names[snapshot.primary_wom_ids[discord_id]],
             current_rank=rank,completed_months=months)
         trial=profile["membership"]=="trial"
+        from contributions_tenure_dates import local_date,tenure_parts,anniversary
+        today=local_date(now)
+        effective_date=row.get("effective_tenure_date") if not trial else None
+        if effective_date is not None:
+            elapsed_months,days=tenure_parts(effective_date,today)
+            # A snapshot crossing midnight may use the prior day's completed
+            # months. Keep the authoritative snapshot gate until refreshed.
+            if elapsed_months==months:
+                profile["tenure_extra_days"]=days
+            else:
+                effective_date=None
         start=row.get("trial_started_at") if trial else None
         earliest=now-timedelta(days=28)
         if trial and start is not None:
@@ -202,6 +213,11 @@ class ContributionReports:
             req=progress["next_requirements"]
             cp=req["points"]["remaining"]
             months_remaining=req["tenure"]["remaining"]
+            tenure_weeks=months_remaining*30.4375/7
+            if effective_date is not None:
+                eligible_on=anniversary(effective_date,req["tenure"]["required"])
+                profile["tenure_eligible_on"]=eligible_on.isoformat()
+                tenure_weeks=max(0,(eligible_on-today).days)/7
             other=(req.get("ca") and req["ca"].get("met") is not True) or any(
                 r.get("remaining")!=0 for r in req.get("raids",{}).values())
             if other:
@@ -213,7 +229,7 @@ class ContributionReports:
             else:
                 # Completed calendar months do not specify an exact anniversary.
                 # Estimate conservatively from the remaining whole-month count.
-                weeks=max(1,ceil(max(cp/weekly if cp else 0,months_remaining*30.4375/7)))
+                weeks=max(1,ceil(max(cp/weekly if cp else 0,tenure_weeks)))
                 estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to eligibility"
                 if req["approval_required"]:
                     estimate+="; staff approval required"

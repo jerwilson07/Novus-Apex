@@ -104,7 +104,7 @@ class MembershipSnapshot:
             window_fields={"trial_episode_id","trial_started_at","trial_deadline"}
             for row in rows:
                 required={"discord_id","current_rank","completed_months","held_skill_ranks"}
-                optional={"trial_completed_months","trial_pathway","trial_pathway_completed","ca_tier","prestige_wom_id","raid_kc"} | window_fields
+                optional={"trial_completed_months","trial_pathway","trial_pathway_completed","ca_tier","prestige_wom_id","raid_kc"} | window_fields | {"effective_tenure_date"}
                 if not isinstance(row,dict) or not required<=set(row) or not set(row)<=required|optional:
                     raise ValueError("Invalid rank evidence row")
                 did,rank,months,held=(row[k] for k in ("discord_id","current_rank","completed_months","held_skill_ranks"))
@@ -116,6 +116,20 @@ class MembershipSnapshot:
                     raise ValueError("Ambiguous rank evidence")
                 if did in self.active_trials and months is not None:
                     raise ValueError("Trial tenure requires separate authoritative evidence")
+                effective_date=None
+                if "effective_tenure_date" in row:
+                    from datetime import date
+                    from contributions_tenure_dates import calendar_months,local_date
+                    raw=row["effective_tenure_date"]
+                    if did not in self.active_members or months is None or not isinstance(raw,str):
+                        raise ValueError("Effective tenure date requires verified full membership")
+                    try:
+                        effective_date=date.fromisoformat(raw)
+                        today=local_date(datetime.fromtimestamp(document["generated_at"],timezone.utc))
+                        if raw!=effective_date.isoformat() or calendar_months(effective_date,today)!=months:
+                            raise ValueError("Inconsistent tenure")
+                    except (TypeError,ValueError,OverflowError):
+                        raise ValueError("Invalid effective tenure date") from None
                 trial_months=row.get("trial_completed_months")
                 pathway=row.get("trial_pathway")
                 completed=row.get("trial_pathway_completed")
@@ -161,7 +175,8 @@ class MembershipSnapshot:
                 achievements=frozenset(("master_ca","grandmaster_ca") if tier=="grandmaster" else ("master_ca",) if tier=="master" else ())
                 parsed[did]={"current_rank":rank,"completed_months":trial_months if did in self.active_trials else months,
                              "held_skill_ranks":tuple(held),"trial_pathway":pathway,"trial_pathway_completed":completed,
-                             "ca_tier":tier,"prestige_wom_id":wid,"raid_kc":kc,"verified_achievements":achievements,**window}
+                             "ca_tier":tier,"prestige_wom_id":wid,"raid_kc":kc,"verified_achievements":achievements,**window,
+                             **({"effective_tenure_date":effective_date} if effective_date is not None else {})}
             if set(parsed)!=eligible:
                 raise ValueError("Incomplete rank evidence coverage")
             self.rank_evidence=parsed
