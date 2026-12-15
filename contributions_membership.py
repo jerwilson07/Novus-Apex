@@ -1,6 +1,7 @@
 """Strict reader for Sync's staged CP membership snapshot; no live calls or writes."""
 import time
-from contributions_policy import GUILD_ID, VerifiedIdentity, normalize_rsn, positive_int
+from datetime import datetime, timezone
+from contributions_policy import GUILD_ID, VerifiedIdentity, normalize_rsn, positive_int, utc
 
 GROUP_ID = 25802
 MAX_AGE_SECONDS = 120
@@ -99,9 +100,11 @@ class MembershipSnapshot:
             if not isinstance(rows,list):
                 raise ValueError("Invalid rank evidence")
             parsed={}
+            trial_episodes=set()
+            window_fields={"trial_episode_id","trial_started_at","trial_deadline"}
             for row in rows:
                 required={"discord_id","current_rank","completed_months","held_skill_ranks"}
-                optional={"trial_completed_months","trial_pathway","trial_pathway_completed","ca_tier","prestige_wom_id","raid_kc"}
+                optional={"trial_completed_months","trial_pathway","trial_pathway_completed","ca_tier","prestige_wom_id","raid_kc"} | window_fields
                 if not isinstance(row,dict) or not required<=set(row) or not set(row)<=required|optional:
                     raise ValueError("Invalid rank evidence row")
                 did,rank,months,held=(row[k] for k in ("discord_id","current_rank","completed_months","held_skill_ranks"))
@@ -116,7 +119,25 @@ class MembershipSnapshot:
                 trial_months=row.get("trial_completed_months")
                 pathway=row.get("trial_pathway")
                 completed=row.get("trial_pathway_completed")
-                if completed is not None and (completed is not True or pathway is None or trial_months is None):
+                has_window=bool(window_fields & row.keys())
+                window={}
+                if has_window:
+                    if (not window_fields<=row.keys() or did not in self.active_trials
+                            or pathway is None or not positive_int(row["trial_episode_id"])
+                            or row["trial_episode_id"] in trial_episodes):
+                        raise ValueError("Invalid or ambiguous current trial window")
+                    try:
+                        start=utc(datetime.fromisoformat(row["trial_started_at"]))
+                        deadline=utc(datetime.fromisoformat(row["trial_deadline"]))
+                        generated=datetime.fromtimestamp(document["generated_at"],timezone.utc)
+                        if not start<=generated<deadline:
+                            raise ValueError("Trial window not current at observation")
+                    except (TypeError,ValueError,OverflowError,OSError):
+                        raise ValueError("Invalid current trial timestamps") from None
+                    trial_episodes.add(row["trial_episode_id"])
+                    window={"trial_episode_id":row["trial_episode_id"],
+                            "trial_started_at":start,"trial_deadline":deadline}
+                if completed is not None and (completed is not True or pathway is None or (trial_months is None and not has_window)):
                     raise ValueError("Unverified trial completion")
                 tier=row.get("ca_tier")
                 wid=row.get("prestige_wom_id")
@@ -140,7 +161,7 @@ class MembershipSnapshot:
                 achievements=frozenset(("master_ca","grandmaster_ca") if tier=="grandmaster" else ("master_ca",) if tier=="master" else ())
                 parsed[did]={"current_rank":rank,"completed_months":trial_months if did in self.active_trials else months,
                              "held_skill_ranks":tuple(held),"trial_pathway":pathway,"trial_pathway_completed":completed,
-                             "ca_tier":tier,"prestige_wom_id":wid,"raid_kc":kc,"verified_achievements":achievements}
+                             "ca_tier":tier,"prestige_wom_id":wid,"raid_kc":kc,"verified_achievements":achievements,**window}
             if set(parsed)!=eligible:
                 raise ValueError("Incomplete rank evidence coverage")
             self.rank_evidence=parsed

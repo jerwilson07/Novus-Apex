@@ -216,3 +216,44 @@ class ApexEvidenceHTTPSTests(unittest.TestCase):
         with patch("contributions_membership.fetch_evidence_https",return_value=doc):
             with self.assertRaises(ValueError):
                 fetch_membership_https("https://"+host+"/contributions/membership",token,expected_host=host)
+
+
+class TrialWindowSnapshotTests(unittest.TestCase):
+    def document(self):
+        doc=fixture()
+        doc["rank_evidence"]=[
+            {"discord_id":11,"current_rank":"squire","completed_months":1,"held_skill_ranks":[]},
+            {"discord_id":12,"current_rank":None,"completed_months":None,"held_skill_ranks":[],
+             "trial_pathway":"raid_trial","trial_episode_id":7,
+             "trial_started_at":"1970-01-01T00:10:00+00:00",
+             "trial_deadline":"1970-01-01T00:30:00+00:00","trial_pathway_completed":True}]
+        return doc
+
+    def test_verified_episode_without_separate_tenure_gate(self):
+        snapshot=MembershipSnapshot(self.document(),now=1000)
+        row=snapshot.rank_evidence[12]
+        self.assertEqual(row["trial_episode_id"],7)
+        self.assertEqual(row["trial_started_at"].timestamp(),600)
+        self.assertEqual(row["trial_deadline"].timestamp(),1800)
+        self.assertTrue(row["trial_pathway_completed"])
+        self.assertIsNone(row["completed_months"])
+
+    def test_reject_incomplete_naive_future_or_expired_windows(self):
+        for key,value in (("trial_episode_id",True),("trial_started_at","1970-01-01T00:10:00"),
+                          ("trial_started_at","1970-01-01T00:25:00+00:00"),
+                          ("trial_deadline","1970-01-01T00:16:40+00:00")):
+            with self.subTest(key=key,value=value):
+                doc=self.document()
+                doc["rank_evidence"][1][key]=value
+                with self.assertRaises(ValueError):
+                    MembershipSnapshot(doc,now=1000)
+        doc=self.document()
+        del doc["rank_evidence"][1]["trial_deadline"]
+        with self.assertRaises(ValueError):
+            MembershipSnapshot(doc,now=1000)
+        doc=self.document()
+        doc["rank_evidence"][0].update(trial_episode_id=8,
+            trial_started_at="1970-01-01T00:10:00+00:00",
+            trial_deadline="1970-01-01T00:30:00+00:00",trial_pathway="raid_trial")
+        with self.assertRaises(ValueError):
+            MembershipSnapshot(doc,now=1000)

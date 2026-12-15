@@ -22,8 +22,9 @@ class MemberRankEvidence:
     prestige_wom_id: int | None = None
     trial_pathway: str | None = None
     trial_pathway_completed: bool | None = None
-    # Must be independently verified current episode dates, including any
-    # authorized extension. Legacy Sync snapshots do not supply them yet.
+    # Independently verified current episode dates, including any authorized
+    # extension. Legacy snapshots lacking exact dates remain pending.
+    trial_episode_id: int | None = None
     trial_started_at: datetime | None = None
     trial_deadline: datetime | None = None
 

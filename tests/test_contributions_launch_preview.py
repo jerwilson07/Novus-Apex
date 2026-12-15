@@ -189,3 +189,36 @@ class CohortDiaryPreviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result["approved"])
         self.assertTrue(all(not row["authorized_role_changes"] for row in result["members"]))
         self.assertEqual(ledger.totals(10)["points"],0)
+
+
+class TrialWindowTransportTests(unittest.TestCase):
+    def test_authenticated_window_supplies_current_episode_to_preview(self):
+        from contributions_launch_preview import simulate_sync_snapshot
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ledger=ReviewLedger(Path(tmp.name)/"trial.sqlite3")
+        now=datetime(2026,12,14,14,tzinfo=timezone.utc)
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(now.timestamp()),"complete":True,
+             "roster":[{"wom_id":2,"rsn":"Trial"}],
+             "links":[{"wom_id":2,"discord_id":20,"primary":True}],
+             "active_discord_ids":[],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+             "rank_evidence":[{"discord_id":20,"current_rank":None,"completed_months":None,
+                 "held_skill_ranks":[],"trial_pathway":"raid_trial","trial_pathway_completed":True,
+                 "trial_episode_id":7,"trial_started_at":"2026-12-10T15:00:00+00:00",
+                 "trial_deadline":"2026-12-24T15:00:00+00:00"}]}
+        for key,at,points in (("prior",datetime(2026,12,1,tzinfo=timezone.utc),500),("current",now,350)):
+            ledger.submit(key,20,"drops",at,{20:points},"test-policy","fixture")
+            ledger.decide(key,"approve:"+key,99,"approve",1,staff_ids={99},
+                active_recipient_ids={20},approved_policy_versions={"test-policy"})
+        snap=MembershipSnapshot(doc,now=int(now.timestamp()))
+        row=simulate_sync_snapshot(ContributionReports(ledger),snap,now=now)["members"][0]
+        self.assertEqual(row["trial"]["status"],"review_required")
+        self.assertEqual(row["trial"]["trial_points"],350)
+        self.assertEqual(row["lifetime_cp_after_graduation"],850)
+        self.assertEqual(row["authorized_role_changes"],[])
+        del doc["rank_evidence"][0]["trial_pathway_completed"]
+        for key in ("trial_episode_id","trial_started_at","trial_deadline"):
+            del doc["rank_evidence"][0][key]
+        snap=MembershipSnapshot(doc,now=int(now.timestamp()))
+        self.assertEqual(simulate_sync_snapshot(ContributionReports(ledger),snap,now=now)["members"][0]["status"],"missing_trial_evidence")
