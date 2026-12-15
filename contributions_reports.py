@@ -5,9 +5,9 @@ denied and reversed points are never counted as positive credit.
 """
 from datetime import datetime, timezone
 from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
-from contributions_policy import positive_int, month_bounds, stamp, utc
+from contributions_policy import GUILD_ID, positive_int, month_bounds, stamp, utc
 from contributions_review_ledger import ReviewLedger
-from contributions_ranking_preview import preview_member_progress
+from contributions_ranking_preview import load_draft, preview_member_progress
 import time
 
 class ContributionReports:
@@ -76,6 +76,29 @@ class ContributionReports:
         if type(points) is not int or points<0:
             raise ValueError("Invalid net trial CP")
         return points
+
+    def trial_notice_snapshot(self, discord_id, snapshot, *, episode_id, now=None):
+        """Read-only projection for the existing Sync pathway completion notice.
+
+        The caller supplies a fresh authenticated rank snapshot, not a member's
+        claims. Only the current episode can be displayed; no promotion decision.
+        """
+        now=utc(now or datetime.now(timezone.utc))
+        if not positive_int(episode_id) or discord_id not in self._eligible(snapshot,now):
+            raise ValueError("Current eligible trial episode required")
+        evidence=(snapshot.rank_evidence or {}).get(discord_id,{})
+        if evidence.get("trial_episode_id")!=episode_id:
+            raise ValueError("Trial episode mismatch")
+        points=self.trial_window_points(discord_id,snapshot,
+            started_at=evidence.get("trial_started_at"),deadline=evidence.get("trial_deadline"),now=now)
+        lifetime=self._totals(now).get(discord_id,{}).get("lifetime",0)
+        required=load_draft()["trial_membership"]["trial_points_required"]
+        if not positive_int(required) or not 0<=points<=lifetime:
+            raise ValueError("Inconsistent trial CP projection")
+        return {"guild_id":GUILD_ID,"discord_id":discord_id,"episode_id":episode_id,
+                "observed_at":int(now.timestamp()),"membership_observed_at":snapshot.generated_at,
+                "deadline":int(evidence["trial_deadline"].timestamp()),
+                "trial_points":points,"lifetime_points":lifetime,"required_trial_points":required}
 
     def profile(self, discord_id, snapshot, *, now=None, rank=None, completed_months=None,
                 ca_tier=None, raid_kc=None):

@@ -114,3 +114,24 @@ class ReportTests(unittest.TestCase):
         self.ledger.decide("new-kit","reverse:new-kit",97,"reverse",1,staff_ids={97},
                            active_recipient_ids={20},reason="Correction")
         self.assertEqual(self.reports.trial_window_points(20,self.snapshot,started_at=start,deadline=end,now=self.now),200)
+
+    def test_notice_projection_uses_exact_episode_and_separate_balances(self):
+        self.award("historical-cape",self.now,{20:100},category="cosmetics")
+        self.award("during-trial",self.now,{20:250})
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":2,"rsn":"Trial"}],
+             "links":[{"wom_id":2,"discord_id":20,"primary":True}],
+             "active_discord_ids":[],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+             "rank_evidence":[{"discord_id":20,"current_rank":None,"completed_months":None,
+                "held_skill_ranks":[],"trial_pathway":"raid_trial","trial_episode_id":7,
+                "trial_started_at":"2026-12-10T15:00:00+00:00",
+                "trial_deadline":"2026-12-24T15:00:00+00:00"}]}
+        snap=MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        result=self.reports.trial_notice_snapshot(20,snap,episode_id=7,now=self.now)
+        self.assertEqual((result["trial_points"],result["lifetime_points"],result["required_trial_points"]),(250,350,300))
+        self.assertEqual(result["membership_observed_at"],snap.generated_at)
+        with self.assertRaises(ValueError):
+            self.reports.trial_notice_snapshot(20,snap,episode_id=8,now=self.now)
+        with self.assertRaises(ValueError):
+            self.reports.trial_notice_snapshot(20,self.snapshot,episode_id=7,now=self.now)
