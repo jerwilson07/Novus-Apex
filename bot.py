@@ -978,6 +978,13 @@ class PB(commands.Bot):
     self._cp_review_runtime.start()
    except Exception:
     logging.warning("CP review runtime disabled: configuration unavailable")
+  if os.environ.get("CP_TRIAL_PROJECTION_ENABLED")=="true":
+   try:
+    from contributions_trial_projection import configured_projection
+    self._cp_trial_projection=configured_projection(self)
+    await self._cp_trial_projection.start()
+   except Exception:
+    logging.warning("CP trial projection disabled: configuration unavailable")
   # Back up only the existing database on the persistent volume.
   if Path(DBPATH).is_absolute() and Path(DBPATH).resolve().is_relative_to(Path('/data')) and os.path.ismount('/data'):
    from novus_db_backup import run_backups
@@ -1009,6 +1016,9 @@ class PB(commands.Bot):
   else:await self.tree.sync()
 
  async def close(self):
+  projection=getattr(self,"_cp_trial_projection",None)
+  if projection is not None:
+   await projection.close()
   cp_runtime=getattr(self,"_cp_review_runtime",None)
   if cp_runtime is not None:
    await cp_runtime.close()
