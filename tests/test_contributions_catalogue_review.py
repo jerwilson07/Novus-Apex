@@ -13,7 +13,7 @@ class CatalogueReconciliationTests(unittest.TestCase):
         self.assertEqual(Counter(r["review_state"] for r in review["unique_rows"]),
                          {"matching_drafts":30,"conflicting_floors":23,"missing_bot_floor":6})
         self.assertEqual(Counter(r["review_state"] for r in review["fixed_rows"]),
-                         {"matching_drafts":15,"missing_bot_reward":4})
+                         {"matching_drafts":16,"missing_bot_reward":3})
         self.assertEqual(review["valuation"]["maximum_points_per_person_per_drop"],250)
 
     def test_conflicting_values_and_unverified_ids_cannot_become_resolved(self):
@@ -43,7 +43,7 @@ class CatalogueReconciliationTests(unittest.TestCase):
         self.assertFalse(proposal["approved"])
         self.assertEqual(proposal["summary"],{
             "catalogue_rows":59,"item_variants":67,"component_decisions":9,
-            "floor_conflicts":23,"missing_bot_floors":6,"missing_fixed_rewards":4})
+            "floor_conflicts":23,"missing_bot_floors":6,"missing_fixed_rewards":3})
         self.assertEqual(len({r["research_item_id"] for r in proposal["items"]}),67)
         for r in proposal["items"]:
             self.assertFalse(r["encounter_verified"])

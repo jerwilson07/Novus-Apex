@@ -266,7 +266,8 @@
     "blorva": 200,
     "radiant oathplate": 200,
     "master ca": 250,
-    "grandmaster ca": 500
+    "grandmaster ca": 500,
+    "masori crafting kit": 50
   },
   "transition": {
     "grandfather": true,
@@ -291,7 +292,8 @@
       "blorva",
       "radiant oathplate",
       "master ca",
-      "grandmaster ca"
+      "grandmaster ca",
+      "masori crafting kit"
     ],
     "permanent_achievement_once_per_member": true,
     "ca_rewards_stack": true
@@ -323,7 +325,10 @@
     "notes": "Website candidate: verified current trial window, 300 net reviewed CP earned during that window, pathway completion and staff approval. No separate minimum tenure. All approved CP and tenure carry into full membership without a deduction or reset. Direct entry, deadline treatment and extensions remain subject to Council approval; no activation.",
     "trial_points_required": 300,
     "points_scope": "verified_current_trial_window",
-    "graduation_cp_cost": 0
+    "graduation_cp_cost": 0,
+    "retroactive_rewards_eligible_for_lifetime": true,
+    "retroactive_rewards_count_toward_trial_gate": false,
+    "undated_achievement_rewards_count_toward_trial_gate": false
   },
   "pb": {
     "placement_points": {

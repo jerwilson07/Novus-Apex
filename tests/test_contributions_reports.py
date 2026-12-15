@@ -94,3 +94,23 @@ class ReportTests(unittest.TestCase):
         result=self.reports.profile(20,full,now=self.now,rank="duellist",completed_months=0)
         self.assertEqual((result["membership"],result["lifetime"]),("member",550))
         self.assertEqual(result["rank_progress"]["next_requirements"]["points"]["remaining"],450)
+
+    def test_retroactive_unlocks_do_not_satisfy_trial_gate(self):
+        start=datetime(2026,12,10,tzinfo=timezone.utc)
+        end=datetime(2026,12,24,tzinfo=timezone.utc)
+        self.award("old-cape-claimed-today",self.now,{20:100},category="cosmetics")
+        self.award("ca-first-observed",self.now,{20:250},category="progression")
+        self.award("activity",self.now,{20:200})
+        self.assertEqual(self.reports.profile(20,self.snapshot,now=self.now)["lifetime"],550)
+        self.assertEqual(self.reports.trial_window_points(20,self.snapshot,started_at=start,deadline=end,now=self.now),200)
+        with self.assertRaises(ValueError):
+            self.ledger.submit("unverified",20,"cosmetics",self.now,{20:50},"test-policy","fixture",verified_unlock_acquisition=True)
+        self.ledger.submit("new-kit",20,"cosmetics",self.now,{20:50},"test-policy","dated-proof",
+                           attestor_id=98,verified_unlock_acquisition=True)
+        self.ledger.decide("new-kit","approve:new-kit",99,"approve",1,staff_ids={99},
+                           active_recipient_ids={20},approved_policy_versions={"test-policy"})
+        self.assertEqual(self.reports.profile(20,self.snapshot,now=self.now)["lifetime"],600)
+        self.assertEqual(self.reports.trial_window_points(20,self.snapshot,started_at=start,deadline=end,now=self.now),250)
+        self.ledger.decide("new-kit","reverse:new-kit",97,"reverse",1,staff_ids={97},
+                           active_recipient_ids={20},reason="Correction")
+        self.assertEqual(self.reports.trial_window_points(20,self.snapshot,started_at=start,deadline=end,now=self.now),200)

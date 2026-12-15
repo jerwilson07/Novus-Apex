@@ -74,6 +74,10 @@ class ReviewLedger:
                 PRIMARY KEY(event_key,discord_id,direction)
             )""")
 
+            db.execute("""CREATE TABLE IF NOT EXISTS reviewed_unlock_acquisitions (
+                event_key TEXT PRIMARY KEY REFERENCES reviewed_submissions(event_key),
+                revision INTEGER NOT NULL, acquired_at TEXT NOT NULL,
+                evidence_ref TEXT NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS reviewed_message_bindings (
                 event_key TEXT NOT NULL REFERENCES reviewed_submissions(event_key),
                 revision INTEGER NOT NULL, channel_id INTEGER NOT NULL,
@@ -244,7 +248,7 @@ class ReviewLedger:
         finally:
             db.close()
 
-    def submit(self,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref,*,attestor_id=None,drop_valuation=None):
+    def submit(self,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref,*,attestor_id=None,drop_valuation=None,verified_unlock_acquisition=False):
         """A replay cannot replace the original proposal or award any points."""
         event_key=identifier(event_key,160,"event key")
         if not positive_int(submitter) or category not in CATEGORIES:
@@ -254,6 +258,11 @@ class ReviewLedger:
             raise ValueError("Independent source attestor required")
         if proposal[2].startswith(("event-attestation:","competition-evidence:")) and attestor_id is None:
             raise ValueError("Event evidence requires recorded source attestor")
+        if type(verified_unlock_acquisition) is not bool:
+            raise ValueError("Explicit acquisition evidence flag required")
+        if verified_unlock_acquisition and (category not in ("cosmetics","progression")
+                or attestor_id is None):
+            raise ValueError("Independently attested acquisition evidence required")
         retained=None
         if drop_valuation is not None:
             if category!="drops" or not isinstance(drop_valuation,dict) or attestor_id is None:
@@ -280,6 +289,9 @@ class ReviewLedger:
                 saved=db.execute("SELECT digest,record_json FROM reviewed_drop_valuations WHERE event_key=?",(event_key,)).fetchone()
                 if (tuple(saved) if saved else None)!=retained:
                     raise ValueError("Conflicting drop valuation evidence")
+                acquisition=db.execute("SELECT revision,acquired_at,evidence_ref FROM reviewed_unlock_acquisitions WHERE event_key=?",(event_key,)).fetchone()
+                if (tuple(acquisition) if acquisition else None)!=((1,at,proposal[2]) if verified_unlock_acquisition else None):
+                    raise ValueError("Conflicting unlock acquisition evidence")
                 return old["state"]
             db.execute("INSERT INTO reviewed_submissions VALUES (?,?,?,?,'pending',1)",(event_key,submitter,category,at))
             db.execute("INSERT INTO reviewed_proposals VALUES (?,1,?,?,?)",(event_key,*proposal))
@@ -287,6 +299,8 @@ class ReviewLedger:
                 db.execute("INSERT INTO reviewed_source_attestors VALUES (?,?)",(event_key,attestor_id))
             if retained is not None:
                 db.execute("INSERT INTO reviewed_drop_valuations VALUES (?,?,?)",(event_key,*retained))
+            if verified_unlock_acquisition:
+                db.execute("INSERT INTO reviewed_unlock_acquisitions VALUES (?,1,?,?)",(event_key,at,proposal[2]))
             return "pending"
 
     def drop_valuation(self,event_key):
