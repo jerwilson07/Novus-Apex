@@ -13,6 +13,16 @@ from contributions_ranking_preview import Participant, load_draft, preview_drop
 from contributions_review_ledger import ReviewLedger, identifier, text
 from contributions_valuation import CatalogueEntry, Quote, quote_from_latest, WIKI_BASE
 from contributions_catalogue_review import preview_catalogue_entry
+from contributions_component_preview import dt2_component_entry
+
+def resolve_drop_entry(source_group,item_id,*,verified_encounter,encounter_name):
+    resolved=preview_catalogue_entry(source_group,item_id,verified_encounter=verified_encounter,
+        encounter_name=encounter_name)
+    if resolved["status"]=="component_valuation_unresolved" and source_group=="dt2":
+        entry=dt2_component_entry(item_id,encounter_name)
+        if entry is not None:
+            return {"status":"draft_component_preview","entry":entry}
+    return resolved
 
 @dataclass(frozen=True)
 class VerifiedDropEvidence:
@@ -127,7 +137,12 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
         record={"policy_version":config["version"],"policy_digest":hashlib.sha256(json.dumps(config,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest(),
                 "evidence_ref":proof,"source_group":_catalogue_group,
                 "source":evidence.source,"item_id":entry.item_id,"quantity":evidence.quantity,
-                "minimum_gp":entry.minimum_gp,"quote":{"source":WIKI_BASE+"/latest","item_id":quote.item_id,
+                "minimum_gp":entry.minimum_gp,"component_conversion":(
+                    {"completed_item_id":entry.completed_item_id,
+                     "share_numerator":entry.component_share.numerator,
+                     "share_denominator":entry.component_share.denominator,
+                     "deduction_gp":entry.component_deduction_gp}
+                    if entry.completed_item_id is not None else None),"quote":{"source":WIKI_BASE+"/latest","item_id":quote.item_id,
                 "gp":quote.gp,"high_time":quote.high_time,"low_time":quote.low_time},
                 "effective_gp":preview["effective_gp"],"team_size":len(participants),
                 "point_pool":preview["point_pool"],"per_person_cap":preview["per_person_cap"],
@@ -157,11 +172,12 @@ def queue_catalogued_drop(ledger,observation,evidence,snapshot,*,source_group,ve
         raise ValueError("Valid valuation clock required")
     if utc(evidence.occurred_at)<utc(launch_at):
         return {"status":"historical_excluded","awards":{}}
-    resolved=preview_catalogue_entry(source_group,evidence.item_id,
+    resolved=resolve_drop_entry(source_group,evidence.item_id,
                                      verified_encounter=verified_encounter,encounter_name=evidence.source)
     if resolved["entry"] is None:
         return {"status":"needs_review","reason":resolved["status"],"awards":{}}
-    quote=quote_from_latest(latest_prices,evidence.item_id,now)
+    entry=resolved["entry"]
+    quote=quote_from_latest(latest_prices,entry.completed_item_id or entry.item_id,now)
     if quote is None:
         return {"status":"needs_review","reason":"valuation unavailable or stale","awards":{}}
     return queue_draft_drop(ledger,observation,evidence,snapshot,resolved["entry"],quote,
@@ -190,7 +206,7 @@ async def queue_catalogued_drop_cached(ledger,observation,evidence,snapshot,*,pr
         return {"status":"needs_review","reason":"independent staff attestor required","awards":{}}
     if utc(evidence.occurred_at)<utc(launch_at):
         return {"status":"historical_excluded","awards":{}}
-    resolved=preview_catalogue_entry(source_group,evidence.item_id,
+    resolved=resolve_drop_entry(source_group,evidence.item_id,
                                      verified_encounter=verified_encounter,encounter_name=evidence.source)
     if resolved["entry"] is None:
         return {"status":"needs_review","reason":resolved["status"],"awards":{}}

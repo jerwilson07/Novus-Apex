@@ -18,6 +18,18 @@ CLOTH_FLOOR=50_000_000
 def _valid(quote,item_id):
     return isinstance(quote,Quote) and quote.item_id==item_id and type(quote.gp) is int and quote.gp>0
 
+def dt2_component_entry(item_id,encounter_name):
+    """Known draft DT2 conversions; caller must establish exact encounter."""
+    if type(item_id) is not int:
+        return None
+    if item_id in VESTIGES:
+        return CatalogueEntry(item_id,encounter_name,minimum_gp=VESTIGE_FLOOR,
+            completed_item_id=VESTIGES[item_id],component_deduction_gp=VESTIGE_DEDUCTION)
+    if item_id in AXE_COMPONENTS:
+        return CatalogueEntry(item_id,encounter_name,minimum_gp=AXE_FLOOR,
+            completed_item_id=AXE_ID,component_share=Fraction(1,4))
+    return None
+
 def component_value(item_id,quotes):
     """Return hypothetical effective GP or None for missing/mismatched prices.
 
@@ -26,13 +38,9 @@ def component_value(item_id,quotes):
     """
     if type(item_id) is not int or not isinstance(quotes,dict):
         return None
-    if item_id in VESTIGES:
-        ring_id=VESTIGES[item_id]
-        quote=quotes.get(ring_id)
-        return max(VESTIGE_FLOOR,quote.gp-VESTIGE_DEDUCTION) if _valid(quote,ring_id) else None
-    if item_id in AXE_COMPONENTS:
-        return value_entry(CatalogueEntry(item_id,"dt2",minimum_gp=AXE_FLOOR,
-            completed_item_id=AXE_ID,component_share=Fraction(1,4)),quotes.get(AXE_ID))
+    entry=dt2_component_entry(item_id,"dt2")
+    if entry is not None:
+        return value_entry(entry,quotes.get(entry.completed_item_id))
     if item_id==CLOTH_ID:
         gauntlets,bracelet=quotes.get(GAUNTLETS_ID),quotes.get(BRACELET_ID)
         if not _valid(gauntlets,GAUNTLETS_ID) or not _valid(bracelet,BRACELET_ID):

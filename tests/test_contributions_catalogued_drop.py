@@ -65,3 +65,29 @@ class CataloguedDropTests(unittest.TestCase):
         with self.ledger.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_drop_valuations").fetchone()[0],0)
+
+
+    def test_dt2_components_use_actual_completed_item_quotes(self):
+        from contributions_component_preview import VESTIGES,AXE_COMPONENTS,AXE_ID
+        for item,completed,price,expected in [
+                *[(v,r,120000000,115000000) for v,r in VESTIGES.items()],
+                *[(v,AXE_ID,400000000,100000000) for v in AXE_COMPONENTS],
+                (28285,VESTIGES[28285],20000000,50000000)]:
+            with self.subTest(item=item,price=price):
+                source="Verified DT2 encounter"
+                e=replace(self.evidence,event_id=f"component-{item}-{price}",source=source,item_id=item,
+                          party=(("main",1),))
+                obs=dict(self.obs,source=source,items=[{"id":item,"quantity":1}],party=["main"],reported_team_size=1)
+                prices={"data":{str(completed):{"high":price,"low":price,"highTime":999,"lowTime":998}}}
+                result=self.queue(observation=obs,evidence=e,source_group="dt2",latest_prices=prices)
+                self.assertEqual(result["status"],"pending")
+                val=self.ledger.drop_valuation(result["event_key"])
+                self.assertEqual(val["effective_gp"],expected)
+                self.assertEqual(val["quote"]["item_id"],completed)
+                self.assertEqual(val["quote"]["gp"],price)
+                self.assertEqual(val["component_conversion"]["completed_item_id"],completed)
+                self.assertEqual(result["awards"],{11:expected//1000000})
+                self.assertEqual(self.queue(observation=obs,evidence=e,source_group="dt2",latest_prices=prices),result)
+                self.assertEqual(self.queue(observation=obs,evidence=e,source_group="dt2",latest_prices={})["status"],"needs_review")
+                self.assertEqual(self.queue(observation=obs,evidence=e,source_group="cox",latest_prices=prices)["status"],"needs_review")
+        self.assertEqual(self.ledger.totals(11)["points"],0)
