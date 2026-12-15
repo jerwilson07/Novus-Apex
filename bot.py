@@ -39,6 +39,11 @@ TOP10_ACCENT=DEFAULT_ACCENT
 BLUE=NOVUS_BLUE
 PB_CARD_CYAN=NOVUS_BLUE
 RED=0xFF626A
+PB_RED_ACTIVITIES=frozenset(("Fight Caves","Inferno","Fortis Colosseum"))
+
+def pb_activity_accent(activity):
+ return RED if activity in PB_RED_ACTIVITIES else PB_CARD_CYAN
+
 # The canonical banner lives in Apex; never fall back to superseded artwork.
 REGULAR_RAID_SIZES=("Solo","Duo","Trio","4-Man","5-Man")
 SHARED_SIZE_RAIDS=("The Fractured Archive","Theatre of Blood","Chambers of Xeric")
@@ -2482,7 +2487,7 @@ class BossLeaderboard(PBLayoutView):
  def __init__(self,activity,blocks,*,omit=()):
   super().__init__(timeout=None)
 
-  accent=RED if activity in ("Inferno","Fortis Colosseum","Fight Caves") else BLUE
+  accent=pb_activity_accent(activity)
   # Keep the boss title and PBs in one native Discord container.
   # Up to two variants fit the Discord 10-child limit.
   panel=ui.Container(accent_colour=accent)
@@ -2538,7 +2543,7 @@ def compact_pb_card(activity, variant, results, *, guild_id, omit=()):
   lines.append(f"{card_rank_icon(rank,guild_id)} {evidence or time_label} · {public_members(r)}{fallback}")
  for position in range(len(results)+1,6):
   lines.append(f"-# {card_rank_icon(position,guild_id)} No record")
- panel=ui.Container(accent_colour=PB_CARD_CYAN)
+ panel=ui.Container(accent_colour=pb_activity_accent(activity))
  body=ui.TextDisplay("\n".join(lines))
  thumbnail=pb_boss_thumbnail(activity)
  if thumbnail is not None:
@@ -2649,12 +2654,12 @@ class RaidLeaderboard(PBLayoutView):
   compact=title_components+sum(7 if results else 3 for _,results in blocks)>40
   merge_title=show_title and compact and 2+sum(5 if results else 2 for _,results in blocks)>40
   if show_title and not merge_title:
-   heading=ui.Container(accent_colour=PB_CARD_CYAN)
+   heading=ui.Container(accent_colour=pb_activity_accent(activity))
    heading.add_item(ui.TextDisplay(title))
    self.add_item(heading)
 
   for index,(variant,results) in enumerate(blocks):
-   panel=ui.Container(accent_colour=PB_CARD_CYAN)
+   panel=ui.Container(accent_colour=pb_activity_accent(activity))
    subtitle=f"### {clean(variant)}"
    if not compact:
     panel.add_item(ui.TextDisplay(subtitle))
@@ -3367,7 +3372,7 @@ class RaidBrowser(PBLayoutView):
   variants=RAIDS[activity]
   variant=variants[variant_index]
 
-  panel=ui.Container(accent_colour=GOLD)
+  panel=ui.Container(accent_colour=pb_activity_accent(activity))
   panel.add_item(ui.TextDisplay(
    f"## NOVUS | {activity_icon(activity)}{clean(activity)}"
   ))
@@ -3414,7 +3419,7 @@ class RaidBrowser(PBLayoutView):
   variant_row.add_item(variant_select)
   panel.add_item(variant_row)
 
-  rankings=ui.Container(accent_colour=BLUE)
+  rankings=ui.Container(accent_colour=pb_activity_accent(activity))
   rankings.add_item(ui.TextDisplay(
    f"### {clean(variant)}"
   ))
@@ -3467,7 +3472,7 @@ class Browser(PBLayoutView):
   activities=CATS[cat]
   name=list(activities)[index]
 
-  panel=ui.Container(accent_colour=GOLD)
+  panel=ui.Container(accent_colour=pb_activity_accent(name))
   panel.add_item(ui.TextDisplay(
    f"## NOVUS | {clean(name)}"
   ))
@@ -3486,7 +3491,7 @@ class Browser(PBLayoutView):
   panel.add_item(tabs)
   panel.add_item(ui.Separator())
 
-  rankings=ui.Container(accent_colour=BLUE)
+  rankings=ui.Container(accent_colour=pb_activity_accent(name))
   for pos,(variant,results) in enumerate(blocks):
    if pos:
     rankings.add_item(ui.Separator())
