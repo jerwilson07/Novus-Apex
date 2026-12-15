@@ -404,6 +404,13 @@ class PBLayoutTests(unittest.TestCase):
         self.assertIn("Awakened", multi)
         self.assertIn("### Trio", "\n".join(text_displays(boards[2])))
 
+    def test_activity_browsers_use_blue_and_primary_boards_keep_champagne(self):
+        views=(bot.RaidBrowser(123,0,0,[]),bot.Browser(123,"Bosses",list(bot.BOSSES).index("Vorkath"),[("Standard",[])]))
+        for view in views:
+            self.assertTrue(all(int(item.accent_colour)==bot.BLUE for item in view.children
+                                if isinstance(item,bot.ui.Container)))
+        self.assertEqual(int(bot.Home().children[0].accent_colour),bot.TOP10_ACCENT)
+
     def test_gold_announcement_card_and_date(self):
         pb = record(id=81, pb_date="2026-11-08", ms=872600)
         previous = record(id=82, ms=885000)
@@ -685,6 +692,14 @@ class PBLayoutTests(unittest.TestCase):
                              if "CURRENT #1" in item)
         self.assertLess(submitted_index, current_index)
         self.assertIn("No approved record yet.", displayed[current_index])
+
+    def test_review_branding_tracks_status_without_permanent_panel_star(self):
+        for status,accent in (("pending",bot.BLUE),("awaiting_proof",bot.GOLD),
+                              ("approved",0x57B96C),("denied",bot.RED)):
+            with self.subTest(status=status):
+                panel=bot.Review(record(status=status)).children[0]
+                self.assertEqual(int(panel.accent_colour),accent)
+                self.assertTrue(panel.children[0].children[0].content.startswith("## NOVUS | PB REVIEW\n"))
 
     def test_review_comparison_and_approved_card(self):
         self.assertTrue(bot.Review(record(), record(ms=1000000)))

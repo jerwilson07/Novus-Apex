@@ -39,6 +39,17 @@ class CompactPBPreviewTests(unittest.TestCase):
   board=bot.RaidLeaderboard("Theatre of Blood",[("Trio",[])])
   self.assertTrue(all(card.accent_colour==0x00A8E1 for card in board.children))
 
+ def test_prestige_minigames_use_novus_red_on_all_boards(self):
+  for activity in ("Fight Caves","Inferno","Fortis Colosseum"):
+   with self.subTest(activity=activity):
+    card=bot.compact_pb_card(activity,"Standard",[],guild_id=bot.NOVUS_GUILD_ID)
+    self.assertEqual(card.accent_colour,bot.RED)
+    board=bot.BossLeaderboard(activity,[("Standard",[])])
+    self.assertEqual(board.children[0].accent_colour,bot.RED)
+    category=next(cat for cat,activities in bot.CATS.items() if activity in activities)
+    browser=bot.Browser(123,category,list(bot.CATS[category]).index(activity),[("Standard",[])])
+    self.assertTrue(all(item.accent_colour==bot.RED for item in browser.children if isinstance(item,bot.ui.Container)))
+
  def test_time_link_and_fallback(self):
   rows=self.rows([40200,42600])
   card=bot.compact_pb_card("Vorkath","Standard",rows,guild_id=bot.NOVUS_GUILD_ID,omit=(2,))

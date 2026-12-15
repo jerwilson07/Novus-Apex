@@ -39,6 +39,11 @@ TOP10_ACCENT=DEFAULT_ACCENT
 BLUE=NOVUS_BLUE
 PB_CARD_CYAN=NOVUS_BLUE
 RED=0xFF626A
+PB_RED_ACTIVITIES=frozenset(("Fight Caves","Inferno","Fortis Colosseum"))
+
+def pb_activity_accent(activity):
+ return RED if activity in PB_RED_ACTIVITIES else PB_CARD_CYAN
+
 # The canonical banner lives in Apex; never fall back to superseded artwork.
 REGULAR_RAID_SIZES=("Solo","Duo","Trio","4-Man","5-Man")
 SHARED_SIZE_RAIDS=("The Fractured Archive","Theatre of Blood","Chambers of Xeric")
@@ -1206,7 +1211,7 @@ class PersonalPBProfile(PBLayoutView):
  def __init__(self,member_id,summary,*,guild_id=None):
   super().__init__(timeout=900)
   panel=ui.Container(accent_colour=GOLD)
-  panel.add_item(ui.TextDisplay(f"## ✦ NOVUS · MY PBs\n<@{member_id}>"))
+  panel.add_item(ui.TextDisplay(f"## NOVUS | MY PBs\n<@{member_id}>"))
   panel.add_item(ui.Separator())
   if not summary["approved_count"]:
    panel.add_item(ui.TextDisplay(
@@ -1238,7 +1243,7 @@ class PersonalPBProfile(PBLayoutView):
   self.add_item(panel)
 
 
-class MyPBsModal(LoggedModal,title="✦ NOVUS | My PBs"):
+class MyPBsModal(LoggedModal,title="NOVUS | My PBs"):
  """Read-only personal standings, using exactly the public ranking rules."""
  def __init__(self,summary,guild_id,member_id):
   super().__init__(timeout=300)
@@ -2421,7 +2426,7 @@ def boss_directory_card(jump_links=None,*,page=None):
      icons[name]=""
    body=render()
 
- panel=ui.Container(accent_colour=BLUE)
+ panel=ui.Container(accent_colour=GOLD)
  divider=ui.MediaGallery()
  divider.add_item(media=PB_DIRECTORY_DIVIDER_URL)
  if page==2:
@@ -2523,7 +2528,7 @@ class BossLeaderboard(PBLayoutView):
  def __init__(self,activity,blocks,*,omit=()):
   super().__init__(timeout=None)
 
-  accent=RED if activity in ("Inferno","Fortis Colosseum","Fight Caves") else BLUE
+  accent=pb_activity_accent(activity)
   # Keep the boss title and PBs in one native Discord container.
   # Up to two variants fit the Discord 10-child limit.
   panel=ui.Container(accent_colour=accent)
@@ -2579,7 +2584,7 @@ def compact_pb_card(activity, variant, results, *, guild_id, omit=()):
   lines.append(f"{card_rank_icon(rank,guild_id)} {evidence or time_label} · {public_members(r)}{fallback}")
  for position in range(len(results)+1,6):
   lines.append(f"-# {card_rank_icon(position,guild_id)} No record")
- panel=ui.Container(accent_colour=PB_CARD_CYAN)
+ panel=ui.Container(accent_colour=pb_activity_accent(activity))
  body=ui.TextDisplay("\n".join(lines))
  thumbnail=pb_boss_thumbnail(activity)
  if thumbnail is not None:
@@ -2690,12 +2695,12 @@ class RaidLeaderboard(PBLayoutView):
   compact=title_components+sum(7 if results else 3 for _,results in blocks)>40
   merge_title=show_title and compact and 2+sum(5 if results else 2 for _,results in blocks)>40
   if show_title and not merge_title:
-   heading=ui.Container(accent_colour=PB_CARD_CYAN)
+   heading=ui.Container(accent_colour=pb_activity_accent(activity))
    heading.add_item(ui.TextDisplay(title))
    self.add_item(heading)
 
   for index,(variant,results) in enumerate(blocks):
-   panel=ui.Container(accent_colour=PB_CARD_CYAN)
+   panel=ui.Container(accent_colour=pb_activity_accent(activity))
    subtitle=f"### {clean(variant)}"
    if not compact:
     panel.add_item(ui.TextDisplay(subtitle))
@@ -3408,9 +3413,9 @@ class RaidBrowser(PBLayoutView):
   variants=RAIDS[activity]
   variant=variants[variant_index]
 
-  panel=ui.Container(accent_colour=GOLD)
+  panel=ui.Container(accent_colour=pb_activity_accent(activity))
   panel.add_item(ui.TextDisplay(
-   f"## ✦ NOVUS · {activity_icon(activity)}{clean(activity)}"
+   f"## NOVUS | {activity_icon(activity)}{clean(activity)}"
   ))
 
   raid_row=ui.ActionRow()
@@ -3455,7 +3460,7 @@ class RaidBrowser(PBLayoutView):
   variant_row.add_item(variant_select)
   panel.add_item(variant_row)
 
-  rankings=ui.Container(accent_colour=BLUE)
+  rankings=ui.Container(accent_colour=pb_activity_accent(activity))
   rankings.add_item(ui.TextDisplay(
    f"### {clean(variant)}"
   ))
@@ -3508,9 +3513,9 @@ class Browser(PBLayoutView):
   activities=CATS[cat]
   name=list(activities)[index]
 
-  panel=ui.Container(accent_colour=GOLD)
+  panel=ui.Container(accent_colour=pb_activity_accent(name))
   panel.add_item(ui.TextDisplay(
-   f"## ✦ NOVUS · {clean(name)}"
+   f"## NOVUS | {clean(name)}"
   ))
 
   tabs=ui.ActionRow()
@@ -3527,7 +3532,7 @@ class Browser(PBLayoutView):
   panel.add_item(tabs)
   panel.add_item(ui.Separator())
 
-  rankings=ui.Container(accent_colour=BLUE)
+  rankings=ui.Container(accent_colour=pb_activity_accent(name))
   for pos,(variant,results) in enumerate(blocks):
    if pos:
     rankings.add_item(ui.Separator())
@@ -3692,7 +3697,8 @@ class Review(PBLayoutView):
    "denied":discord.ButtonStyle.danger,
   }.get(r["status"],discord.ButtonStyle.secondary)
 
-  panel=ui.Container(accent_colour=GOLD)
+  accent={"approved":0x57B96C,"denied":RED,"awaiting_proof":GOLD}.get(r["status"],BLUE)
+  panel=ui.Container(accent_colour=accent)
   status_badge=ui.Button(
    label=status,
    style=status_style,
@@ -3702,7 +3708,7 @@ class Review(PBLayoutView):
   panel.add_item(
    ui.Section(
     ui.TextDisplay(
-     f"## ✦ NOVUS | PB REVIEW\n"
+     f"## NOVUS | PB REVIEW\n"
      f"## {pb_activity_label(r['activity'],r['variant'])}\n"
      f"-# Submission #{r['id']} · Submitted by {submitted_review_members(r)}"
     ),
@@ -5246,7 +5252,7 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
   title="PB Denied" if choice=="deny" else "PB Proof Required"
   explanation=reason or ("Staff could not approve this PB." if choice=="deny" else "Staff requested a new screenshot or clip showing the run date.")
   next_step=("Submit a corrected PB using the leaderboard." if choice=="deny" else f"Use `/pbproof` with submission ID {sid} in Novus.")
-  embed=discord.Embed(title=f"✦ NOVUS | {title}",description=f"**{pb_activity_label(r['activity'],r['variant'])}** · **{fmt(r['ms'])}**\n-# Submission #{sid}\n\n**Reason**\n{explanation}\n\n{next_step}",colour=RED if choice=="deny" else GOLD)
+  embed=discord.Embed(title=f"NOVUS | {title}",description=f"**{pb_activity_label(r['activity'],r['variant'])}** · **{fmt(r['ms'])}**\n-# Submission #{sid}\n\n**Reason**\n{explanation}\n\n{next_step}",colour=RED if choice=="deny" else GOLD)
   try:
    user=await bot.fetch_user(r["submitter"])
    await user.send(embed=embed,allowed_mentions=discord.AllowedMentions.none())
@@ -5255,7 +5261,7 @@ async def decide(i,sid,choice,verified_date=None,expected_proof=None,reason=None
    logging.warning("PB #%s %s DM could not be delivered to submitter %s",sid,choice,r["submitter"])
    await i.followup.send(f"PB #{sid} updated, but the member could not receive a DM. Please contact them directly.",ephemeral=True)
 
-class RequestPBProofModal(LoggedModal,title="✦ NOVUS | Request Proof"):
+class RequestPBProofModal(LoggedModal,title="NOVUS | Request Proof"):
  def __init__(self,sid,expected_proof=None):
   super().__init__(timeout=300)
   self.sid=sid
@@ -5269,7 +5275,7 @@ class RequestPBProofModal(LoggedModal,title="✦ NOVUS | Request Proof"):
   await decide(i,self.sid,"request",expected_proof=self.expected_proof,reason=reason)
 
 
-class DenyPBModal(LoggedModal,title="✦ NOVUS | Deny PB"):
+class DenyPBModal(LoggedModal,title="NOVUS | Deny PB"):
  def __init__(self,sid):
   super().__init__(timeout=300)
   self.sid=sid
@@ -5282,7 +5288,7 @@ class DenyPBModal(LoggedModal,title="✦ NOVUS | Deny PB"):
   await decide(i,self.sid,"deny",reason=reason)
 
 
-class PBSubmissionIssueModal(LoggedModal,title="✦ NOVUS | PB Submission Issue"):
+class PBSubmissionIssueModal(LoggedModal,title="NOVUS | PB Submission Issue"):
  def __init__(self,detail):
   super().__init__(timeout=300)
   self.add_item(ui.TextDisplay(content="**Action required**\n"+detail))
@@ -5303,11 +5309,11 @@ class PBSubmissionIssueView(LoggedView):
 
 async def pb_submission_error(i,followup,detail,**kwargs):
  logging.info("PB submission validation failed | user=%s | action=%s | reason=%s",i.user.id,i.id,detail)
- embed=discord.Embed(title="✦ NOVUS | PB Submission Issue",description=f"**Action required**\n{detail}",colour=RED)
+ embed=discord.Embed(title="NOVUS | PB Submission Issue",description=f"**Action required**\n{detail}",colour=RED)
  return await notice(i,followup,embed=embed,view=PBSubmissionIssueView(detail),ephemeral=True)
 
 
-class ApprovePBDateModal(LoggedModal,title="✦ NOVUS | Verify PB Date"):
+class ApprovePBDateModal(LoggedModal,title="NOVUS | Verify PB Date"):
  def __init__(self,sid,suggested=None,expected_proof=None):
   super().__init__(timeout=300)
   self.sid=sid
@@ -5329,7 +5335,7 @@ class ApprovePBDateModal(LoggedModal,title="✦ NOVUS | Verify PB Date"):
   await decide(i,self.sid,"approve",verified_date=self.verified_date.value,expected_proof=self.expected_proof)
 
 
-class ProofUploadModal(LoggedModal,title="✦ NOVUS | PB Proof"):
+class ProofUploadModal(LoggedModal,title="NOVUS | PB Proof"):
  def __init__(self,sid):
   super().__init__(timeout=300)
   self.sid=sid
@@ -5444,14 +5450,14 @@ async def submit(i,cat,act,variant,t,pb_date,members,proof=""):
   if path and proof!=r["proof"]:
    try:path.unlink(missing_ok=True)
    except OSError:logging.warning("Could not remove redundant proof upload")
-  return await notice(i,True,embed=discord.Embed(title="✦ NOVUS | PB Already Submitted",description=f"PB #{sid} already exists ({r['status']}). No duplicate created." + ("" if r["review_message"] else " Staff delivery not yet confirmed."),colour=GOLD),ephemeral=True)
+  return await notice(i,True,embed=discord.Embed(title="NOVUS | PB Already Submitted",description=f"PB #{sid} already exists ({r['status']}). No duplicate created." + ("" if r["review_message"] else " Staff delivery not yet confirmed."),colour=GOLD),ephemeral=True)
  try:
   if not await ensure_review_delivery(sid):
-   return await notice(i,True,embed=discord.Embed(title="✦ NOVUS | PB Saved",description=f"PB #{sid} saved; staff review delivery pending. No need to resubmit.",colour=GOLD),ephemeral=True)
+   return await notice(i,True,embed=discord.Embed(title="NOVUS | PB Saved",description=f"PB #{sid} saved; staff review delivery pending. No need to resubmit.",colour=GOLD),ephemeral=True)
  except (discord.HTTPException,aiosqlite.Error):
   logging.exception("Staff review message failed")
-  return await notice(i, True, embed=discord.Embed(title="✦ NOVUS | PB Saved",description=f"PB #{sid} saved; staff review delivery will be retried. No need to resubmit.",colour=GOLD),ephemeral=True)
- await notice(i, True, embed=discord.Embed(title="✦ NOVUS | PB Submitted",description=f"{check()} **{pb_activity_label(act,variant)}** · **{fmt(ms)}**\n-# Submission #{sid}"+ (" · Rounded to nearest game tick" if entered_ms!=ms else "")+"\n\nSaved and delivered for staff review. " + ("Proof received." if proof else "Attach dated proof below, or use `/pbproof` later.")+"\n-# Run date must be visible and all players must have been Novus members at the time.",colour=0x57B96C),
+  return await notice(i, True, embed=discord.Embed(title="NOVUS | PB Saved",description=f"PB #{sid} saved; staff review delivery will be retried. No need to resubmit.",colour=GOLD),ephemeral=True)
+ await notice(i, True, embed=discord.Embed(title="NOVUS | PB Submitted",description=f"{check()} **{pb_activity_label(act,variant)}** · **{fmt(ms)}**\n-# Submission #{sid}"+ (" · Rounded to nearest game tick" if entered_ms!=ms else "")+"\n\nSaved and delivered for staff review. " + ("Proof received." if proof else "Attach dated proof below, or use `/pbproof` later.")+"\n-# Run date must be visible and all players must have been Novus members at the time.",colour=0x57B96C),
   ephemeral=True,
   view=None if proof else ProofUploadView(sid)
  )
@@ -5514,13 +5520,13 @@ def pb_proof_field():
  )
 
 
-class RaidSubmitModal(LoggedModal,title="✦ NOVUS | Raid PB Submission"):
+class RaidSubmitModal(LoggedModal,title="NOVUS | Raid PB Submission"):
  def __init__(self,activity):
   if activity not in RAIDS:
    raise ValueError("Unknown raid")
   super().__init__(timeout=300)
   self.activity=activity
-  self.title=f"✦ NOVUS | {RAID_LABELS[activity]} PB"
+  self.title=f"NOVUS | {RAID_LABELS[activity]} PB"
   self.format_select=ui.Select(
    placeholder="Choose mode / team size",
    options=[discord.SelectOption(label=mode,value=mode) for mode in RAIDS[activity]],
@@ -5571,7 +5577,7 @@ def all_raid_submission_options():
  ]
 
 
-class AllRaidSubmitModal(LoggedModal,title="✦ NOVUS | Submit Raid PB"):
+class AllRaidSubmitModal(LoggedModal,title="NOVUS | Submit Raid PB"):
  """Open all raid and format choices directly from the public submit button."""
  def __init__(self):
   super().__init__(timeout=300)
@@ -5640,7 +5646,7 @@ def special_boss_submission_options():
  return choices
 
 
-class BossSubmitModal(LoggedModal,title="✦ NOVUS | Submit Boss PB"):
+class BossSubmitModal(LoggedModal,title="NOVUS | Submit Boss PB"):
  """Five modal fields: two boss dropdowns, PB time, party and optional proof."""
  def __init__(self):
   super().__init__(timeout=300)

@@ -1,6 +1,6 @@
 import unittest
 from types import SimpleNamespace as Obj
-from diary import diary_topic_owner,diary_opening,native_diary_owner,native_diary_receipt,SYNC
+from diary import diary_topic_owner,diary_opening,native_diary_owner,native_diary_marker,native_diary_receipt,SYNC
 
 class DiaryTicketIdentityTests(unittest.TestCase):
     def test_topic_owner(self):
@@ -16,6 +16,10 @@ class DiaryTicketIdentityTests(unittest.TestCase):
         uid=123456789012345678
         self.assertEqual(native_diary_owner(f"novus-native-ticket:v1:pvm-diary:{uid}"),uid)
         self.assertIsNone(native_diary_owner(f"novus-native-ticket:v1:application:{uid}"))
+        self.assertEqual(native_diary_owner(f"Novus Ticket | PvM Diary Application | Owner: <@{uid}>"),uid)
+        self.assertIsNone(native_diary_owner(f"Novus Ticket | Report an Issue | Owner: <@{uid}>"))
+        self.assertIsNone(native_diary_owner(f"Novus Ticket | PvM Diary Application | Owner: <@{uid}> extra"))
+        self.assertTrue(native_diary_marker("Novus Ticket | malformed"))
         msg=Obj(author=Obj(id=SYNC),webhook_id=None,channel=Obj(id=456),
                 components=[Obj(children=[Obj(custom_id="novus:ticket:v1:archive",disabled=False)])],
                 embeds=[Obj(title="NOVUS | PvM Diary Application",fields=[Obj(name="Applicant",value=f"<@{uid}>")])])
