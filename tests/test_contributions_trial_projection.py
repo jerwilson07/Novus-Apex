@@ -49,3 +49,54 @@ class ProjectionTests(unittest.IsolatedAsyncioTestCase):
         reports.trial_notice_snapshot.side_effect=ValueError("Episode mismatch")
         with self.assertRaises(web.HTTPServiceUnavailable):
             await server.handle(request)
+
+
+    async def test_real_http_route_reads_ledger_and_rejects_invalid_requests(self):
+        from aiohttp.test_utils import TestClient,TestServer
+        from datetime import datetime,timezone,timedelta
+        from contributions_membership import MembershipSnapshot
+        from contributions_policy import GUILD_ID
+        from contributions_reports import ContributionReports
+        from contributions_trial_projection import PATH
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"review.sqlite3"
+            ledger=ReviewLedger(path)
+            now=datetime.now(timezone.utc).replace(microsecond=0)
+            for key,category,points in (("cape","cosmetics",100),("drop","drops",250)):
+                ledger.submit(key,20,category,now,{20:points},"test-policy","fixture")
+                ledger.decide(key,"approve:"+key,99,"approve",1,staff_ids={99},
+                    active_recipient_ids={20},approved_policy_versions={"test-policy"})
+            doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+                 "generated_at":int(now.timestamp()),"complete":True,
+                 "roster":[{"wom_id":2,"rsn":"Trial"}],
+                 "links":[{"wom_id":2,"discord_id":20,"primary":True}],
+                 "active_discord_ids":[],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+                 "rank_evidence":[{"discord_id":20,"current_rank":None,"completed_months":None,
+                    "held_skill_ranks":[],"trial_pathway":"raid_trial","trial_episode_id":7,
+                    "trial_started_at":(now-timedelta(days=7)).isoformat(),
+                    "trial_deadline":(now+timedelta(days=7)).isoformat()}]}
+            server=TrialProjection(Obj(),ContributionReports(ReadOnlyLedger(path)),Mock(),"a"*64,8096)
+            server.snapshot=MembershipSnapshot(doc,now=int(now.timestamp()))
+            before=path.read_bytes()
+            async with TestClient(TestServer(server.application())) as client:
+                payload={"discord_id":20,"episode_id":7}
+                headers={"Authorization":"Bearer "+"a"*64}
+                response=await client.post(PATH,json=payload)
+                self.assertEqual(response.status,404)
+                response=await client.post(PATH,json=payload,headers=headers)
+                self.assertEqual(response.status,200)
+                data=await response.json()
+                self.assertEqual((data["trial_points"],data["lifetime_points"]),(250,350))
+                response=await client.post(PATH,json=dict(payload,episode_id=8),headers=headers)
+                self.assertEqual(response.status,503)
+                response=await client.post(PATH,data='{"discord_id":20,"episode_id":8,"episode_id":7}',
+                    headers=dict(headers,**{"Content-Type":"application/json"}))
+                self.assertEqual(response.status,400)
+                response=await client.post(PATH,data="x"*513,headers=dict(headers,**{"Content-Type":"application/json"}))
+                self.assertEqual(response.status,413)
+                response=await client.get("/contributions/membership",headers=headers)
+                self.assertEqual(response.status,404)
+                server.snapshot=None
+                response=await client.post(PATH,json=payload,headers=headers)
+                self.assertEqual(response.status,503)
+            self.assertEqual(path.read_bytes(),before)

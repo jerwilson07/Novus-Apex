@@ -90,9 +90,27 @@ class ContributionReports:
         evidence=(snapshot.rank_evidence or {}).get(discord_id,{})
         if evidence.get("trial_episode_id")!=episode_id:
             raise ValueError("Trial episode mismatch")
-        points=self.trial_window_points(discord_id,snapshot,
-            started_at=evidence.get("trial_started_at"),deadline=evidence.get("trial_deadline"),now=now)
-        lifetime=self._totals(now).get(discord_id,{}).get("lifetime",0)
+        if discord_id not in snapshot.active_trials:
+            raise PermissionError("Current verified trial required")
+        start,end=utc(evidence.get("trial_started_at")),utc(evidence.get("trial_deadline"))
+        if not start<=now<end:
+            raise ValueError("Current trial window unavailable or expired")
+        # Both balances must come from one SQLite read snapshot. A concurrent
+        # staff approval/reversal cannot leave a mixed-generation projection.
+        with self.ledger.transaction() as db:
+            row=db.execute("""SELECT COALESCE(SUM(p.direction*p.points),0) AS lifetime,
+                COALESCE(SUM(CASE WHEN p.occurred_at>=? AND p.occurred_at<?
+                AND (p.category NOT IN ('cosmetics','progression') OR EXISTS (
+                    SELECT 1 FROM reviewed_unlock_acquisitions AS u
+                    JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
+                    WHERE u.event_key=p.event_key AND u.revision=p.revision
+                    AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
+                )) THEN p.direction*p.points ELSE 0 END),0) AS trial_points
+                FROM reviewed_points AS p WHERE p.discord_id=? AND p.occurred_at<=?""",
+                (stamp(start),stamp(end),discord_id,stamp(now))).fetchone()
+        points,lifetime=row["trial_points"],row["lifetime"]
+        if type(points) is not int or type(lifetime) is not int:
+            raise ValueError("Invalid CP projection")
         required=load_draft()["trial_membership"]["trial_points_required"]
         if not positive_int(required) or not 0<=points<=lifetime:
             raise ValueError("Inconsistent trial CP projection")

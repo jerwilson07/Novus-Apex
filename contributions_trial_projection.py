@@ -1,6 +1,7 @@
 """Dedicated, opt-in read-only CP projection for Sync. No awards or Discord writes."""
 import asyncio
 import hmac
+import json
 import os
 import re
 import sqlite3
@@ -13,6 +14,14 @@ from contributions_reports import ContributionReports
 from contributions_review_ledger import ReviewLedger
 
 PATH="/contributions/trial-projection"
+
+def unique_fields(pairs):
+    result={}
+    for key,value in pairs:
+        if key in result:
+            raise ValueError("Duplicate request field")
+        result[key]=value
+    return result
 
 class ReadOnlyLedger(ReviewLedger):
     def __init__(self,path):
@@ -58,10 +67,10 @@ class TrialProjection:
         if request.query or request.content_type!="application/json":
             raise web.HTTPBadRequest()
         try:
-            body=await request.json()
+            body=await asyncio.wait_for(request.json(loads=lambda raw:json.loads(raw,object_pairs_hook=unique_fields)),timeout=1.5)
             if not isinstance(body,dict) or set(body)!={"discord_id","episode_id"} or not all(positive_int(v) for v in body.values()):
                 raise ValueError("Invalid projection request")
-        except (ValueError,TypeError):
+        except (ValueError,TypeError,TimeoutError):
             raise web.HTTPBadRequest() from None
         # Never call back into Sync on an incoming request. The independent
         # refresh loop provides a bounded, validated, fresh membership snapshot.
@@ -75,10 +84,13 @@ class TrialProjection:
                 raise web.HTTPServiceUnavailable() from None
         return web.json_response(result,headers={"Cache-Control":"no-store"})
 
-    async def start(self):
+    def application(self):
         app=web.Application(client_max_size=512)
         app.router.add_post(PATH,self.handle)
-        self.runner=web.AppRunner(app,access_log=None)
+        return app
+
+    async def start(self):
+        self.runner=web.AppRunner(self.application(),access_log=None)
         await self.runner.setup()
         try:
             await web.TCPSite(self.runner,"0.0.0.0",self.port).start()
