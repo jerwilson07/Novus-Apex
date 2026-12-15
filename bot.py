@@ -985,6 +985,9 @@ class PB(commands.Bot):
     await self._cp_trial_projection.start()
    except Exception:
     logging.warning("CP trial projection disabled: configuration unavailable")
+  if os.environ.get("CP_CONNECTIVITY_PILOT_ENABLED")=="true":
+   from cp_connectivity_probe import run_probe
+   self._cp_connectivity_task=start_logged_task(run_probe(self),name="cp-connectivity-probe")
   # Back up only the existing database on the persistent volume.
   if Path(DBPATH).is_absolute() and Path(DBPATH).resolve().is_relative_to(Path('/data')) and os.path.ismount('/data'):
    from novus_db_backup import run_backups
@@ -1024,6 +1027,10 @@ class PB(commands.Bot):
   else:await self.tree.sync()
 
  async def close(self):
+  cp_task=getattr(self,"_cp_connectivity_task",None)
+  if cp_task:
+   cp_task.cancel()
+   await asyncio.gather(cp_task,return_exceptions=True)
   projection=getattr(self,"_cp_trial_projection",None)
   if projection is not None:
    await projection.close()
