@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace as Obj
 from unittest.mock import AsyncMock,Mock
 import discord
-from contributions_report_commands import profile_embed,standings_embed,ReportCommands,install_report_commands
+from contributions_report_commands import profile_embed,standings_embed,rank_embed,ReportCommands,install_report_commands
 from contributions_reports import ContributionReports
 from contributions_policy import GUILD_ID
 
@@ -40,10 +40,41 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
     async def test_commands_are_explicit_and_guild_scoped(self):
         service=ReportCommands(ContributionReports.__new__(ContributionReports),AsyncMock())
         tree=discord.app_commands.CommandTree(discord.Client(intents=discord.Intents.none()))
-        self.assertIsNone(tree.get_command("points",guild=discord.Object(id=GUILD_ID)))
+        self.assertIsNone(tree.get_command("rank",guild=discord.Object(id=GUILD_ID)))
         install_report_commands(tree,service)
-        self.assertIsNotNone(tree.get_command("points",guild=discord.Object(id=GUILD_ID)))
+        self.assertIsNotNone(tree.get_command("rank",guild=discord.Object(id=GUILD_ID)))
         self.assertIsNotNone(tree.get_command("contributions",guild=discord.Object(id=GUILD_ID)))
-        self.assertIsNone(tree.get_command("points"))
+        self.assertIsNone(tree.get_command("rank"))
         with self.assertRaises(ValueError):
             install_report_commands(tree,service)
+
+    def test_rank_dashboard_member_and_trial(self):
+        profile={"username":"Vecs","current_rank":"duellist","completed_months":2,
+            "membership":"member","lifetime":650,"weekly_pace":100,
+            "promotion_estimate":"About 5 weeks to eligibility",
+            "rank_progress":{"status":"preview","next_rank":"inquisitor","next_requirements":{
+                "points":{"current":650,"required":1000,"remaining":350},
+                "tenure":{"current":2,"required":3},"approval_required":False}}}
+        card=rank_embed(profile)
+        fields={f.name:f.value for f in card.fields}
+        self.assertIn("Vecs",card.description)
+        self.assertEqual(fields["Current Rank"],"Duellist")
+        self.assertIn("650/1,000",fields["Next Rank • Inquisitor"])
+        self.assertIn("5 weeks",fields["Estimated Promotion"])
+        trial=dict(profile,membership="trial",current_rank="trial member",trial_days=8,
+            trial_pathway="raid_trial",trial_pathway_completed=True,
+            trial_progress={"trial_points":250,"required_trial_points":300})
+        fields={f.name:f.value for f in rank_embed(trial).fields}
+        self.assertIn("250/300",fields["Next Rank • Full Membership"])
+        self.assertIn("50 CP remaining",fields["Next Rank • Full Membership"])
+        self.assertIn("650 CP",fields["Clan Points"])
+
+    async def test_rank_rejects_foreign_guild_privately(self):
+        reports=ContributionReports.__new__(ContributionReports)
+        loader=AsyncMock()
+        service=ReportCommands(reports,loader)
+        interaction=Obj(guild_id=GUILD_ID+1,user=Obj(id=10,bot=False),
+            response=Obj(defer=AsyncMock()),followup=Obj(send=AsyncMock()))
+        await service.rank(interaction)
+        loader.assert_not_awaited()
+        self.assertTrue(interaction.followup.send.call_args.kwargs["ephemeral"])

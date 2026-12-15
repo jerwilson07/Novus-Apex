@@ -4,7 +4,7 @@ import discord
 from discord import app_commands
 from contributions_policy import GUILD_ID
 from contributions_reports import ContributionReports
-from novus_brand_palette import BLUE
+from novus_brand_palette import BLUE, CHAMPAGNE
 
 def profile_embed(profile):
     embed=discord.Embed(title="NOVUS | Clan Points",colour=discord.Colour(BLUE),
@@ -35,6 +35,65 @@ def profile_embed(profile):
             lines.append("Proposed requirements; no automatic promotion")
         embed.add_field(name="Next rank (proposed)",value="\n".join(lines),inline=False)
     embed.set_footer(text="Approved contributions only")
+    return embed
+
+def rank_embed(profile,*,avatar_url=None):
+    """One concise private dashboard. Never present a projected date as guaranteed."""
+    def rank_name(value):
+        return value.title() if value else "Awaiting verification"
+    embed=discord.Embed(title="NOVUS | Rank Progress",colour=discord.Colour(CHAMPAGNE),
+        description=f"**{discord.utils.escape_markdown(profile['username'])}**")
+    if avatar_url:
+        embed.set_thumbnail(url=avatar_url)
+    embed.add_field(name="Current Rank",value=rank_name(profile.get("current_rank")),inline=True)
+    months=profile.get("completed_months")
+    days=profile.get("trial_days")
+    tenure=(f"{days} day"+("s" if days!=1 else "")+" in current trial" if days is not None else
+            f"{months} completed month"+("s" if months!=1 else "") if months is not None else "Awaiting verification")
+    embed.add_field(name="Tenure",value=tenure,inline=True)
+    embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**",inline=False)
+    def bar(n,d):
+        filled=10 if d==0 else max(0,min(10,n*10//d))
+        return "🟩"*filled+"⬛"*(10-filled)
+    if profile["membership"]=="trial":
+        trial=profile.get("trial_progress")
+        lines=[]
+        if trial:
+            n,d=trial["trial_points"],trial["required_trial_points"]
+            lines.append(f"{bar(n,d)} **{n:,}/{d:,} trial CP**")
+            lines.append(f"{max(0,d-n):,} CP remaining")
+        else:
+            lines.append("Trial CP awaiting verification")
+        pathway=profile.get("trial_pathway")
+        if pathway:
+            lines.append(pathway.replace("_"," ").title()+(" • Complete" if profile["trial_pathway_completed"] else " • Completion pending"))
+        else:
+            lines.append("Pathway awaiting verification")
+        lines.append("Staff approval required")
+        lines.append("-# Retroactive credit is lifetime CP only.")
+        embed.add_field(name="Next Rank • Full Membership",value="\n".join(lines),inline=False)
+    else:
+        progress=profile.get("rank_progress") or {}
+        if progress.get("status")=="preview" and progress.get("next_rank"):
+            req=progress["next_requirements"]
+            cp=req["points"];tenure_req=req["tenure"]
+            lines=[f"{bar(cp['current'],cp['required'])} **{cp['current']:,}/{cp['required']:,} CP**",
+                   f"{cp['remaining']:,} CP remaining",
+                   f"Tenure: {tenure_req['current']}/{tenure_req['required']} months"]
+            if req.get("ca"):
+                ca=req["ca"]
+                lines.append(f"CA: {rank_name(ca['current'])} / {rank_name(ca['required'])}")
+            names={"cox_cm":"CoX CM","tob_hm":"ToB HM","toa_expert":"ToA Expert","tfa":"TFA"}
+            for key,raid in req.get("raids",{}).items():
+                lines.append(f"{names[key]}: {raid['current'] if raid['current'] is not None else '?'} / {raid['required']} KC")
+            if req.get("approval_required"):
+                lines.append("Staff approval required")
+            embed.add_field(name="Next Rank • "+rank_name(progress["next_rank"]),value="\n".join(lines),inline=False)
+    embed.add_field(name="Estimated Promotion",value=profile["promotion_estimate"],inline=False)
+    pace=profile.get("weekly_pace")
+    if pace is not None:
+        embed.add_field(name="Recent CP Pace",value=f"~{pace:,.0f} CP/week",inline=False)
+    embed.set_footer(text="Draft ranking rules • Estimate only • Approved CP")
     return embed
 
 def standings_embed(report):
@@ -77,6 +136,18 @@ class ReportCommands:
             return
         await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
+    async def rank(self,interaction):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            snapshot=await self._context(interaction)
+            profile=await asyncio.to_thread(self.reports.rank_profile,interaction.user.id,snapshot)
+            avatar=getattr(getattr(interaction.user,"display_avatar",None),"url",None)
+            embed=rank_embed(profile,avatar_url=avatar)
+        except Exception:
+            await interaction.followup.send("Rank progress is unavailable for your current membership.",ephemeral=True)
+            return
+        await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+
     async def contributions(self,interaction,period="monthly"):
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
@@ -94,14 +165,14 @@ def install_report_commands(tree,service):
         raise TypeError("Trusted command service required")
     guild=discord.Object(id=GUILD_ID)
     if any(tree.get_command(name,guild=guild) is not None or tree.get_command(name) is not None
-           for name in ("points","contributions")):
+           for name in ("rank","contributions")):
         raise ValueError("Clan Points command name already registered")
 
-    async def points(interaction:discord.Interaction):
-        await service.points(interaction)
+    async def rank(interaction:discord.Interaction):
+        await service.rank(interaction)
     @app_commands.choices(period=[app_commands.Choice(name="Monthly",value="monthly"),
                                   app_commands.Choice(name="Lifetime",value="lifetime")])
     async def contributions(interaction:discord.Interaction,period:str="monthly"):
         await service.contributions(interaction,period)
-    tree.add_command(app_commands.Command(name="points",description="View your approved Clan Points",callback=points),guild=guild)
+    tree.add_command(app_commands.Command(name="rank",description="View your personal rank, tenure, Clan Points and promotion progress",callback=rank),guild=guild)
     tree.add_command(app_commands.Command(name="contributions",description="View the Novus Clan Points standings",callback=contributions),guild=guild)

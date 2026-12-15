@@ -3,7 +3,8 @@
 All ranking data are scoped to a fresh verified membership snapshot. Pending,
 denied and reversed points are never counted as positive credit.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from math import ceil
 from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
 from contributions_policy import GUILD_ID, positive_int, month_bounds, stamp, utc
 from contributions_review_ledger import ReviewLedger
@@ -112,6 +113,96 @@ class ContributionReports:
                 "rank_progress":None if trial or rank is None else preview_member_progress(
                     rank,completed_months,totals["lifetime"],verified_active=True,
                     ca_tier=ca_tier,raid_kc=raid_kc)}
+
+    def rank_profile(self,discord_id,snapshot,*,now=None):
+        """Personal rank dashboard from verified identity and approved ledger only."""
+        now=utc(now or datetime.now(timezone.utc))
+        if discord_id not in self._eligible(snapshot,now):
+            raise PermissionError("Current eligible membership required")
+        row=(snapshot.rank_evidence or {}).get(discord_id,{})
+        rank=row.get("current_rank")
+        months=row.get("completed_months")
+        profile=self.profile(discord_id,snapshot,now=now,rank=rank,completed_months=months,
+            ca_tier=row.get("ca_tier"),raid_kc=row.get("raid_kc"))
+        profile.update(username=snapshot.account_names[snapshot.primary_wom_ids[discord_id]],
+            current_rank=rank,completed_months=months)
+        trial=profile["membership"]=="trial"
+        start=row.get("trial_started_at") if trial else None
+        earliest=now-timedelta(days=28)
+        if trial and start is not None:
+            earliest=max(earliest,start)
+        # Exclude permanent unlocks, pets and progression rewards from projected
+        # recurring pace; approved negative entries offset original awards.
+        with self.ledger.transaction() as db:
+            pace=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS net,
+                MIN(CASE WHEN direction=1 THEN occurred_at END) AS first_at,
+                COUNT(DISTINCT CASE WHEN direction=1 THEN substr(occurred_at,1,10) END) AS days
+                FROM reviewed_points WHERE discord_id=? AND occurred_at>=? AND occurred_at<=?
+                AND category IN ('drops','events','competitions','bingo')""",
+                (discord_id,stamp(earliest),stamp(now))).fetchone()
+        window_days=(now-earliest).total_seconds()/86400
+        # Do not extrapolate from a single day or from very new activity.
+        observed_days=(now-datetime.fromisoformat(pace["first_at"])).total_seconds()/86400 if pace["first_at"] else 0
+        weekly=pace["net"]*7/window_days if window_days>=7 and observed_days>=7 and pace["days"]>=2 and pace["net"]>0 else None
+        profile["weekly_pace"]=weekly
+        if trial:
+            profile["current_rank"]="trial member"
+            profile["trial_days"]=(now-start).days if start is not None else None
+            profile["trial_pathway"]=row.get("trial_pathway")
+            profile["trial_pathway_completed"]=row.get("trial_pathway_completed") is True
+            profile["trial_deadline"]=row.get("trial_deadline")
+            profile["trial_progress"]=None
+            if row.get("trial_episode_id") is not None:
+                try:
+                    profile["trial_progress"]=self.trial_notice_snapshot(discord_id,snapshot,episode_id=row["trial_episode_id"],now=now)
+                except (ValueError,PermissionError):
+                    pass
+            progress=profile["trial_progress"]
+            if progress is None:
+                estimate="Trial CP awaiting verification"
+            elif not profile["trial_pathway_completed"]:
+                estimate="Pending pathway completion"
+            else:
+                remaining=max(0,progress["required_trial_points"]-progress["trial_points"])
+                if remaining==0:
+                    estimate="Eligible for staff review"
+                elif weekly is None:
+                    estimate="Insufficient recent CP history"
+                else:
+                    weeks=max(1,ceil(remaining/weekly))
+                    estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to CP eligibility"
+                    if now+timedelta(weeks=weeks)>=profile["trial_deadline"]:
+                        estimate+="; may need an extension"
+            profile["promotion_estimate"]=estimate
+            return profile
+        progress=profile.get("rank_progress")
+        if not progress or progress.get("status")!="preview":
+            estimate="Rank or tenure awaiting verification"
+        elif not progress.get("next_rank"):
+            estimate="Highest membership rank reached"
+        else:
+            req=progress["next_requirements"]
+            cp=req["points"]["remaining"]
+            months_remaining=req["tenure"]["remaining"]
+            other=(req.get("ca") and req["ca"].get("met") is not True) or any(
+                r.get("remaining")!=0 for r in req.get("raids",{}).values())
+            if other:
+                estimate="Pending CA / raid KC requirements"
+            elif not cp and not months_remaining:
+                estimate="Eligible for staff review" if req["approval_required"] else "Requirements met; awaiting promotion"
+            elif cp and weekly is None:
+                estimate="Insufficient recent CP history"
+            else:
+                # Completed calendar months do not specify an exact anniversary.
+                # Estimate conservatively from the remaining whole-month count.
+                weeks=max(1,ceil(max(cp/weekly if cp else 0,months_remaining*30.4375/7)))
+                estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to eligibility"
+                if req["approval_required"]:
+                    estimate+="; staff approval required"
+            profile["promotion_estimate"]=estimate
+        if not progress or progress.get("status")!="preview" or not progress.get("next_rank"):
+            profile["promotion_estimate"]=estimate
+        return profile
 
     def standings(self,snapshot,*,period="monthly",now=None,limit=10):
         now=utc(now or datetime.now(timezone.utc))

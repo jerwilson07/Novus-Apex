@@ -135,3 +135,26 @@ class ReportTests(unittest.TestCase):
             self.reports.trial_notice_snapshot(20,snap,episode_id=8,now=self.now)
         with self.assertRaises(ValueError):
             self.reports.trial_notice_snapshot(20,self.snapshot,episode_id=7,now=self.now)
+
+    def test_rank_profile_uses_net_recent_recurring_cp_not_old_unlocks(self):
+        from datetime import timedelta
+        self.award("old",self.now-timedelta(days=21),{10:200})
+        self.award("new",self.now-timedelta(days=7),{10:200})
+        self.award("cape",self.now,{10:100},category="cosmetics")
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":1,"rsn":"Main"}],
+             "links":[{"wom_id":1,"discord_id":10,"primary":True}],
+             "active_discord_ids":[10],"trial_discord_ids":[],"ineligible_wom_ids":[],
+             "rank_evidence":[{"discord_id":10,"current_rank":"duellist","completed_months":3,"held_skill_ranks":[]}]}
+        snapshot=MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        p=self.reports.rank_profile(10,snapshot,now=self.now)
+        self.assertEqual(p["username"],"main")
+        self.assertEqual(p["lifetime"],500)
+        self.assertEqual(p["weekly_pace"],100)
+        self.assertEqual(p["promotion_estimate"],"About 5 weeks to eligibility")
+        doc["rank_evidence"][0]["current_rank"]="ascendant"
+        p=self.reports.rank_profile(10,MembershipSnapshot(doc,now=int(self.now.timestamp())),now=self.now)
+        self.assertEqual(p["promotion_estimate"],"Highest membership rank reached")
+        with self.assertRaises(PermissionError):
+            self.reports.rank_profile(20,snapshot,now=self.now)
