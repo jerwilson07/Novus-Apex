@@ -238,9 +238,9 @@ class RankingSystemTests(unittest.TestCase):
         evidence={"ca_tier":"grandmaster","raid_kc":dict.fromkeys(("cox_cm","tob_hm","toa_expert","tfa"),100)}
         self.assertEqual(preview_rank("paladin",12,5000,verified_active=True,config=c)["status"],"eligible_preview")
         self.assertEqual(preview_rank("templar",18,8000,verified_active=True,config=c,**evidence)["status"],"review_required")
-        self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c,**evidence)["approval"],"council_founder")
-        self.assertEqual(preview_rank("templar",18,8000,verified_active=True,config=c,**evidence)["approval"],"moderator_or_higher")
-        self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c,**evidence)["approval"],"council_founder")
+        self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c,**evidence)["approval"],"staff")
+        self.assertEqual(preview_rank("templar",18,8000,verified_active=True,config=c,**evidence)["approval"],"staff")
+        self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c,**evidence)["approval"],"staff")
         self.assertEqual(preview_rank("sovereign",24,12000,verified_active=True,config=c,**evidence)["status"],"review_required")
         self.assertEqual(preview_rank("ascendant",24,20000,verified_active=True,config=c,**evidence)["status"],"review_required")
         self.assertEqual(preview_rank("paragon",3,3500,verified_active=True,config=c)["status"],"not_eligible")
@@ -412,7 +412,7 @@ class MemberProgressPreviewTests(unittest.TestCase):
         gates=result["next_requirements"]
         self.assertEqual(result["next_rank"],"templar")
         self.assertTrue(gates["approval_required"])
-        self.assertEqual(gates["approval"],"moderator_or_higher")
+        self.assertEqual(gates["approval"],"staff")
         self.assertIsNone(gates["ca"]["met"])
         self.assertEqual(gates["raids"]["tob_hm"]["remaining"],5)
         self.assertIsNone(gates["raids"]["toa_expert"]["remaining"])

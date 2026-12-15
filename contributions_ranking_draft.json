@@ -83,7 +83,7 @@
       "rank": "templar",
       "months": 18,
       "points": 8000,
-      "approval": "moderator_or_higher",
+      "approval": "staff",
       "minimum_ca_tier": "master",
       "minimum_raid_kc": {
         "cox_cm": 25,
@@ -96,7 +96,7 @@
       "rank": "sovereign",
       "months": 24,
       "points": 12000,
-      "approval": "council_founder",
+      "approval": "staff",
       "minimum_ca_tier": "master",
       "minimum_raid_kc": {
         "cox_cm": 50,
@@ -109,7 +109,7 @@
       "rank": "ascendant",
       "months": 24,
       "points": 20000,
-      "approval": "council_founder",
+      "approval": "staff",
       "minimum_ca_tier": "grandmaster",
       "minimum_raid_kc": {
         "cox_cm": 100,
