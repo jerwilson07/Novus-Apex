@@ -121,3 +121,44 @@ def preview_catalogue_entry(source_group,item_id,*,verified_encounter=False,enco
     if rule["review_state"]!="matching_drafts":
         return {"status":"floor_unresolved","entry":None}
     return {"status":"draft_preview","entry":CatalogueEntry(item_id,encounter_name,minimum_gp=rule["bot_floor_m"]*1000000)}
+
+
+def website_alignment_proposal():
+    """Produce a complete, offline Council decision packet, not an award catalogue.
+
+    Prefer the more granular website values as a recommendation only. Keep
+    research IDs separate from verified encounter bindings. Component values
+    are deliberately withheld, and conditional cosmetic retroactivity is
+    not interpreted as permission to award historic points.
+    """
+    review=load_review()
+    identities=load_identities(review=review)
+    rows={(r["source"],r["item"]):r for r in review["unique_rows"]}
+    items=[]
+    for item_id,identity in sorted(identities.items()):
+        rule=rows[(identity["source"],identity["item"])]
+        component=identity["valuation_status"]=="component_valuation_unresolved"
+        items.append({
+            "source":identity["source"],"item":identity["item"],
+            "variant":identity.get("variant"),"research_item_id":item_id,
+            "website_floor_m":rule["website_floor_m"],"old_bot_floor_m":rule["bot_floor_m"],
+            "proposed_floor_m":None if component else rule["website_floor_m"],
+            "review_state":rule["review_state"],
+            "requires_component_decision":component,
+            "encounter_verified":False,"approved":False,
+        })
+    rewards=[{
+        "reward":r["reward"],"proposed_points":r["website_points"],
+        "proposed_retroactive":({"Yes":True,"No":False}.get(r["website_retroactive"])),
+        "website_restriction":r["website_restriction"],
+        "review_state":r["review_state"],"unlock_verified":False,"approved":False,
+    } for r in review["fixed_rows"]]
+    return {"status":"council_review_required","approved":False,
+            "policy_version":review["policy_version"],
+            "valuation":dict(review["valuation"]),
+            "items":items,"fixed_rewards":rewards,
+            "summary":{"catalogue_rows":len(rows),"item_variants":len(items),
+                       "component_decisions":sum(r["requires_component_decision"] for r in items),
+                       "floor_conflicts":sum(r["review_state"]=="conflicting_floors" for r in rows.values()),
+                       "missing_bot_floors":sum(r["review_state"]=="missing_bot_floor" for r in rows.values()),
+                       "missing_fixed_rewards":sum(r["review_state"]=="missing_bot_reward" for r in rewards)}}
