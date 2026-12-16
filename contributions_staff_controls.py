@@ -88,7 +88,11 @@ class StaffStageView(discord.ui.View):
         # Read the durable proof claim, not user-supplied card text.
         try:
             evidence=await asyncio.to_thread(self.service.runtime.review.evidence_revision,self.intake_id)
-            if not evidence or evidence["state"]!="ready_for_ledger" or evidence["revision"]!=self.revision:
+            from contextlib import closing
+            import sqlite3
+            with closing(sqlite3.connect(self.service.runtime.review.intake.path,timeout=15)) as db:
+                closed=db.execute("SELECT 1 FROM manual_intake_duplicate_links WHERE intake_id=? AND revision=?",(self.intake_id,self.revision)).fetchone()
+            if closed or not evidence or evidence["state"]!="ready_for_ledger" or evidence["revision"]!=self.revision:
                 raise ValueError("Stale verification")
             await interaction.response.send_modal(StageModal(self,evidence["claim"]))
         except Exception:
@@ -111,6 +115,9 @@ class StaffStageView(discord.ui.View):
             if result.get("handoff")=="ready_for_final_review":
                 self.stop()
                 await interaction.followup.send("CP proposal prepared for final review. No CP awarded.",ephemeral=True)
+            elif result.get("handoff")=="linked_existing":
+                self.stop()
+                await interaction.followup.send("Duplicate linked to the original submission. Evidence retained; no new CP awarded.",ephemeral=True)
             else:
                 await interaction.followup.send("No new award was created. Existing or ineligible evidence requires reconciliation.",ephemeral=True)
 
@@ -125,6 +132,8 @@ async def restore_staging_views(service,channel,bot,*,limit=100):
     check_channel(channel)
     if not 1<=limit<=100 or bot.user is None:
         raise ValueError("Invalid staging recovery")
+    from contributions_duplicate_cleanup import DuplicateCleanup
+    DuplicateCleanup(service.runtime.review,service.runtime.ledger)
     after=0
     restored=[]
     unresolved=[]
@@ -133,6 +142,7 @@ async def restore_staging_views(service,channel,bot,*,limit=100):
             rows=db.execute("""SELECT c.intake_id,c.revision,c.channel_id,c.message_id,c.bot_id
                 FROM manual_intake_cards c JOIN manual_intake i ON i.id=c.intake_id
                 WHERE i.state='ready_for_ledger' AND c.message_id>?
+                AND NOT EXISTS(SELECT 1 FROM manual_intake_duplicate_links d WHERE d.intake_id=c.intake_id AND d.revision=c.revision)
                 AND c.revision=(SELECT COALESCE(MAX(p.revision),1) FROM manual_intake_additional_proof p WHERE p.intake_id=i.id)
                 ORDER BY c.message_id LIMIT ?""",(after,limit)).fetchall()
         if not rows:
