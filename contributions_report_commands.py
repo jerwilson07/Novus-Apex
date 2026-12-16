@@ -5,7 +5,7 @@ from discord import app_commands
 from contributions_policy import GUILD_ID
 from contributions_reports import ContributionReports
 from novus_brand_palette import BLUE, CHAMPAGNE
-from novus_emojis import rank_label
+from novus_emojis import rank_label, refresh_prestige_rank_icons
 
 def profile_embed(profile):
     embed=discord.Embed(title="NOVUS | Clan Points",colour=discord.Colour(BLUE),
@@ -148,6 +148,8 @@ class ReportCommands:
         eligible=self.reports._eligible(snapshot,datetime.now(timezone.utc))
         if interaction.user.id not in eligible:
             raise PermissionError("Current eligible membership required")
+        if interaction.guild is not None:
+            refresh_prestige_rank_icons(interaction.guild.emojis)
         return snapshot
 
     async def points(self,interaction):
