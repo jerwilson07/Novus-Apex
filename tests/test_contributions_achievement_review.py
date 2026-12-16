@@ -83,3 +83,38 @@ class AchievementReviewTests(unittest.TestCase):
             with ledger.transaction() as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_unlock_acquisitions").fetchone()[0],1)
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
+
+    def test_achievement_proof_correction_preserves_award_and_provenance(self):
+        from datetime import timedelta
+        from contributions_achievement_review import stage_manual_proof
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger=ReviewLedger(Path(tmp)/"fixture.sqlite3")
+            now=datetime.now(timezone.utc)
+            start=now-timedelta(days=2)
+            p=stage_manual_proof(ledger,self.identity,"radiant oathplate",attestor_id=456,staff_ids={456},
+                archived_evidence_ref="achievement-proof:original",proof_kind="radiant_armour",
+                historical=False,observed_at=now,acquired_at=start,program_started_at=start)
+            key=p["event_key"]
+            ledger.decide(key,"request-new-proof",789,"correction",1,staff_ids={789},
+                active_recipient_ids={123},reason="Unclear screenshot")
+            with self.assertRaises(ValueError):
+                ledger.correct(key,123,1,{124:9999},p["policy_version"],"achievement-proof:replacement")
+            kwargs=dict(staff_ids={456,789},expected_evidence_ref="achievement-proof:original",
+                        new_evidence_ref="achievement-proof:replacement")
+            with self.assertRaises(PermissionError):
+                ledger.correct_attested_achievement(key,789,1,**kwargs)
+            self.assertEqual(ledger.correct_attested_achievement(key,456,1,**kwargs),2)
+            with self.assertRaises(ValueError):
+                ledger.correct_attested_achievement(key,456,1,**kwargs)
+            with ledger.transaction() as db:
+                proposals=db.execute("SELECT * FROM reviewed_proposals WHERE event_key=? ORDER BY revision",(key,)).fetchall()
+                self.assertEqual(len(proposals),2)
+                self.assertEqual(proposals[0]["allocation"],proposals[1]["allocation"])
+                self.assertEqual(proposals[0]["policy_version"],proposals[1]["policy_version"])
+                marker=db.execute("SELECT * FROM reviewed_unlock_acquisitions WHERE event_key=?",(key,)).fetchone()
+                self.assertEqual(marker["revision"],2)
+                self.assertEqual(marker["evidence_ref"],"achievement-proof:replacement")
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
+            with self.assertRaises(ValueError):
+                ledger.decide(key,"approve-draft",789,"approve",2,staff_ids={789},active_recipient_ids={123},
+                    approved_policy_versions={p["policy_version"]})
