@@ -21,10 +21,8 @@ def render_card(intake_id,evidence,*,reviewer_id=None,state=None):
     e=discord.Embed(title="NOVUS | Drop Submission",description=f"**{discord.utils.escape_markdown(claim['item_name'])}**",
                     colour=discord.Colour(CHAMPAGNE))
     e.add_field(name="Source",value="Manual submission",inline=True)
-    e.add_field(name="Party size",value=str(claim["party_size"]),inline=True)
+    e.add_field(name="Novus party size",value=str(len(claim["participants"])),inline=True)
     e.add_field(name="Novus participants",value="\n".join(f"<@{p['discord_id']}>" for p in claim["participants"]),inline=False)
-    if claim["guest_count"]:
-        e.add_field(name="Guests",value=str(claim["guest_count"]),inline=True)
     e.add_field(name="Status",value=labels[state],inline=False)
     footer=f"Submission #{intake_id} • Proof revision {evidence['revision']}"
     if reviewer_id is not None:
