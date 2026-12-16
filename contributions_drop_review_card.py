@@ -8,7 +8,7 @@ import discord
 from contributions_policy import GUILD_ID,DROPS_CHANNEL_ID,positive_int
 from contributions_drop_intake_review import IntakeReview
 from novus_roles import STAFF_IDS
-from contributions_public_card import base_card
+from contributions_public_card import base_card,retain_media
 
 def render_card(intake_id,evidence,*,reviewer_id=None,state=None,**appearance):
     claim=evidence["claim"]
@@ -18,6 +18,7 @@ def render_card(intake_id,evidence,*,reviewer_id=None,state=None,**appearance):
             "proof_requested":"Additional proof requested","denied":"Denied"}
     if state not in labels:
         raise ValueError("Invalid intake state")
+    appearance.setdefault("member_id",claim["participants"][0]["discord_id"])
     e=base_card(claim["item_name"],**appearance)
     e.add_field(name="Novus party size",value=str(len(claim["participants"])),inline=True)
     e.add_field(name="Novus participants",value="\n".join(f"<@{p['discord_id']}>" for p in claim["participants"]),inline=False)
@@ -98,7 +99,9 @@ class IntakeReviewView(discord.ui.View):
             evidence=await asyncio.to_thread(self.review.evidence_revision,self.intake_id)
             # A newer proof revision needs its own card; never render it onto an old one.
             if evidence["revision"]==self.revision and evidence["state"]==result["state"]:
-                await message.edit(embed=render_card(self.intake_id,evidence,reviewer_id=member.id),
+                embeds=getattr(message,"embeds",())
+                updated=retain_media(render_card(self.intake_id,evidence,reviewer_id=member.id),embeds[0] if embeds else None)
+                await message.edit(embed=updated,
                                    view=None,allowed_mentions=discord.AllowedMentions.none())
             else:
                 await message.edit(view=None)
