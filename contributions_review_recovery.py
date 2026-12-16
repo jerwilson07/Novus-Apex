@@ -4,7 +4,7 @@ No background task is started here. Caller owns the single worker lifecycle.
 import asyncio
 import discord
 from contributions_drop_publisher import check_channel
-from contributions_final_review import FinalReviewView,identity,deliver_decision
+from contributions_final_review import FinalReviewView,identity,deliver_decision,missing_message
 
 async def restore_final_cards(ledger,channel,bot,*,snapshot_provider,policy_provider,limit=100):
     check_channel(channel)
@@ -57,8 +57,9 @@ async def restore_final_cards(ledger,channel,bot,*,snapshot_provider,policy_prov
                             else:
                                 try:
                                     await message.delete()
-                                except discord.NotFound:
-                                    pass
+                                except discord.NotFound as exc:
+                                    if not missing_message(exc):
+                                        raise
                         continue
                 bot.add_view(view,message_id=after)
                 restored.append(after)
