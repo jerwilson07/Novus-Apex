@@ -84,6 +84,70 @@ async def fetch_profile(url,token):
                     raise ValueError("Profile too large")
             return validate_snapshot(json.loads(raw,object_pairs_hook=unique),nonce)
 
+# Explicit aliases only; no fuzzy matching or inferred ownership from similar names.
+COSMETIC_ALIASES={"cursed phalanx":"fang ornament kit","dizana's quiver (uncharged)":"dizana's quiver",
+                  "ancient blood ornament kit":"blorva","purifying sigil":"radiant oathplate",
+                  "twisted ancestral colour kit":"twisted ancestral kit"}
+AWAKENED_TASKS=frozenset(("vardorvis sleeper","duke sucellus sleeper","leviathan sleeper","whispered"))
+def score_achievements(evidence,policy):
+    if not isinstance(evidence,dict) or evidence.get("username")!="Vecs":
+        raise ValueError("Unexpected RuneProfile evidence identity")
+    updated=datetime.fromisoformat(evidence["updated_at"])
+    if updated.tzinfo is None or updated>datetime.now(timezone.utc)+timedelta(minutes=2):
+        raise ValueError("Invalid RuneProfile update date")
+    if type(evidence.get("collection_obtained")) is not int or evidence["collection_obtained"]<=0:
+        raise ValueError("Invalid collection coverage")
+    fixed=policy["fixed_points"]
+    retro=set(policy["transition"]["retroactive_achievement_keys"])
+    matched={}
+    for row in evidence["items"]:
+        if type(row["id"]) is not int or row["id"]<=0 or not isinstance(row["name"],str):
+            raise ValueError("Invalid cosmetic evidence")
+        key=COSMETIC_ALIASES.get(row["name"],row["name"])
+        if key in fixed:
+            matched.setdefault(key,{"source":"collection_log","item_id":row["id"]})
+    tasks=set(evidence["completed_tasks"])
+    if AWAKENED_TASKS<=tasks:
+        matched.setdefault("blorva",{"source":"completed_awakened_boss_tasks"})
+    if "the vi jad challenge" in tasks:
+        matched.setdefault("jalrek-jad",{"source":"completed_six_jad_task"})
+    tier=evidence["ca_tier"]
+    if tier not in (None,"Easy","Medium","Hard","Elite","Master","Grandmaster"):
+        raise ValueError("Invalid CA tier")
+    if tier in ("Master","Grandmaster"):
+        matched["master ca"]={"source":"runeprofile_ca_tier"}
+    if tier=="Grandmaster":
+        matched["grandmaster ca"]={"source":"runeprofile_ca_tier"}
+    items=[{"achievement":key,"cp":fixed[key],**matched[key]} for key in sorted(matched) if key in retro]
+    excluded=[{"achievement":key,"cp":fixed[key],"reason":"historical_rng_excluded"} for key in sorted(matched) if key not in retro]
+    return {"items":items,"cp":sum(row["cp"] for row in items),"historical_rng_excluded":excluded,
+            "updated_at":evidence["updated_at"],"ca_tier":tier,"ca_points":evidence["ca_points"],
+            "collection_obtained":evidence["collection_obtained"],"unverified_unlocks":sorted(retro-set(matched)),
+            "policy_version":policy["version"]}
+
+async def fetch_achievements(url,token,did):
+    nonce=secrets.token_hex(16)
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60),trust_env=False) as session:
+        async with session.get(url,allow_redirects=False) as response:
+            if response.status!=404:
+                raise ValueError("Unauthenticated request not rejected")
+        async with session.get(url,allow_redirects=False,headers={"Authorization":"Bearer "+token,
+                "X-Novus-Probe-Nonce":nonce,"Accept":"application/json","Cache-Control":"no-store"}) as response:
+            if response.status!=200 or response.content_type!="application/json":
+                raise ValueError("RuneProfile evidence unavailable")
+            if "no-store" not in {p.strip().lower() for p in response.headers.get("Cache-Control","").split(",")}:
+                raise ValueError("Missing cache control")
+            raw=bytearray()
+            async for chunk in response.content.iter_chunked(1024):
+                raw.extend(chunk)
+                if len(raw)>16384:
+                    raise ValueError("Evidence response too large")
+    document=json.loads(raw,object_pairs_hook=unique)
+    if set(document)!={"nonce","discord_id","evidence"} or document["nonce"]!=nonce or document["discord_id"]!=did:
+        raise ValueError("Evidence identity mismatch")
+    policy=json.loads(Path(__file__).with_name("contributions_ranking_draft.json").read_text())
+    return score_achievements(document["evidence"],policy)
+
 def simulate(snapshot,did,ledger,*,now=None,avatar_url=None):
     now=now or datetime.now(timezone.utc)
     real=ContributionReports(ledger).rank_profile(did,snapshot,now=now)
@@ -134,12 +198,25 @@ async def run_vecs(bot,environ=None,*,pb_preview=None):
             avatar=str(member.display_avatar.url)
             result=await asyncio.to_thread(simulate,snapshot,did,PilotReadOnlyLedger(Path("/data")),avatar_url=avatar)
             log.info("Vecs rank pilot verified summary=%s",json.dumps(result,ensure_ascii=False))
+            board=None
             if pb_preview is not None:
                 try:
                     board=await pb_preview(snapshot_doc_guild(),did)
                     log.info("Vecs official PB board CP preview=%s",json.dumps(board,ensure_ascii=False))
                 except Exception as exc:
                     log.warning("Vecs official PB board CP preview unavailable reason=%s",type(exc).__name__)
+            try:
+                achievement_url=url.removesuffix(PATH)+"/contributions/vecs-achievement-preview"
+                achievements=await fetch_achievements(achievement_url,token,did)
+                log.info("Vecs RuneProfile CP preview=%s",json.dumps(achievements,ensure_ascii=False))
+                if board is not None and board["policy_version"]==achievements["policy_version"]:
+                    log.info("Vecs combined CP dry run=%s",json.dumps({
+                        "current_pb_board_cp":board["cp"],"retroactive_achievement_cp":achievements["cp"],
+                        "diagnostic_total_cp":board["cp"]+achievements["cp"],
+                        "historical_pb_award_eligible":board["historical_award_eligible"],
+                        "live_awards":False},ensure_ascii=False))
+            except Exception as exc:
+                log.warning("Vecs RuneProfile CP preview unavailable reason=%s",type(exc).__name__)
             return
         except Exception as exc:
             log.warning("Vecs rank pilot withheld attempt=%d reason=%s",attempt+1,type(exc).__name__)
