@@ -52,8 +52,8 @@ class ContributionReports:
         Start is inclusive; deadline is exclusive. No inferred dates, historical
         as-of reconstruction, lifetime fallback or implicit deadline extension.
         This read-only calculation uses current approved/reversed ledger state.
-        Cosmetic and achievement credits require independently attested actual
-        acquisition dates; retrospective or first-observed dates alone do not qualify.
+        Cosmetic CP is always lifetime-only. Progression credit requires independently
+        attested actual acquisition dates; retrospective dates do not qualify.
         """
         now=utc(now or datetime.now(timezone.utc))
         if (not positive_int(discord_id) or discord_id not in self._eligible(snapshot,now)
@@ -66,7 +66,8 @@ class ContributionReports:
             row=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS points
                 FROM reviewed_points AS p WHERE discord_id=? AND occurred_at>=?
                 AND occurred_at<? AND occurred_at<=?
-                AND (p.category NOT IN ('cosmetics','progression') OR EXISTS (
+                AND p.category != 'cosmetics'
+                AND (p.category != 'progression' OR EXISTS (
                     SELECT 1 FROM reviewed_unlock_acquisitions AS u
                     JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
                     WHERE u.event_key=p.event_key AND u.revision=p.revision
@@ -100,7 +101,8 @@ class ContributionReports:
         with self.ledger.transaction() as db:
             row=db.execute("""SELECT COALESCE(SUM(p.direction*p.points),0) AS lifetime,
                 COALESCE(SUM(CASE WHEN p.occurred_at>=? AND p.occurred_at<?
-                AND (p.category NOT IN ('cosmetics','progression') OR EXISTS (
+                AND p.category != 'cosmetics'
+                AND (p.category != 'progression' OR EXISTS (
                     SELECT 1 FROM reviewed_unlock_acquisitions AS u
                     JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
                     WHERE u.event_key=p.event_key AND u.revision=p.revision
