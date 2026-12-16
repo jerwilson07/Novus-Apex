@@ -44,7 +44,7 @@ class DinkReviewTests(unittest.TestCase):
     def test_pending_trial_allocation_and_replay_never_award(self):
         first=self.queue()
         self.assertEqual(first["status"],"pending")
-        self.assertEqual(first["awards"],{11:100,12:100})
+        self.assertEqual(first["awards"],{11:150,12:150})
         self.assertEqual(self.ledger.totals(12)["points"],0)
         self.ledger=ReviewLedger(self.ledger.path)
         self.assertEqual(self.queue(),first)
