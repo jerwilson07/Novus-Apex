@@ -32,3 +32,31 @@ class EmojiRegistryTests(unittest.TestCase):
         self.assertEqual(rank_label("ascendant"),"<:Ascendant:12> Ascendant")
         self.assertEqual(refresh_prestige_rank_icons(emojis[:2]),("ascendant",))
         self.assertEqual(rank_label("ascendant"),"Ascendant")
+
+class PrestigeProvisionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_copies_only_missing_exact_role_images_and_is_idempotent(self):
+        from types import SimpleNamespace as NS
+        from unittest.mock import AsyncMock
+        from novus_emojis import provision_prestige_rank_icons, refresh_prestige_rank_icons, PRESTIGE_ROLE_IDS
+        self.addCleanup(refresh_prestige_rank_icons,[])
+        emojis=[NS(name="templar",id=100,available=True,animated=False)]
+        roles=[NS(id=rid,name=key.title(),icon=NS(read=AsyncMock(return_value=key.encode())))
+               for key,rid in PRESTIGE_ROLE_IDS.items()]
+        async def create(**kwargs):
+            e=NS(name=kwargs["name"],id=101+len(emojis),available=True,animated=False)
+            emojis.append(e)
+            return e
+        guild=NS(id=1532817291048124466,fetch_emojis=AsyncMock(side_effect=lambda:list(emojis)),
+                 fetch_roles=AsyncMock(return_value=roles),create_custom_emoji=AsyncMock(side_effect=create))
+        results,missing=await provision_prestige_rank_icons(guild)
+        self.assertEqual(missing,())
+        self.assertEqual(results,{"templar":"existing","sovereign":"created","ascendant":"created"})
+        self.assertEqual([c.kwargs["image"] for c in guild.create_custom_emoji.call_args_list],[b"sovereign",b"ascendant"])
+        roles[0].icon.read.assert_not_awaited()
+        results,missing=await provision_prestige_rank_icons(guild)
+        self.assertEqual(missing,())
+        self.assertEqual(set(results.values()),{"existing"})
+        self.assertEqual(guild.create_custom_emoji.await_count,2)
+        guild.id=1
+        with self.assertRaises(ValueError):
+            await provision_prestige_rank_icons(guild)
