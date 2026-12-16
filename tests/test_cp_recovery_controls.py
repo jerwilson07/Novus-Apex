@@ -1,3 +1,4 @@
+import discord
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock,Mock
@@ -44,4 +45,19 @@ class RecoveryControlsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await recover_denied_cards(f.review,f.bot,f.channel),{"removed":[45],"unresolved":[]})
         self.assertEqual(await recover_denied_cards(f.review,f.bot,f.channel),{"removed":[],"unresolved":[]})
         f.message.delete.assert_awaited_once()
+        self.assertEqual(f.review.evidence_revision(ident)["state"],"denied")
+
+    async def test_denied_intake_unknown_channel_stays_unresolved(self):
+        f=HandoffTests()
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        ident=f.intake.stage(DropDraft(1,f.item,105),f.selection,f.snapshot,screenshot("blue"))["id"]
+        f.review.bind_card(ident,1,channel_id=DROPS_CHANNEL_ID,message_id=48,bot_id=55)
+        f.review.review(ident,actor_id=3,staff_ids={3},action_id=905,decision="deny",reason="Missing proof",
+                        bound_card=(DROPS_CHANNEL_ID,48,55))
+        response=NS(status=404,reason="Not Found")
+        f.channel.fetch_message.side_effect=discord.NotFound(response,{"code":10003,"message":"Unknown Channel"})
+        self.assertEqual(await recover_denied_cards(f.review,f.bot,f.channel),{"removed":[],"unresolved":[48]})
+        f.channel.fetch_message.side_effect=discord.NotFound(response,{"code":10008,"message":"Unknown Message"})
+        self.assertEqual(await recover_denied_cards(f.review,f.bot,f.channel),{"removed":[48],"unresolved":[]})
         self.assertEqual(f.review.evidence_revision(ident)["state"],"denied")
