@@ -50,6 +50,20 @@ EMOJIS = {
 }
 
 
+def rank_label(rank, *, fallback="Unverified", ca=False):
+    """Use the canonical Novus in-game rank sprite wherever available.
+    Do not substitute an unrelated icon for an unregistered prestige rank.
+    """
+    if not rank:
+        return fallback
+    key=rank.casefold().strip()
+    name=key.title()
+    icon=EMOJIS.get("squire" if key=="trial member" else key)
+    if ca and key in ("master","grandmaster"):
+        name+=" CA"
+    return f"{icon} {name}" if icon else name
+
+
 def emoji_parts(key):
     """Name and exact integer ID for Discord component options."""
     name, emoji_id, _ = EMOJI_DATA[key]
