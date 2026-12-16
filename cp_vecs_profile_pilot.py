@@ -89,8 +89,8 @@ COSMETIC_ALIASES={"cursed phalanx":"fang ornament kit","dizana's quiver (uncharg
                   "ancient blood ornament kit":"blorva","purifying sigil":"radiant oathplate",
                   "twisted ancestral colour kit":"twisted ancestral kit"}
 AWAKENED_TASKS=frozenset(("vardorvis sleeper","duke sucellus sleeper","leviathan sleeper","whispered"))
-def score_achievements(evidence,policy):
-    if not isinstance(evidence,dict) or evidence.get("username")!="Vecs":
+def score_achievements(evidence,policy,*,expected_name="Vecs"):
+    if not isinstance(evidence,dict) or not isinstance(evidence.get("username"),str) or evidence["username"].casefold()!=expected_name.casefold():
         raise ValueError("Unexpected RuneProfile evidence identity")
     updated=datetime.fromisoformat(evidence["updated_at"])
     timestamp_kind=evidence.get("timestamp_kind","offset_verified")
