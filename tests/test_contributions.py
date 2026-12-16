@@ -200,7 +200,7 @@ class RankingSystemTests(unittest.TestCase):
         entry=CatalogueEntry(123,"fixture")
         quote=Quote(123,300000000,1000,1000)
         result=preview_drop(entry,quote,1,"Vecs",team,verified_party=True)
-        self.assertEqual(result["awards"],{MEMBER:100,MEMBER+1:100})
+        self.assertEqual(result["awards"],{MEMBER:150,MEMBER+1:150})
         self.assertEqual(result["point_pool"],300)
         result=preview_drop(entry,Quote(123,1200000000,1000,1000),1,"Vecs",team,verified_party=True)
         self.assertEqual(result["awards"],{MEMBER:250,MEMBER+1:250})
@@ -365,7 +365,7 @@ class RankingSystemTests(unittest.TestCase):
     def test_fixed_achievement_transition(self):
         from contributions_ranking_preview import preview_fixed_reward
         valid={"verified_active":True,"verified_evidence":True}
-        for item,points in (("blorva",200),("radiant oathplate",200),("master ca",250),("grandmaster ca",500),("infernal cape",100),("dizana's quiver",100),("fang ornament kit",100)):
+        for item,points in (("blorva",200),("radiant oathplate",200),("master ca",500),("grandmaster ca",1000),("infernal cape",100),("dizana's quiver",100),("fang ornament kit",100)):
             self.assertEqual(preview_fixed_reward(item,historical=True,**valid)["points"],points)
             self.assertEqual(preview_fixed_reward(item,historical=True,prior_item_award=True,**valid)["points"],0)
         for item,points in (("pvm pet",100),("skilling pet",50)):
