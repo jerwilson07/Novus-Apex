@@ -5,6 +5,35 @@ from contributions_policy import GUILD_ID
 from contributions_membership import GROUP_ID
 
 class VecsRankPilotTests(unittest.TestCase):
+    def test_confirmed_ca_rewards_stack_and_rng_is_not_backfilled(self):
+        import json
+        from pathlib import Path
+        from cp_vecs_profile_pilot import score_achievements
+        policy=json.loads((Path(__file__).resolve().parents[1]/"contributions_ranking_draft.json").read_text())
+        evidence={"username":"Vecs","updated_at":datetime.now(timezone.utc).isoformat(),
+                  "collection_obtained":123,"items":[{"id":10,"name":"metamorphic dust"}],
+                  "completed_tasks":[],"ca_tier":"Master","ca_points":1000}
+        master=score_achievements(evidence,policy)
+        self.assertEqual(master["cp"],500)
+        self.assertEqual(master["historical_rng_excluded"][0]["achievement"],"metamorphic dust")
+        gm=score_achievements({**evidence,"ca_tier":"Grandmaster","ca_points":2000},policy)
+        self.assertEqual(gm["cp"],1500)
+        self.assertEqual({row["achievement"]:row["cp"] for row in gm["items"]},
+                         {"master ca":500,"grandmaster ca":1000})
+
+    def test_duplicate_cosmetic_aliases_only_award_once(self):
+        import json
+        from pathlib import Path
+        from cp_vecs_profile_pilot import score_achievements
+        policy=json.loads((Path(__file__).resolve().parents[1]/"contributions_ranking_draft.json").read_text())
+        evidence={"username":"Vecs","updated_at":datetime.now(timezone.utc).isoformat(),
+                  "collection_obtained":123,"items":[{"id":10,"name":"cursed phalanx"},
+                  {"id":10,"name":"cursed phalanx"}],"completed_tasks":[],"ca_tier":"Elite","ca_points":500}
+        self.assertEqual(score_achievements(evidence,policy)["cp"],100)
+        with self.assertRaises(ValueError):
+            score_achievements({**evidence,"username":"Other"},policy)
+
+
     def test_actual_renderer_and_isolated_fixture(self):
         now=datetime.now(timezone.utc)
         snapshot,did=validate_snapshot({"nonce":"x","snapshot":{"schema_version":2,"guild_id":GUILD_ID,
