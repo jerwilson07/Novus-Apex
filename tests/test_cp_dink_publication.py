@@ -2,6 +2,7 @@ import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock,Mock
 from test_cp_dink_bridge import DinkBridgeTests
+from test_cp_drop_intake import screenshot
 from contributions_drop_catalogue import ItemCatalogue
 from contributions_dink_publication import DinkPublication,publish_pending
 from contributions_review_recovery import restore_final_cards
@@ -44,3 +45,27 @@ class DinkPublicationTests(unittest.IsolatedAsyncioTestCase):
         self.queue=DinkPublication(self.ledger)
         self.assertEqual(await self.publish(),[])
         self.channel.send.assert_awaited_once()
+
+    async def test_corrupted_archived_proof_cannot_publish_or_replay(self):
+        with self.ledger.transaction() as db:
+            db.execute("UPDATE dink_review_archive SET screenshot=? WHERE record_id=1",
+                       (screenshot("green"),))
+        with self.assertRaises(ValueError):
+            self.queue.proposal(self.key,1)
+        self.assertEqual(await self.publish(),[(self.key,1,"reconciliation_required")])
+        self.channel.send.assert_not_awaited()
+        with self.assertRaises(ValueError):
+            self.fixture.stage(quote=None)
+        self.assertIsNone(self.ledger.pending_card(99))
+
+    async def test_draft_dink_review_cannot_award_points(self):
+        self.assertEqual(await self.publish(),[(self.key,1,"published")])
+        card=self.ledger.pending_card(99)
+        with self.assertRaises(ValueError):
+            self.ledger.decide(self.key,"discord:101",4,"approve",1,
+                staff_ids={4},active_recipient_ids={1,2},
+                approved_policy_versions={card["policy_version"]},
+                bound_message=(DROPS_CHANNEL_ID,99,55),reviewer_name="reviewer")
+        self.assertIsNotNone(self.ledger.pending_card(99))
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
