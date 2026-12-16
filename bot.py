@@ -955,7 +955,7 @@ class PB(commands.Bot):
    self._cp_cohort_task=start_logged_task(run_cohort(self),name="cp-cohort-pilot")
   if os.environ.get("CP_VECS_PROFILE_PILOT_ENABLED")=="true":
    from cp_vecs_profile_pilot import run_vecs
-   self._cp_vecs_task=start_logged_task(run_vecs(self),name="cp-vecs-profile-pilot")
+   self._cp_vecs_task=start_logged_task(run_vecs(self,pb_preview=vecs_board_preview),name="cp-vecs-profile-pilot")
   # Back up only the existing database on the persistent volume.
   if Path(DBPATH).is_absolute() and Path(DBPATH).resolve().is_relative_to(Path('/data')) and os.path.ismount('/data'):
    from novus_db_backup import run_backups
@@ -1154,6 +1154,28 @@ async def calculate_pb_points(g):
   except BaseException:
    await store.conn.rollback()
    raise
+
+
+async def vecs_board_preview(guild_id,member_id):
+ """Read current official board placements; never score history or mutate CP."""
+ async with store.lock:
+  rows=await store.approved_for_points(guild_id)
+ rows=[r for r in rows if r["category"] in CATS and r["variant"] in CATS[r["category"]].get(r["activity"],())]
+ profile=build_member_profile(rows,member_id)
+ policy=json.loads(Path(__file__).with_name("contributions_ranking_draft.json").read_text())
+ points=policy["pb"]["placement_points"]
+ best={}
+ for pos,r in profile["placements"]:
+  if str(pos) not in points:
+   continue
+  key=(r["category"],r["activity"],r["variant"])
+  if key not in best or (pos,r["ms"],r["id"])<(best[key][0],best[key][1]["ms"],best[key][1]["id"]):
+   best[key]=(pos,r)
+ items=[{"activity":r["activity"],"bracket":r["variant"],"place":pos,"time_ms":r["ms"],
+         "pb_id":r["id"],"cp":points[str(pos)]} for pos,r in best.values()]
+ items.sort(key=lambda r:(r["place"],r["activity"],r["bracket"]))
+ return {"source":"official_current_top_five","policy_version":policy["version"],
+         "items":items,"cp":sum(r["cp"] for r in items),"historical_award_eligible":policy["pb"]["historical"]}
 
 
 def member_ids_for_record(record):
