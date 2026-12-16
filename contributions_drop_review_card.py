@@ -99,7 +99,11 @@ class IntakeReviewView(discord.ui.View):
         try:
             evidence=await asyncio.to_thread(self.review.evidence_revision,self.intake_id)
             # A newer proof revision needs its own card; never render it onto an old one.
-            if evidence["revision"]==self.revision and evidence["state"]==result["state"]:
+            if decision=="deny":
+                # Private denial reason only; removal is independently recoverable.
+                await message.delete()
+                await asyncio.to_thread(self.review.mark_denial_removed,interaction.id)
+            elif evidence["revision"]==self.revision and evidence["state"]==result["state"]:
                 embeds=getattr(message,"embeds",())
                 updated=retain_media(render_card(self.intake_id,evidence,reviewer_id=member.id),embeds[0] if embeds else None)
                 next_view=None
@@ -117,13 +121,11 @@ class IntakeReviewView(discord.ui.View):
             else "Decision saved. Private notification queued.",ephemeral=True)
 
 async def deliver_private_notifications(review,bot,*,limit=50,proof_loader=None):
-    """Single-worker outbox delivery; never fall back to a public reason.
-
-    A crash after Discord accepts a DM but before the status write can cause
-    a retry. The future runtime must serialize workers and reconcile delivery.
-    """
+    """Exclusive durable delivery claim; never replay an ambiguous private DM."""
     rows=await asyncio.to_thread(review.pending_notifications,limit)
     for row in rows:
+        if not await asyncio.to_thread(review.claim_notification,row["action_id"]):
+            continue
         try:
             user=await bot.fetch_user(row["owner_id"])
             label="Additional proof requested" if row["decision"]=="request_proof" else "Submission denied"
@@ -135,6 +137,30 @@ async def deliver_private_notifications(review,bot,*,limit=50,proof_loader=None)
         except (discord.Forbidden,discord.NotFound):
             await asyncio.to_thread(review.record_notification,row["action_id"],"unavailable")
         except Exception:
-            continue
+            await asyncio.to_thread(review.uncertain_notification,row["action_id"])
         else:
             await asyncio.to_thread(review.record_notification,row["action_id"],"sent")
+
+async def recover_denied_cards(review,bot,channel,*,limit=50):
+    """Remove only exact bot-owned denied submission cards; retain all evidence."""
+    from contributions_drop_publisher import check_channel
+    check_channel(channel)
+    removed=[]
+    unresolved=[]
+    for action,cid,mid,bid in await asyncio.to_thread(review.denial_cards,limit):
+        if bot.user is None or (cid,bid)!=(channel.id,bot.user.id):
+            unresolved.append(mid)
+            continue
+        try:
+            message=await channel.fetch_message(mid)
+            if card_identity(message)!=(cid,mid,bid):
+                raise ValueError("Unexpected denied card identity")
+            await message.delete()
+        except discord.NotFound:
+            pass
+        except Exception:
+            unresolved.append(mid)
+            continue
+        await asyncio.to_thread(review.mark_denial_removed,action)
+        removed.append(mid)
+    return {"removed":removed,"unresolved":unresolved}
