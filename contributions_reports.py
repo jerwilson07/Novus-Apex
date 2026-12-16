@@ -160,14 +160,21 @@ class ContributionReports:
         earliest=now-timedelta(days=28)
         if trial and start is not None:
             earliest=max(earliest,start)
-        # Exclude permanent unlocks, pets and progression rewards from projected
-        # recurring pace; approved negative entries offset original awards.
+        # Include earned one-time unlocks only with independently attested
+        # non-retroactive acquisition evidence. First observed/backfilled
+        # unlocks do not qualify. Reversals offset the original award.
         with self.ledger.transaction() as db:
             pace=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS net,
                 MIN(CASE WHEN direction=1 THEN occurred_at END) AS first_at,
                 COUNT(DISTINCT CASE WHEN direction=1 THEN substr(occurred_at,1,10) END) AS days
-                FROM reviewed_points WHERE discord_id=? AND occurred_at>=? AND occurred_at<=?
-                AND category IN ('drops','events','competitions','bingo')""",
+                FROM reviewed_points AS p WHERE discord_id=? AND occurred_at>=? AND occurred_at<=?
+                AND (category IN ('drops','events','competitions','bingo') OR
+                    (category IN ('cosmetics','progression') AND EXISTS (
+                        SELECT 1 FROM reviewed_unlock_acquisitions AS u
+                        JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
+                        WHERE u.event_key=p.event_key AND u.revision=p.revision
+                        AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
+                    )))""",
                 (discord_id,stamp(earliest),stamp(now))).fetchone()
         window_days=(now-earliest).total_seconds()/86400
         # Do not extrapolate from a single day or from very new activity.
