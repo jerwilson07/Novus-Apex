@@ -5,7 +5,8 @@ import os
 import re
 import secrets
 import logging
-from datetime import date
+from datetime import date,datetime,timezone,timedelta
+from math import ceil,isfinite
 from pathlib import Path
 import aiohttp
 import discord
@@ -18,7 +19,7 @@ from contributions_ranking_preview import load_draft, preview_member_progress
 from contributions_report_commands import outstanding_rank_requirements
 from cp_vecs_profile_pilot import PilotReadOnlyLedger, score_achievements
 from cp_cohort_pilot import unique
-from contributions_tenure_dates import anniversary
+from contributions_tenure_dates import anniversary,local_date
 from novus_brand_palette import CHAMPAGNE
 from novus_emojis import EMOJIS
 
@@ -66,6 +67,38 @@ def achievement_label(key):
             "dizana's quiver":"Dizana's Quiver","jalrek-jad":"JalRek-Jad",
             "blorva":"Blorva"}.get(key,key.title().replace(" Of "," of "))
 
+def estimated_rank_up(req,profile,snapshot_row,*,complete,today=None):
+    """Later of verified tenure anniversary and recurring-earned-CP forecast.
+    Retroactive credit reduces the CP gap but never contributes to weekly pace.
+    A partial simulation or unverified additional gate cannot give a date.
+    """
+    if not complete:
+        return "Awaiting complete CP evidence"
+    if outstanding_rank_requirements({**req,"approval_required":False}):
+        return "Pending CA / raid KC requirements"
+    today=today or local_date(datetime.fromisoformat(profile["as_of"]) if profile.get("as_of") else datetime.now(timezone.utc))
+    start=snapshot_row.get("effective_tenure_date")
+    if isinstance(start,str):
+        start=date.fromisoformat(start)
+    if req["tenure"]["remaining"] and type(start) is not date:
+        return "Awaiting verified tenure date"
+    tenure_date=anniversary(start,req["tenure"]["required"]) if type(start) is date else today
+    remaining=req["points"]["remaining"]
+    cp_date=today
+    if remaining:
+        pace=profile.get("weekly_pace")
+        if type(pace) not in (int,float) or not isfinite(pace) or pace<=0:
+            return "Insufficient recent CP history"
+        try:
+            cp_date=today+timedelta(days=ceil(remaining*7/pace))
+        except (OverflowError,ValueError):
+            return "Insufficient recent CP history"
+    estimate=max(today,tenure_date,cp_date)
+    label=estimate.strftime("%b %d, %Y").replace(" 0"," ")
+    if req.get("approval_required"):
+        label+=" • subject to staff approval"
+    return label
+
 def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
     name=discord.utils.escape_markdown(profile["username"])
     pb=board["cp"] if board is not None else None
@@ -82,9 +115,6 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
     if section=="overview":
         field("Current Rank",rank_label(profile.get("current_rank")),True)
         months=profile.get("completed_months")
-        days=profile.get("tenure_extra_days")
-        tenure=(f"{months} month"+("s" if months!=1 else "")+(f", {days} day"+("s" if days!=1 else "") if days is not None else "")) if months is not None else "Unverified"
-        field("Clan Tenure",tenure,True)
         field("Simulated Clan Points",f"**{total_label}**")
         tier=achievement.get("ca_tier") if achievement else None
         progress=preview_member_progress(profile.get("current_rank"),months,total,verified_active=True,ca_tier=tier.lower() if tier else None)
@@ -100,12 +130,9 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
                    f"{bar}  {pct}%"+(" (partial)" if not complete else ""),
                    cp_status,
                    f"Tenure: **{ten['current']} / {ten['required']} months**"]
-            start=snapshot_row.get("effective_tenure_date")
-            if start and ten["remaining"]:
-                if isinstance(start,str): start=date.fromisoformat(start)
-                lines.append("Tenure eligible: "+anniversary(start,ten["required"]).strftime("%b %d, %Y"))
             lines.extend(outstanding_rank_requirements(req))
             field("Next Rank",rank_label(progress["next_rank"])+"\n"+"\n".join(lines))
+            field("Estimated Rank Up",estimated_rank_up(req,profile,snapshot_row,complete=complete))
         if not complete:
             field("Evidence status","Some sources are unavailable. Missing evidence is not zero.")
     elif section=="breakdown":
@@ -114,6 +141,8 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         for label,value in (("Combat Achievements",ca),("Personal Bests",pb),("Cosmetics & Unlocks",ach-ca if ach is not None else None)):
             field(label,f"{value:,} CP" if value is not None else "Unavailable")
         field("Awarded CP",f"{profile['lifetime']:,} CP (not included in simulation)")
+        pace=profile.get("weekly_pace")
+        field("Recent CP Pace",f"~{pace:,.0f} CP/week" if pace is not None else "Insufficient recent history")
     elif section=="achievements":
         if achievement is None:
             field("RuneProfile","Evidence unavailable. Try /rank again later.")
