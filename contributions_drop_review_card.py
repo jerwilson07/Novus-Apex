@@ -8,9 +8,9 @@ import discord
 from contributions_policy import GUILD_ID,DROPS_CHANNEL_ID,positive_int
 from contributions_drop_intake_review import IntakeReview
 from novus_roles import STAFF_IDS
-from novus_brand_palette import CHAMPAGNE
+from contributions_public_card import base_card
 
-def render_card(intake_id,evidence,*,reviewer_id=None,state=None):
+def render_card(intake_id,evidence,*,reviewer_id=None,state=None,**appearance):
     claim=evidence["claim"]
     state=state or evidence["state"]
     labels={"pending_attestation":"Pending staff verification",
@@ -18,9 +18,7 @@ def render_card(intake_id,evidence,*,reviewer_id=None,state=None):
             "proof_requested":"Additional proof requested","denied":"Denied"}
     if state not in labels:
         raise ValueError("Invalid intake state")
-    e=discord.Embed(title="NOVUS | Drop Submission",description=f"**{discord.utils.escape_markdown(claim['item_name'])}**",
-                    colour=discord.Colour(CHAMPAGNE))
-    e.add_field(name="Source",value="Manual submission",inline=True)
+    e=base_card(claim["item_name"],**appearance)
     e.add_field(name="Novus party size",value=str(len(claim["participants"])),inline=True)
     e.add_field(name="Novus participants",value="\n".join(f"<@{p['discord_id']}>" for p in claim["participants"]),inline=False)
     e.add_field(name="Status",value=labels[state],inline=False)
