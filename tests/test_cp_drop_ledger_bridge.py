@@ -55,6 +55,9 @@ class DropBridgeTests(unittest.TestCase):
         self.assertEqual(retained["team_size"],3)
         self.assertEqual(self.stage(quote=None)["status"],"existing_review")
         self.assertEqual(self.ledger.drop_valuation(key),retained)
+        with self.assertRaises(ValueError):
+            self.ledger.decide(key,"draft-approval",4,"approve",1,staff_ids={4},
+                               active_recipient_ids={1,2},approved_policy_versions={load_draft()["version"]})
         with self.ledger.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
 
