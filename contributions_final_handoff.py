@@ -15,6 +15,7 @@ from contributions_policy import DROPS_CHANNEL_ID
 from contributions_drop_ledger_bridge import verified_intake
 from contributions_drop_publisher import PublicationQueue,check_channel
 from contributions_final_review import FinalReviewView,render_pending,identity
+from contributions_public_card import member_appearance
 from contributions_review_ledger import ReviewLedger
 
 def proposal_for_intake(queue,ledger,intake_id,revision,event_key):
@@ -79,7 +80,9 @@ async def handoff(queue,ledger,channel,bot,intake_id,revision,event_key,*,snapsh
             raise ValueError("Conflicting final card")
         embed=discord.Embed.from_dict(existing["original_embed"])
     else:
-        embed=render_pending(evidence["claim"]["item_name"],proposal,member_id=proposal["submitter"])
+        claim=evidence["claim"]
+        appearance=await member_appearance(channel.guild,proposal["submitter"],item_name=claim["item_name"],item_key=claim["item_key"])
+        embed=render_pending(claim["item_name"],proposal,**appearance)
         embed.set_image(url="attachment://"+proof)
         if evidence["additional_proof"]:
             embed.add_field(name="Additional proof",value="Latest requested screenshot attached.",inline=False)
