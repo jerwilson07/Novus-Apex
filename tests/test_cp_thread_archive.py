@@ -8,6 +8,7 @@ from contributions_drop_ledger_bridge import verified_intake
 from contributions_final_review import render_pending
 from contributions_thread_archive import ThreadArchive
 from contributions_policy import GUILD_ID,DROPS_CHANNEL_ID
+from novus_roles import STAFF_IDS
 
 class ThreadArchiveTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -17,7 +18,9 @@ class ThreadArchiveTests(unittest.IsolatedAsyncioTestCase):
         f=self.fixture
         self.archive=ThreadArchive(f.ledger,f.review)
         self.thread=NS(id=88,guild=NS(id=GUILD_ID),parent_id=DROPS_CHANNEL_ID,
-            type=discord.ChannelType.private_thread,locked=False,archived=True,edit=AsyncMock())
+            type=discord.ChannelType.private_thread,locked=False,archived=True,invitable=False,edit=AsyncMock(),
+            fetch_members=AsyncMock(return_value=[NS(id=55),NS(id=4)]))
+        self.thread.guild.fetch_member=AsyncMock(return_value=NS(id=4,bot=False,roles=[NS(id=next(iter(STAFF_IDS)))]))
         self.attachment=NS(id=77,size=len(f.data),read=AsyncMock(return_value=f.data))
         self.message=NS(id=66,channel=NS(id=88),author=NS(id=55),attachments=[self.attachment])
         self.thread.send=AsyncMock(return_value=self.message)
@@ -59,5 +62,24 @@ class ThreadArchiveTests(unittest.IsolatedAsyncioTestCase):
     async def test_public_thread_rejected(self):
         self.thread.type=discord.ChannelType.public_thread
         with self.assertRaises(ValueError):
+            await self.archive.run(self.thread,self.bot,88)
+        self.thread.send.assert_not_awaited()
+
+    async def test_non_staff_or_invitable_archive_rejected(self):
+        self.prepare("drop:approved",45,"approve")
+        self.thread.invitable=True
+        with self.assertRaises(ValueError):
+            await self.archive.run(self.thread,self.bot,88)
+        self.thread.invitable=False
+        self.thread.guild.fetch_member.return_value.roles=[]
+        with self.assertRaises(ValueError):
+            await self.archive.run(self.thread,self.bot,88)
+        self.thread.send.assert_not_awaited()
+        self.assertEqual(self.archive.references("drop:approved"),[])
+
+    async def test_unavailable_membership_fails_closed(self):
+        self.prepare("drop:approved",45,"approve")
+        self.thread.fetch_members.side_effect=TimeoutError()
+        with self.assertRaises(TimeoutError):
             await self.archive.run(self.thread,self.bot,88)
         self.thread.send.assert_not_awaited()
