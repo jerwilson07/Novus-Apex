@@ -48,9 +48,10 @@ class ManualIntake:
                 screenshot BLOB NOT NULL, created_at TEXT NOT NULL,
                 state TEXT NOT NULL DEFAULT 'pending_attestation',
                 UNIQUE(attachment_id,item_key), UNIQUE(digest,item_key))""")
-            db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS pending_permanent_reward
+            db.execute("DROP INDEX IF EXISTS pending_permanent_reward")
+            db.execute("""CREATE UNIQUE INDEX pending_permanent_reward
                 ON manual_intake(owner_id,item_key)
-                WHERE item_key LIKE 'reward:%' AND state='pending_attestation'""")
+                WHERE item_key LIKE 'reward:%' AND state IN ('pending_attestation','proof_requested','ready_for_ledger')""")
 
     def stage(self,draft,selection,snapshot,data):
         if (not isinstance(draft,DropDraft) or not isinstance(selection,RosterSelection)
@@ -62,7 +63,11 @@ class ManualIntake:
         item=draft.item
         if item.reward is not None:
             from contributions_ranking_preview import load_draft
-            if item.key!="reward:"+item.reward or item.reward not in load_draft()["fixed_points"] or item.reward in ("pvm pet","skilling pet"):
+            if item.reward in ("pvm pet","skilling pet"):
+                from contributions_pet_registry import resolve_pet
+                if resolve_pet(item.key)!=(item.name,item.reward):
+                    raise ValueError("Unrecognized named pet")
+            elif item.key!="reward:"+item.reward or item.reward not in load_draft()["fixed_points"]:
                 raise ValueError("Unrecognized permanent reward")
         elif not positive_int(item.item_id) or item.key!=f"item:{item.item_id}":
             raise ValueError("Unrecognized item identity")
