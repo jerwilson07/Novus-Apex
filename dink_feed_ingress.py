@@ -161,6 +161,8 @@ class ObservationQueue:
                 metadata TEXT NOT NULL, screenshot BLOB, status TEXT NOT NULL
                 CHECK(status='observation_only'))""")
             db.execute("CREATE INDEX IF NOT EXISTS observations_replay ON observations(fingerprint,received)")
+            db.execute("CREATE TABLE IF NOT EXISTS observation_sequence (singleton INTEGER PRIMARY KEY CHECK(singleton=1), last_id INTEGER NOT NULL)")
+            db.execute("INSERT OR IGNORE INTO observation_sequence SELECT 1,COALESCE(MAX(id),0) FROM observations")
 
     def record(self, event, extra, screenshot, *, now=None):
         now = int(time.time()) if now is None else now
@@ -185,8 +187,12 @@ class ObservationQueue:
             count, size = db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(metadata)+COALESCE(LENGTH(screenshot),0)),0) FROM observations").fetchone()
             if count >= MAX_QUEUE_ROWS or size+len(identity.encode())+len(screenshot or b"") > MAX_QUEUE_BYTES:
                 raise OverflowError("Observation queue full")
-            db.execute("INSERT INTO observations(fingerprint,received,metadata,screenshot,status) VALUES (?,?,?,?,'observation_only')",
-                       (fingerprint, now, identity, screenshot))
+            # SQLite may reuse a deleted maximum row ID without AUTOINCREMENT.
+            # Persist a separate high-water mark, including across queue expiry.
+            ident=db.execute("SELECT MAX(last_id,COALESCE((SELECT MAX(id) FROM observations),0))+1 FROM observation_sequence WHERE singleton=1").fetchone()[0]
+            db.execute("INSERT INTO observations(id,fingerprint,received,metadata,screenshot,status) VALUES (?,?,?,?,?,'observation_only')",
+                       (ident, fingerprint, now, identity, screenshot))
+            db.execute("UPDATE observation_sequence SET last_id=? WHERE singleton=1",(ident,))
             return "observed"
 
 def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
