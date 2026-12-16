@@ -9,7 +9,7 @@ import discord
 from discord import app_commands
 from contributions_policy import GUILD_ID, positive_int
 from contributions_drop_catalogue import ItemCatalogue
-from contributions_drop_roster import RosterSelection, InteractiveRosterView
+from contributions_drop_roster import RosterSelection, InteractiveRosterView, estimate_selection
 from contributions_manual_drop import DropDraft, ManualDraftView, preview_embed
 from proof_archive import discord_attachment_key, MAX_PROOF_BYTES
 
@@ -24,7 +24,7 @@ def valid_attachment(attachment):
                 and attachment.content_type==IMAGE_TYPES[suffix]
                 and positive_int(attachment.size) and attachment.size<=MAX_PROOF_BYTES)
 
-def build_command(*,catalogue_provider,snapshot_provider,pinned_message_id=None):
+def build_command(*,catalogue_provider,snapshot_provider,pinned_message_id=None,valuation_provider=None):
     """Construct an unregistered guild-scoped command for later explicit activation.
 
     catalogue_provider is a synchronous cached reader, never a network call.
@@ -51,13 +51,14 @@ def build_command(*,catalogue_provider,snapshot_provider,pinned_message_id=None)
             owner=RosterSelection(interaction.user.id)
             people=owner.resolve(snapshot)
             draft=DropDraft(interaction.user.id,selected,proof.id)
-            embed=preview_embed(draft,team_size=1,member_count=1)
+            allocation=None if selected.reward is not None else await estimate_selection(draft,owner,people,valuation_provider)
+            embed=preview_embed(draft,team_size=1,member_count=1,allocation=allocation)
             embed.add_field(name="Verified RSN",value=people[0].rsn,inline=False)
             embed.add_field(name="Proof",value="Screenshot attached; staff verification pending.",inline=False)
             if selected.reward is not None:
                 view=ManualDraftView(draft,pinned_message_id=pinned_message_id)
             else:
-                view=InteractiveRosterView(draft,snapshot_provider,pinned_message_id=pinned_message_id)
+                view=InteractiveRosterView(draft,snapshot_provider,pinned_message_id=pinned_message_id,valuation_provider=valuation_provider)
             await interaction.followup.send(embed=embed,view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
         except Exception:
             await interaction.followup.send("Unable to verify your item, proof or membership. No submission was created.",ephemeral=True)
