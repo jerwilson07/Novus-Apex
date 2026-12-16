@@ -25,7 +25,7 @@ from contributions_review_ledger import ReviewLedger
 log=logging.getLogger(__name__)
 
 class ContributionRuntime:
-    def __init__(self,bot,root,session,*,snapshot_provider,user_agent,pinned_message_id=None):
+    def __init__(self,bot,root,session,*,snapshot_provider,user_agent,pinned_message_id=None,program_started_at=None):
         load_draft()  # fail closed if draft policy flags change
         self.bot=bot
         self.root=Path(root)
@@ -43,6 +43,10 @@ class ContributionRuntime:
         self.lock=asyncio.Lock()
         self.restored=False
         self.registry_error=False
+        self.staging=None
+        if program_started_at is not None:
+            from contributions_staff_staging import StaffStaging
+            self.staging=StaffStaging(self,program_started_at)
 
     async def policies(self):
         # No draft is ever allowed to award CP.
@@ -94,13 +98,13 @@ class ContributionRuntime:
                     rows=await asyncio.to_thread(self.queue.active_bound,after,100)
                     if not rows:
                         break
-                    result["intake_restored"].extend(await restore_bound(self.queue,channel,self.bot,after=after,limit=100))
+                    result["intake_restored"].extend(await restore_bound(self.queue,channel,self.bot,after=after,limit=100,staging=self.staging))
                     after=rows[-1][3]
                 result["final_restored"]=await restore_final_cards(self.ledger,channel,self.bot,
                     snapshot_provider=self.snapshot_provider,policy_provider=self.policies)
                 restore_proof_views(self.review,self.bot,self.proof_loader)
                 self.restored=True
-            result["manual"]=await publish_pending(self.queue,channel,self.bot.user.id)
+            result["manual"]=await publish_pending(self.queue,channel,self.bot.user.id,staging=self.staging)
             result["dink"]=await publish_dink(self.dink,channel,self.bot,self.catalogue.current,
                 snapshot_provider=self.snapshot_provider,policy_provider=self.policies)
             await deliver_private_notifications(self.review,self.bot,proof_loader=self.proof_loader)
