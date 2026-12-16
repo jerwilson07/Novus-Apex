@@ -197,9 +197,8 @@ def fetch_membership(url, token):
     Fail closed on transport errors or invalid/stale snapshots. This is a
     read-only integration primitive, not a live listener or award authorization.
     """
-    from contributions_dink_vetting import fetch_private_document
-    document = fetch_private_document(url, token, endpoint="/contributions/membership")
-    return MembershipSnapshot(document)
+    from urllib.parse import urlsplit
+    return fetch_membership_https(url,token,expected_host=urlsplit(url).hostname)
 
 
 def fetch_evidence_https(url, token, *, expected_host, endpoint):
@@ -208,7 +207,7 @@ def fetch_evidence_https(url, token, *, expected_host, endpoint):
     import json
     from urllib.parse import urlsplit
     from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
-    from contributions_dink_receiver import unique_object, invalid_constant
+    from dink_feed_gate import unique_object, reject_constant
     if not isinstance(expected_host,str) or not re.fullmatch(r"[a-z0-9-]+\.up\.railway\.app",expected_host):
         raise ValueError("Explicit Railway HTTPS host required")
     if endpoint not in ("/contributions/membership","/contributions/rank-evidence","/contributions/competitions"):
@@ -231,7 +230,7 @@ def fetch_evidence_https(url, token, *, expected_host, endpoint):
         raw=response.read(1024*1024+1)
     if len(raw)>1024*1024:
         raise ValueError("Membership response too large")
-    return json.loads(raw,object_pairs_hook=unique_object,parse_constant=invalid_constant)
+    return json.loads(raw,object_pairs_hook=unique_object,parse_constant=reject_constant)
 
 
 def fetch_membership_https(url,token,*,expected_host):
