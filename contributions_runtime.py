@@ -25,7 +25,7 @@ from contributions_review_ledger import ReviewLedger
 log=logging.getLogger(__name__)
 
 class ContributionRuntime:
-    def __init__(self,bot,root,session,*,snapshot_provider,user_agent,pinned_message_id=None,program_started_at=None):
+    def __init__(self,bot,root,session,*,snapshot_provider,user_agent,pinned_message_id=None,program_started_at=None,dink_exchange=None):
         load_draft()  # fail closed if draft policy flags change
         self.bot=bot
         self.root=Path(root)
@@ -43,6 +43,13 @@ class ContributionRuntime:
         self.lock=asyncio.Lock()
         self.restored=False
         self.registry_error=False
+        self.routing=None
+        self.dink_exchange=dink_exchange
+        if dink_exchange is not None:
+            from dink_observation_exchange import ImportedObservations
+            from contributions_dink_intake import DinkIntakeRouter
+            from contributions_dink_routing import DinkRouting
+            self.routing=DinkRouting(ImportedObservations(self.root/"dink_feed_observations.sqlite3"),DinkIntakeRouter(self.intake))
         self.staging=None
         if program_started_at is not None:
             from contributions_staff_staging import StaffStaging
@@ -82,6 +89,12 @@ class ContributionRuntime:
             snapshot_provider=self.snapshot_provider,pinned_message_id=self.pinned_message_id,
             valuation_provider=self.valuation,intake_handler=self.archive)
 
+    def held_command(self):
+        if self.routing is None:
+            raise ValueError("Dink exchange not configured")
+        from contributions_dink_staff import build_held_command
+        return build_held_command(self)
+
     async def tick(self,channel):
         """One explicitly invoked worker cycle; no implicit task or channel writes."""
         check_channel(channel)
@@ -107,6 +120,19 @@ class ContributionRuntime:
                     snapshot_provider=self.snapshot_provider,policy_provider=self.policies)
                 restore_proof_views(self.review,self.bot,self.proof_loader)
                 self.restored=True
+            if self.routing is not None:
+                origin,key=self.dink_exchange
+                imported=[]
+                try:
+                    for _ in range(3):
+                        ident=await self.routing.imports.pull_one(self.session,origin,key)
+                        if ident is None:
+                            break
+                        imported.append(ident)
+                except Exception:
+                    log.warning("Dink observation import unavailable")
+                result["imported"]=imported
+                result["routed"]=await self.routing.route_pending(self)
             result["manual"]=await publish_pending(self.queue,channel,self.bot.user.id,staging=self.staging)
             result["dink"]=await publish_dink(self.dink,channel,self.bot,self.catalogue.current,
                 snapshot_provider=self.snapshot_provider,policy_provider=self.policies)
