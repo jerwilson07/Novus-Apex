@@ -52,7 +52,8 @@ class ReviewCardTests(unittest.IsolatedAsyncioTestCase):
         self.message.edit.assert_awaited_once()
         self.assertIsNone(self.message.edit.await_args.kwargs["view"])
         self.assertIn("CP pending",str(self.message.edit.await_args.kwargs["embed"].to_dict()))
-        self.assertTrue(self.view.is_finished())
+        self.assertTrue(self.view.closed)
+        self.assertFalse(self.view.matches(self.i,self.message))
 
     async def test_proof_reason_stays_private(self):
         await self.view.act(self.i,"request_proof",self.message,"Show roster.")
