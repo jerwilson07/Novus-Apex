@@ -4,7 +4,8 @@ from datetime import datetime
 import discord
 from contributions_policy import GUILD_ID,DROPS_CHANNEL_ID,positive_int
 from contributions_review_ledger import ReviewLedger
-from contributions_membership import MembershipSnapshot
+from contributions_membership import MembershipSnapshot,MAX_AGE_SECONDS
+import time
 from contributions_public_card import pending_card
 from novus_emojis import emoji_parts
 from novus_roles import STAFF_IDS
@@ -28,7 +29,13 @@ def render_approved(delivery):
     return embed
 
 def identity(message):
+    if getattr(message,"webhook_id",None) is not None:
+        raise ValueError("Webhook messages are not bot-owned review cards")
     return (message.channel.id,message.id,message.author.id)
+
+def missing_message(exc):
+    """Only Discord Unknown Message confirms a deleted review card."""
+    return isinstance(exc,discord.NotFound) and exc.code==10008
 
 class DenyModal(discord.ui.Modal,title="Deny Submission"):
     reason=discord.ui.TextInput(label="Reason",style=discord.TextStyle.paragraph,max_length=500)
@@ -67,6 +74,7 @@ class FinalReviewView(discord.ui.View):
     def matches(self,interaction,message):
         return (not self.closed and not self.is_finished() and message is not None
                 and interaction.guild_id==GUILD_ID and interaction.channel_id==DROPS_CHANNEL_ID
+                and getattr(message,"webhook_id",None) is None
                 and identity(message)==self.binding)
 
     async def act(self,interaction,decision,message,reason=""):
@@ -79,7 +87,7 @@ class FinalReviewView(discord.ui.View):
                 if not self.matches(interaction,message):
                     raise ValueError("Review closed")
                 member=await interaction.guild.fetch_member(interaction.user.id)
-                if member.id!=interaction.user.id or not ({r.id for r in member.roles}&STAFF_IDS):
+                if member.id!=interaction.user.id or getattr(member,"bot",False) or not ({r.id for r in member.roles}&STAFF_IDS):
                     raise PermissionError("Current staff membership required")
                 card=await asyncio.to_thread(self.ledger.pending_card,self.binding[1])
                 if not card or card["event_key"]!=self.event_key or card["revision"]!=self.revision:
@@ -97,6 +105,14 @@ class FinalReviewView(discord.ui.View):
                             if member_identity and member_identity.discord_id==did and member_identity.eligible_for_cp():
                                 recipients.add(did)
                     policies=await asyncio.wait_for(self.policy_provider(),timeout=10)
+                    # A slow policy lookup must not turn expired eligibility into approval.
+                    if not 0<=int(time.time())-snapshot.generated_at<=MAX_AGE_SECONDS:
+                        raise ValueError("Membership expired during review")
+                    member=await interaction.guild.fetch_member(interaction.user.id)
+                    if (member.id!=interaction.user.id or getattr(member,"bot",False)
+                            or not ({r.id for r in member.roles}&STAFF_IDS)
+                            or not 0<=int(time.time())-snapshot.generated_at<=MAX_AGE_SECONDS):
+                        raise PermissionError("Fresh staff and recipient eligibility required")
                 action_id=f"discord:{interaction.id}"
                 state=await asyncio.to_thread(self.ledger.decide,self.event_key,action_id,member.id,decision,
                     self.revision,staff_ids={member.id},active_recipient_ids=recipients,reason=reason,
@@ -147,8 +163,8 @@ async def deliver_decision(ledger,bot,action_id,*,message=None):
             await message.edit(embed=render_approved(row),view=None,allowed_mentions=discord.AllowedMentions.none())
         else:
             await message.delete()
-    except discord.NotFound:
-        if row["kind"]!="deny":
+    except discord.NotFound as exc:
+        if row["kind"]!="deny" or not missing_message(exc):
             if row["card_state"]=="pending":
                 await asyncio.to_thread(ledger.record_delivery,action_id,"card_state","pending","failed")
             return False
