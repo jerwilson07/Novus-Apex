@@ -29,12 +29,11 @@ class PublicationQueue:
         if not positive_int(limit) or limit>100:
             raise ValueError("Invalid batch size")
         with closing(sqlite3.connect(self.path,timeout=15)) as db:
-            return db.execute("""SELECT i.id,COALESCE(MAX(p.revision),1) AS rev
-                FROM manual_intake i LEFT JOIN manual_intake_additional_proof p ON p.intake_id=i.id
-                WHERE i.state='pending_attestation' GROUP BY i.id
-                HAVING NOT EXISTS(SELECT 1 FROM manual_review_publication q
-                WHERE q.intake_id=i.id AND q.revision=COALESCE(MAX(p.revision),1))
-                ORDER BY i.id LIMIT ?""",(limit,)).fetchall()
+            return db.execute("""SELECT x.id,x.rev FROM (SELECT i.id,
+                (SELECT COALESCE(MAX(p.revision),1) FROM manual_intake_additional_proof p WHERE p.intake_id=i.id) AS rev
+                FROM manual_intake i WHERE i.state='pending_attestation') x
+                WHERE NOT EXISTS(SELECT 1 FROM manual_review_publication q WHERE q.intake_id=x.id AND q.revision=x.rev)
+                ORDER BY x.id LIMIT ?""",(limit,)).fetchall()
     def reserve(self,intake_id,revision):
         with closing(sqlite3.connect(self.path,timeout=15)) as db,db:
             db.execute("BEGIN IMMEDIATE")
@@ -89,10 +88,15 @@ async def publish_one(queue,channel,bot_id,intake_id,revision):
         return "reserved"
     embed=render_card(intake_id,evidence)
     file=screenshot_file(evidence["screenshot"],"proof")
+    files=[file]
+    if evidence["additional_proof"]:
+        latest=evidence["additional_proof"][-1]
+        files.append(screenshot_file(latest["screenshot"],"additional-proof"))
+        embed.add_field(name="Additional proof",value="Latest requested screenshot attached; all revisions retained.",inline=False)
     embed.set_image(url="attachment://"+file.filename)
     # The send may succeed even if the HTTP response is lost. Preserve the
     # reservation for human reconciliation; never send another blindly.
-    message=await channel.send(embed=embed,file=file,allowed_mentions=discord.AllowedMentions.none())
+    message=await channel.send(embed=embed,files=files,allowed_mentions=discord.AllowedMentions.none())
     if message.author.id!=bot_id or message.channel.id!=DROPS_CHANNEL_ID:
         raise ValueError("Unexpected review message identity")
     await asyncio.to_thread(queue.review.bind_card,intake_id,revision,
