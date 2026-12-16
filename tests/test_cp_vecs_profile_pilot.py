@@ -34,6 +34,25 @@ class VecsRankPilotTests(unittest.TestCase):
             score_achievements({**evidence,"username":"Other"},policy)
 
 
+    def test_timezone_unspecified_is_diagnostic_only(self):
+        import json
+        from pathlib import Path
+        from cp_vecs_profile_pilot import score_achievements
+        policy=json.loads((Path(__file__).resolve().parents[1]/"contributions_ranking_draft.json").read_text())
+        now=datetime.now(timezone.utc)
+        evidence={"username":"Vecs","updated_at":now.replace(tzinfo=None).isoformat(),
+                  "observed_at":now.isoformat(),"timestamp_kind":"timezone_unspecified",
+                  "diagnostic_only":True,"collection_obtained":123,"items":[],
+                  "completed_tasks":[],"ca_tier":"Master","ca_points":1000}
+        result=score_achievements(evidence,policy)
+        self.assertEqual(result["cp"],500)
+        self.assertTrue(result["diagnostic_only"])
+        self.assertEqual(result["timestamp_kind"],"timezone_unspecified")
+        with self.assertRaises(ValueError):
+            score_achievements({**evidence,"diagnostic_only":False},policy)
+        with self.assertRaises(ValueError):
+            score_achievements({**evidence,"timestamp_kind":"offset_verified"},policy)
+
     def test_actual_renderer_and_isolated_fixture(self):
         now=datetime.now(timezone.utc)
         snapshot,did=validate_snapshot({"nonce":"x","snapshot":{"schema_version":2,"guild_id":GUILD_ID,
