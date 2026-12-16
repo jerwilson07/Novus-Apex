@@ -335,13 +335,14 @@
     "direct_entry_unchanged": true,
     "deadline_policy": "pending_council_alignment",
     "completed_pathway_before_month": "no_separate_minimum_tenure_proposed",
-    "notes": "Website candidate: verified current trial window, 300 net reviewed CP earned during that window, pathway completion and staff approval. No separate minimum tenure. All approved CP and tenure carry into full membership without a deduction or reset. Direct entry, deadline treatment and extensions remain subject to Council approval; no activation.",
+    "notes": "Website candidate: verified current trial window, 300 net reviewed CP earned during that window, pathway completion and staff approval. No separate minimum tenure. All approved CP and tenure carry into full membership without a deduction or reset. Direct entry, deadline treatment and extensions remain subject to Council approval; no activation. All cosmetic CP, including newly acquired cosmetics, remains lifetime credit only; dated progression credit requires verified acquisition evidence.",
     "trial_points_required": 300,
     "points_scope": "verified_current_trial_window",
     "graduation_cp_cost": 0,
     "retroactive_rewards_eligible_for_lifetime": true,
     "retroactive_rewards_count_toward_trial_gate": false,
-    "undated_achievement_rewards_count_toward_trial_gate": false
+    "undated_achievement_rewards_count_toward_trial_gate": false,
+    "cosmetic_rewards_count_toward_trial_gate": false
   },
   "pb": {
     "placement_points": {
