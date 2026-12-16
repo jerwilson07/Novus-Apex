@@ -112,7 +112,7 @@ class IntakeReviewView(discord.ui.View):
         await interaction.followup.send("Proof verified; no CP awarded yet." if decision=="approve"
             else "Decision saved. Private notification queued.",ephemeral=True)
 
-async def deliver_private_notifications(review,bot,*,limit=50):
+async def deliver_private_notifications(review,bot,*,limit=50,proof_loader=None):
     """Single-worker outbox delivery; never fall back to a public reason.
 
     A crash after Discord accepts a DM but before the status write can cause
@@ -123,8 +123,11 @@ async def deliver_private_notifications(review,bot,*,limit=50):
         try:
             user=await bot.fetch_user(row["owner_id"])
             label="Additional proof requested" if row["decision"]=="request_proof" else "Submission denied"
-            await user.send(f"**NOVUS | {label}**\nSubmission #{row['intake_id']}\n\n{row['reason']}",
-                            allowed_mentions=discord.AllowedMentions.none())
+            options={"allowed_mentions":discord.AllowedMentions.none()}
+            if row["decision"]=="request_proof" and proof_loader is not None:
+                from contributions_drop_proof_upload import ProofUploadView
+                options["view"]=ProofUploadView(review,row,proof_loader)
+            await user.send(f"**NOVUS | {label}**\nSubmission #{row['intake_id']}\n\n{row['reason']}",**options)
         except (discord.Forbidden,discord.NotFound):
             await asyncio.to_thread(review.record_notification,row["action_id"],"unavailable")
         except Exception:
