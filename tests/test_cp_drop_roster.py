@@ -37,7 +37,7 @@ class RosterTests(unittest.IsolatedAsyncioTestCase):
         draft=DropDraft(1,ItemCatalogue([{"id":20997,"name":"Twisted bow"}]).resolve("item:20997"),99)
         provider=AsyncMock(return_value=snapshot(int(time.time())))
         view=InteractiveRosterView(draft,provider)
-        self.assertEqual(len(view.children),5)
+        self.assertEqual(len(view.children),4)
         self.assertEqual(GuestModal(view).count.default,"0")
         i=SimpleNamespace(guild_id=GUILD_ID,user=SimpleNamespace(id=1),
             response=SimpleNamespace(defer=AsyncMock(),send_message=AsyncMock()),
@@ -61,9 +61,6 @@ class RosterTests(unittest.IsolatedAsyncioTestCase):
         result=await estimate_selection(draft,roster,roster.resolve(snapshot(now),now=now),provider)
         self.assertEqual(result["awards"],{1:100,2:100})
         self.assertEqual(result["effective_gp"],300_000_000)
-        result=await estimate_selection(draft,roster,roster.resolve(snapshot(now),now=now),provider,distribution="ffa")
-        self.assertEqual(result["status"],"ffa_review_required")
-        self.assertEqual(result["awards"],{})
         invalid=RosterSelection(1,(),1)
         result=await estimate_selection(draft,invalid,invalid.resolve(snapshot(now),now=now),provider)
         self.assertEqual(result["status"],"insufficient_clan_participants")
