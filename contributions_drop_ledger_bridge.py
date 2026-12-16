@@ -67,9 +67,12 @@ def stage_verified_drop(review,ledger,registry,intake_id,*,attestor_id,staff_ids
     if recipient_record is None:
         raise ValueError("Verified eligible drop recipient required")
     source=source_ref("manual",intake_id,entry.item_id)
-    # A later duplicate source can link without a fresh quote, but new awards
-    # require an independently resolved, current valuation.
-    if same_event_key is None:
+    with ledger.transaction() as db:
+        prior=db.execute("SELECT event_key FROM canonical_drop_sources WHERE source_ref=?",(source,)).fetchone()
+        existing=db.execute("SELECT state FROM reviewed_submissions WHERE event_key=?",(prior[0],)).fetchone() if prior else None
+    # Replaying a staged source never needs a new price, and a linked source
+    # cannot replace the canonical proposal even if it was verified by the same staff member.
+    if same_event_key is None and not existing:
         now=int(datetime.now(timezone.utc).timestamp())
         if not isinstance(quote,Quote) or any(not positive_int(t) or not 0<=now-t<=86400 for t in (quote.high_time,quote.low_time)):
             raise ValueError("Fresh independent Wiki quote required")
@@ -82,10 +85,10 @@ def stage_verified_drop(review,ledger,registry,intake_id,*,attestor_id,staff_ids
     key=reservation["event_key"]
     with ledger.transaction() as db:
         existing=db.execute("SELECT state FROM reviewed_submissions WHERE event_key=?",(key,)).fetchone()
-        original=db.execute("SELECT attestor_id FROM canonical_drop_events WHERE event_key=?",(key,)).fetchone()
+        original=db.execute("SELECT source_ref,attestor_id FROM canonical_drop_sources WHERE event_key=? ORDER BY rowid LIMIT 1",(key,)).fetchone()
     if existing:
         return {"event_key":key,"status":"existing_review","state":existing[0],"awards":{}}
-    if same_event_key is not None or original!=(attestor_id,):
+    if same_event_key is not None or original!=(source,attestor_id):
         return {"event_key":key,"status":"awaiting_original_proposal","awards":{}}
     config=load_draft()
     policy=config["version"]
