@@ -3,7 +3,9 @@
 The caller resolves canonical item and recipient identities; never use client
 supplied asset URLs or award amounts. No sends, network calls or ledger writes.
 """
+from urllib.parse import quote
 import discord
+from contributions_policy import GUILD_ID
 from contributions_policy import positive_int
 from novus_brand_palette import CHAMPAGNE
 
@@ -40,4 +42,34 @@ def pending_card(item_name,card,**appearance):
     embed=base_card(item_name,**appearance)
     allocation_fields(embed,card["allocation"],card.get("drop_value_gp"))
     embed.add_field(name="Status",value="Pending CP approval",inline=False)
+    return embed
+
+async def member_appearance(guild,member_id,*,item_name,item_key):
+    """Resolve Discord presentation from a trusted guild and canonical item.
+    Missing cosmetic assets never prevent the evidence from being reviewed.
+    """
+    if guild.id!=GUILD_ID or not positive_int(member_id):
+        raise ValueError("Verified Novus member required")
+    result={"member_id":member_id}
+    try:
+        member=await guild.fetch_member(member_id)
+        if member.id==member_id:
+            result["member_name"]=member.display_name
+            result["avatar_url"]=str(member.display_avatar.url)
+    except (AttributeError,discord.HTTPException):
+        pass
+    if isinstance(item_key,str) and item_key.startswith("item:"):
+        result["sprite_url"]="https://oldschool.runescape.wiki/w/Special:FilePath/"+quote(item_name+".png",safe="")
+    return result
+
+def retain_media(embed,original):
+    """Retain author and verified media across status-only edits."""
+    if original is None:
+        return embed
+    if original.author.name:
+        embed.set_author(name=original.author.name,icon_url=original.author.icon_url)
+    if original.thumbnail.url:
+        embed.set_thumbnail(url=original.thumbnail.url)
+    if original.image.url:
+        embed.set_image(url=original.image.url)
     return embed
