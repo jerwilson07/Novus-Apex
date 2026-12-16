@@ -83,19 +83,35 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     gp=value_entry(entry,quote)
     if gp is None:
         return {"status":"missing_valuation","awards":{}}
-    # Round the total GP-derived pool once, split, then cap each eligible owner.
-    # Guests remain in the denominator but receive no CP. Whole-point
-    # remainders go first to the recipient, then stable Discord IDs.
-    pool=(2*gp*quantity+unit)//(2*unit) if gp*quantity>=rules["minimum_effective_gp"] else 0
-    base,remainder=divmod(pool,len(party))
-    ordered=[owner.identity.discord_id]+sorted(ids-{owner.identity.discord_id})
+    return split_allocation(gp*quantity,len(party),ids,owner.identity.discord_id,config=config)
+
+def split_allocation(effective_gp,team_size,member_ids,recipient_id,*,config=None):
+    """Pure arithmetic, not an eligibility/proof attestation.
+
+    Shared by verified drop preview and explicitly provisional private estimates.
+    Guests remain in the denominator and never receive CP.
+    """
+    config=load_draft() if config is None else validate_offline_config(config)
+    rules=config["drop"]
+    unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_person_per_drop"))
+    ids=tuple(member_ids)
+    if (not positive_int(effective_gp) or not positive_int(team_size) or team_size>100
+            or not ids or len(ids)>team_size or len(set(ids))!=len(ids)
+            or any(not positive_int(did) for did in ids) or recipient_id not in ids):
+        raise ValueError("Invalid allocation inputs")
+    if team_size>1 and len(ids)<2:
+        return {"status":"insufficient_clan_participants","awards":{}}
+    pool=(2*effective_gp+unit)//(2*unit) if effective_gp>=rules["minimum_effective_gp"] else 0
+    base,remainder=divmod(pool,team_size)
+    ordered=[recipient_id]+sorted(set(ids)-{recipient_id})
     awards={}
     for index,did in enumerate(ordered):
         points=min(cap,base+int(index<remainder))
         if points>=minimum:
             awards[did]=points
-    return {"status":"preview","effective_gp":gp*quantity,"team_size":len(party),
+    return {"status":"preview","effective_gp":effective_gp,"team_size":team_size,
             "point_pool":pool,"per_person_cap":cap,"awards":awards}
+
 
 def preview_rank(rank,completed_months,points,*,verified_active=False,achievement_verified=False,ca_tier=None,raid_kc=None,config=None):
     """Check a single rank gate; existing tenure rules remain Sync's authority.
