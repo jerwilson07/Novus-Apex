@@ -38,6 +38,10 @@ class FinalReviewTests(unittest.IsolatedAsyncioTestCase):
         row=self.ledger.delivery("discord:100")
         embed=render_approved(row)
         self.assertEqual(embed.footer.text,"Approved by @vecs")
+        fields={f.name:f.value for f in embed.fields}
+        self.assertEqual(fields["CP allocation"],"<@1> • 250 CP\n<@2> • 250 CP")
+        self.assertNotIn("Guests",fields)
+        self.assertNotIn("Party size",fields)
         self.assertEqual(embed.timestamp,datetime.fromisoformat(row["occurred_at"]))
         self.assertFalse(any(field.name=="Status" for field in embed.fields))
         self.assertEqual(embed.footer.icon_url,f"https://cdn.discordapp.com/emojis/{emoji_parts('neoncheck')[1]}.gif")
