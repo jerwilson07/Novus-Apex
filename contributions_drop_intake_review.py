@@ -7,7 +7,7 @@ from contextlib import closing
 from datetime import datetime,timezone
 import json
 import sqlite3
-from contributions_policy import positive_int
+from contributions_policy import positive_int, DROPS_CHANNEL_ID
 from contributions_drop_intake import ManualIntake,image_digest
 
 DECISIONS={"approve":"ready_for_ledger","deny":"denied","request_proof":"proof_requested"}
@@ -26,11 +26,34 @@ class IntakeReview:
                 intake_id INTEGER NOT NULL REFERENCES manual_intake(id),revision INTEGER NOT NULL,
                 attachment_id INTEGER NOT NULL UNIQUE,digest TEXT NOT NULL,screenshot BLOB NOT NULL,
                 created_at TEXT NOT NULL,PRIMARY KEY(intake_id,revision))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS manual_intake_cards (
+                intake_id INTEGER NOT NULL REFERENCES manual_intake(id),revision INTEGER NOT NULL,
+                channel_id INTEGER NOT NULL,message_id INTEGER NOT NULL UNIQUE,bot_id INTEGER NOT NULL,
+                PRIMARY KEY(intake_id,revision))""")
             db.execute("""CREATE TABLE IF NOT EXISTS manual_intake_private_delivery (
                 action_id INTEGER PRIMARY KEY REFERENCES manual_intake_review_actions(action_id),
                 state TEXT NOT NULL CHECK(state IN ('pending','sent','unavailable')))""")
 
-    def review(self,intake_id,*,actor_id,staff_ids,action_id,decision,reason="",expected_revision=1):
+    def bind_card(self,intake_id,revision,*,channel_id,message_id,bot_id):
+        """Trusted publisher binds a bot-owned card to its exact evidence revision."""
+        if channel_id!=DROPS_CHANNEL_ID or not all(positive_int(x) for x in (intake_id,revision,message_id,bot_id)):
+            raise ValueError("Invalid review card identity")
+        with closing(sqlite3.connect(self.intake.path,timeout=15)) as db, db:
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("BEGIN IMMEDIATE")
+            state=db.execute("SELECT state FROM manual_intake WHERE id=?",(intake_id,)).fetchone()
+            rev=db.execute("SELECT COALESCE(MAX(revision),1) FROM manual_intake_additional_proof WHERE intake_id=?",(intake_id,)).fetchone()[0]
+            if state!=("pending_attestation",) or rev!=revision:
+                raise ValueError("Review card revision is stale")
+            old=db.execute("SELECT channel_id,message_id,bot_id FROM manual_intake_cards WHERE intake_id=? AND revision=?",(intake_id,revision)).fetchone()
+            if old:
+                if old!=(channel_id,message_id,bot_id):
+                    raise ValueError("Review card already bound")
+                return False
+            db.execute("INSERT INTO manual_intake_cards VALUES (?,?,?,?,?)",(intake_id,revision,channel_id,message_id,bot_id))
+            return True
+
+    def review(self,intake_id,*,actor_id,staff_ids,action_id,decision,reason="",expected_revision=1,bound_card=None):
         if not all(positive_int(x) for x in (intake_id,actor_id,action_id,expected_revision)) or actor_id not in staff_ids:
             raise PermissionError("Independent staff authorization required")
         if decision not in DECISIONS or not isinstance(reason,str):
@@ -44,6 +67,9 @@ class IntakeReview:
             row=db.execute("SELECT owner_id,claim_json,state FROM manual_intake WHERE id=?",(intake_id,)).fetchone()
             if row is None:
                 raise ValueError("Unknown intake")
+            binding=db.execute("SELECT channel_id,message_id,bot_id FROM manual_intake_cards WHERE intake_id=? AND revision=?",(intake_id,expected_revision)).fetchone()
+            if binding!=bound_card:
+                raise ValueError("Review action does not match the bound card")
             participants={p["discord_id"] for p in json.loads(row[1])["participants"]}
             if actor_id==row[0] or actor_id in participants:
                 raise PermissionError("Participants cannot review their own drop")
