@@ -88,7 +88,7 @@ def stage_verified_drop(review,ledger,registry,intake_id,*,attestor_id,staff_ids
         original=db.execute("SELECT source_ref,attestor_id FROM canonical_drop_sources WHERE event_key=? ORDER BY rowid LIMIT 1",(key,)).fetchone()
     if existing:
         return {"event_key":key,"status":"existing_review","state":existing[0],"awards":{}}
-    if same_event_key is not None or original!=(source,attestor_id):
+    if same_event_key is not None or original is None or tuple(original)!=(source,attestor_id):
         return {"event_key":key,"status":"awaiting_original_proposal","awards":{}}
     config=load_draft()
     policy=config["version"]
@@ -116,3 +116,28 @@ def stage_verified_drop(review,ledger,registry,intake_id,*,attestor_id,staff_ids
             return {"event_key":key,"status":"existing_review","state":existing[0],"awards":{}}
         raise
     return {"event_key":key,"status":"review_staged","state":state,"awards":awards}
+
+
+def stage_verified_achievement(review,ledger,intake_id,*,attestor_id,staff_ids,expected_revision,
+                               snapshot,proof_kind,historical,acquired_at=None,program_started_at=None):
+    """Connect archived personal unlock intake to the existing stable member reward key."""
+    from contributions_achievement_review import stage_manual_proof,canonical_achievement
+    if not isinstance(ledger,ReviewLedger) or not isinstance(snapshot,MembershipSnapshot):
+        raise ValueError("Review ledger and current membership required")
+    evidence,owner,received,digest=verified_intake(review,intake_id,attestor_id,staff_ids,expected_revision)
+    claim=evidence["claim"]
+    key=claim["item_key"]
+    if not key.startswith("reward:") or claim["party_size"]!=1 or claim["guest_count"]!=0 or len(claim["participants"])!=1:
+        raise ValueError("Personal unlock intake required")
+    name=canonical_achievement(key.removeprefix("reward:"))
+    participant=claim["participants"][0]
+    wid=snapshot.primary_wom_ids.get(owner)
+    if wid is None or participant["discord_id"]!=owner or participant["wom_id"]!=wid:
+        raise PermissionError("Verified primary identity changed")
+    identity=snapshot.identity(wid)
+    if identity is None or identity.discord_id!=owner or not identity.eligible_for_cp():
+        raise PermissionError("Current eligible member or trial required")
+    ref=f"achievement-proof:manual:{intake_id}:{expected_revision}:{digest}"
+    return stage_manual_proof(ledger,identity,name,attestor_id=attestor_id,staff_ids=staff_ids,
+        archived_evidence_ref=ref,proof_kind=proof_kind,historical=historical,
+        observed_at=received,acquired_at=acquired_at,program_started_at=program_started_at)
