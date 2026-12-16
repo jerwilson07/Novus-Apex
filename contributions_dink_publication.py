@@ -48,12 +48,13 @@ class DinkPublication:
             parts=row["evidence_ref"].split(":")
             if len(parts)!=3 or parts[0]!="dink-drop" or not parts[1].isdigit():
                 raise ValueError("Canonical Dink evidence required")
-            archive=db.execute("SELECT digest,screenshot FROM dink_review_archive WHERE record_id=?",(int(parts[1]),)).fetchone()
-            if not archive or archive[0]!=parts[2]:
+            archive=db.execute("SELECT digest,metadata,received,screenshot FROM dink_review_archive WHERE record_id=?",(int(parts[1]),)).fetchone()
+            if not archive:
                 raise ValueError("Durable Dink evidence missing")
             result=dict(row)
             result["allocation"]=dict(json.loads(result["allocation"]))
-            result["screenshot"]=archive[1]
+            from contributions_dink_bridge import verify_archived_observation
+            result["screenshot"]=verify_archived_observation(archive,parts[2])
         value=self.ledger.drop_valuation(event_key)
         if not value or value["evidence_ref"]!=result["evidence_ref"]:
             raise ValueError("Retained canonical valuation required")
