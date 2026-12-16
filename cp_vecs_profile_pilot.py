@@ -93,8 +93,18 @@ def score_achievements(evidence,policy):
     if not isinstance(evidence,dict) or evidence.get("username")!="Vecs":
         raise ValueError("Unexpected RuneProfile evidence identity")
     updated=datetime.fromisoformat(evidence["updated_at"])
-    if updated.tzinfo is None or updated>datetime.now(timezone.utc)+timedelta(minutes=2):
+    timestamp_kind=evidence.get("timestamp_kind","offset_verified")
+    now=datetime.now(timezone.utc)
+    if timestamp_kind=="timezone_unspecified":
+        if (updated.tzinfo is not None or evidence.get("diagnostic_only") is not True
+                or updated>now.replace(tzinfo=None)+timedelta(hours=14,minutes=2)):
+            raise ValueError("Invalid RuneProfile update date")
+    elif timestamp_kind!="offset_verified" or updated.tzinfo is None or updated>now+timedelta(minutes=2):
         raise ValueError("Invalid RuneProfile update date")
+    if "observed_at" in evidence:
+        observed=datetime.fromisoformat(evidence["observed_at"])
+        if observed.tzinfo is None or not -2<= (now-observed).total_seconds()<=120:
+            raise ValueError("Stale RuneProfile observation")
     if type(evidence.get("collection_obtained")) is not int or evidence["collection_obtained"]<=0:
         raise ValueError("Invalid collection coverage")
     fixed=policy["fixed_points"]
@@ -121,7 +131,7 @@ def score_achievements(evidence,policy):
     items=[{"achievement":key,"cp":fixed[key],**matched[key]} for key in sorted(matched) if key in retro]
     excluded=[{"achievement":key,"cp":fixed[key],"reason":"historical_rng_excluded"} for key in sorted(matched) if key not in retro]
     return {"items":items,"cp":sum(row["cp"] for row in items),"historical_rng_excluded":excluded,
-            "updated_at":evidence["updated_at"],"ca_tier":tier,"ca_points":evidence["ca_points"],
+            "updated_at":evidence["updated_at"],"timestamp_kind":timestamp_kind,"diagnostic_only":True,"ca_tier":tier,"ca_points":evidence["ca_points"],
             "collection_obtained":evidence["collection_obtained"],"unverified_unlocks":sorted(retro-set(matched)),
             "policy_version":policy["version"]}
 
