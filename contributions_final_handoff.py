@@ -42,8 +42,17 @@ def proposal_for_intake(queue,ledger,intake_id,revision,event_key):
     if not set(result["allocation"])<={p["discord_id"] for p in claim["participants"]}:
         raise ValueError("Allocation contains nonparty recipient")
     valuation=ledger.drop_valuation(event_key)
-    if result["category"]=="drops" and valuation is None:
-        raise ValueError("Missing retained GP valuation")
+    if result["category"]=="drops":
+        if valuation is None or valuation["evidence_ref"]!=expected:
+            raise ValueError("Missing or mismatched retained GP valuation")
+        # A manual report may be filed by a teammate. Render the actual
+        # verified loot recipient, not the Discord submitter.
+        recipients=[p for p in valuation["party"] if p[2]==valuation["recipient_wom_id"]]
+        if len(recipients)!=1 or recipients[0][1] not in {p["discord_id"] for p in claim["participants"]}:
+            raise ValueError("Verified recipient missing from original party")
+        result["display_recipient"]=recipients[0][1]
+    else:
+        result["display_recipient"]=owner
     result["drop_value_gp"]=valuation["effective_gp"] if valuation else None
     return evidence,result
 
@@ -81,7 +90,7 @@ async def handoff(queue,ledger,channel,bot,intake_id,revision,event_key,*,snapsh
         embed=discord.Embed.from_dict(existing["original_embed"])
     else:
         claim=evidence["claim"]
-        appearance=await member_appearance(channel.guild,proposal["submitter"],item_name=claim["item_name"],item_key=claim["item_key"])
+        appearance=await member_appearance(channel.guild,proposal["display_recipient"],item_name=claim["item_name"],item_key=claim["item_key"])
         embed=render_pending(claim["item_name"],proposal,**appearance)
         embed.set_image(url="attachment://"+proof)
         if evidence["additional_proof"]:
