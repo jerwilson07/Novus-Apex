@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace as NS
 from datetime import date
-from cp_council_rank_pilot import allowed,render,validate_document,estimated_rank_up
+from cp_council_rank_pilot import allowed,render,validate_document,estimated_rank_up,validate_audit_document,audit_embed
 from contributions_policy import GUILD_ID
 from novus_roles import COUNCIL_IDS
 
@@ -67,3 +67,30 @@ class CouncilRankTests(unittest.TestCase):
         self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=False,today=today),"Awaiting complete CP evidence")
         req["ca"]={"required":"master","current":None,"met":None}
         self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=True,today=today),"Pending CA / raid KC requirements")
+
+    def test_evidence_audit_validation_and_privacy(self):
+        issue={"discord_id":123456789012345678,"membership":"member","issue":"primary_outside_roster"}
+        stamp=1800000000
+        payload={"schema_version":1,"nonce":"abc","generated_at":stamp,"issues":[issue]}
+        rows=validate_audit_document(payload,"abc",stamp+2)
+        self.assertEqual(rows,[issue])
+        e=audit_embed(rows)
+        self.assertIn("1 unresolved evidence record",e.description)
+        self.assertIn("not in the current WOM clan roster",e.fields[0].value)
+        self.assertIn("Council only",e.footer.text)
+        self.assertIn("No unresolved",audit_embed([]).description)
+        for malformed in (
+            dict(payload,nonce="bad"),
+            dict(payload,generated_at=stamp-31),
+            dict(payload,issues=[issue,issue]),
+            dict(payload,issues=[dict(issue,issue="unknown")]),
+            dict(payload,issues=[dict(issue,issue="trial_start_unverified")]),
+            dict(payload,issues=[dict(issue,rsn="private")]),
+            dict(payload,issues=[dict(issue,discord_id=True)]),
+        ):
+            with self.assertRaises(ValueError):
+                validate_audit_document(malformed,"abc",stamp)
+        many=[dict(issue,discord_id=issue["discord_id"]+i) for i in range(40)]
+        card=audit_embed(many)
+        self.assertLessEqual(len(card.fields[0].value),1024)
+        self.assertIn("more unresolved",card.fields[0].value)
