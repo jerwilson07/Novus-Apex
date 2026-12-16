@@ -76,6 +76,10 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
         if quantity!=1:
             return {"status":"needs_review","awards":{}}
         return {"status":"preview","awards":{owner.identity.discord_id:entry.fixed_points}}
+    # Solo drops remain eligible. For team drops, require at least two
+    # distinct verified Novus participants; guests never count toward this gate.
+    if len(party)>1 and len(ids)<2:
+        return {"status":"insufficient_clan_participants","awards":{}}
     gp=value_entry(entry,quote)
     if gp is None:
         return {"status":"missing_valuation","awards":{}}
