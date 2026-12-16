@@ -19,3 +19,16 @@ class EmojiRegistryTests(unittest.TestCase):
         self.assertEqual(rank_label("grandmaster",ca=True),EMOJIS["grandmaster"]+" Grandmaster CA")
         self.assertEqual(rank_label("templar"),"Templar")
         self.assertEqual(rank_label(None),"Unverified")
+
+    def test_prestige_icons_resolve_existing_guild_emojis_only(self):
+        from types import SimpleNamespace
+        from novus_emojis import rank_label,refresh_prestige_rank_icons
+        self.addCleanup(refresh_prestige_rank_icons,[])
+        emojis=[SimpleNamespace(name=name,id=i,animated=False,available=True)
+                for i,name in enumerate(("Templar","Sovereign","Ascendant"),start=10)]
+        self.assertEqual(refresh_prestige_rank_icons(emojis),())
+        self.assertEqual(rank_label("templar"),"<:Templar:10> Templar")
+        self.assertEqual(rank_label("sovereign"),"<:Sovereign:11> Sovereign")
+        self.assertEqual(rank_label("ascendant"),"<:Ascendant:12> Ascendant")
+        self.assertEqual(refresh_prestige_rank_icons(emojis[:2]),("ascendant",))
+        self.assertEqual(rank_label("ascendant"),"Ascendant")
