@@ -985,10 +985,20 @@ class PB(commands.Bot):
    self.tree.copy_global_to(guild=guild)
    from cp_council_rank_pilot import install as install_council_rank
    install_council_rank(self,vecs_board_preview)
+   if os.environ.get("CP_REVIEW_RUNTIME_ENABLED")=="true":
+    try:
+     from contributions_runtime_startup import install as install_cp_review
+     self._cp_review_handle=await install_cp_review(self)
+    except Exception as exc:
+     logging.warning("CP draft review startup withheld: %s",type(exc).__name__)
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
 
  async def close(self):
+  cp_review_handle=getattr(self,"_cp_review_handle",None)
+  if cp_review_handle is not None:
+   from contributions_runtime_startup import close as close_cp_review
+   await close_cp_review(cp_review_handle)
   vecs_task=getattr(self,"_cp_vecs_task",None)
   if vecs_task:
    vecs_task.cancel()
