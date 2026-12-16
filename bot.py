@@ -983,6 +983,8 @@ class PB(commands.Bot):
    for name in retired_commands:
     self.tree.remove_command(name,guild=guild)
    self.tree.copy_global_to(guild=guild)
+   from cp_council_rank_pilot import install as install_council_rank
+   install_council_rank(self,vecs_board_preview)
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
 
