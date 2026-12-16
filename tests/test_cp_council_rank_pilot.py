@@ -31,3 +31,19 @@ class CouncilRankTests(unittest.TestCase):
         e=render(p,board,None,row,None)
         self.assertIn("partial",e.fields[2].value)
         self.assertIn("Missing evidence is not zero",e.fields[-1].value)
+
+    def test_mobile_format_and_no_leaderboard_score(self):
+        p={"username":"Vecs","current_rank":"inquisitor","completed_months":4,"tenure_extra_days":10,"lifetime":0}
+        board={"cp":10,"items":[{"place":4,"cp":10}],"official_podium_counts":{"firsts":0,"seconds":0,"thirds":0}}
+        ach={"cp":600,"ca_tier":"Master","items":[{"achievement":"master ca","cp":500},{"achievement":"dizana's quiver","cp":100}],"unverified_unlocks":[]}
+        row={"effective_tenure_date":date(2026,8,6)}
+        pb=render(p,board,ach,row,None,"pbs")
+        self.assertNotIn("Leaderboard points",[f.name for f in pb.fields])
+        self.assertIn("1 placement • **10 CP**",pb.fields[1].value)
+        self.assertNotIn("1 placements",pb.fields[1].value)
+        unlocks=render(p,board,ach,row,None,"achievements")
+        self.assertIn("Master CA",unlocks.fields[1].value)
+        self.assertIn("Dizana's Quiver",unlocks.fields[2].value)
+        overview=render(p,board,ach,row,None)
+        self.assertIn("Inquisitor",overview.fields[0].value)
+        self.assertNotIn("■",overview.fields[-1].value)
