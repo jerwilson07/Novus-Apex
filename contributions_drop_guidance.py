@@ -11,7 +11,7 @@ from contributions_ranking_preview import load_draft
 BASE = (
     "1. Select the correct item and verified RSN.\n"
     "2. Attach a full-client screenshot showing your RSN, the drop in chat and the date.\n"
-    "3. Include everyone who participated, including guests.\n"
+    "3. List all active participants, including guests. Team drops require at least 2 verified Novus members (duo: both; trio: at most 1 guest).\n"
     "4. Confirm the distribution. FFA requires proof that everyone agreed.\n"
     "5. Review your submission before sending."
 )
