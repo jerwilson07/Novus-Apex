@@ -256,9 +256,9 @@
     "skilling pet": 50,
     "twisted ancestral kit": 50,
     "metamorphic dust": 75,
-    "sanguine ornament kit": 100,
-    "holy ornament kit": 100,
-    "sanguine dust": 100,
+    "sanguine ornament kit": 50,
+    "holy ornament kit": 50,
+    "sanguine dust": 75,
     "zulrah mutagen": 50,
     "fang ornament kit": 100,
     "infernal cape": 100,
@@ -273,7 +273,8 @@
     "remnant of akkha": 75,
     "remnant of ba-ba": 75,
     "remnant of kephri": 75,
-    "remnant of zebak": 75
+    "remnant of zebak": 75,
+    "jalrek-jad": 50
   },
   "transition": {
     "grandfather": true,
@@ -305,7 +306,8 @@
       "remnant of akkha",
       "remnant of ba-ba",
       "remnant of kephri",
-      "remnant of zebak"
+      "remnant of zebak",
+      "jalrek-jad"
     ],
     "permanent_achievement_once_per_member": true,
     "ca_rewards_stack": true
