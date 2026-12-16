@@ -1,0 +1,237 @@
+"""Explicit, read-only Clan Points commands. Never install them at import time."""
+import asyncio
+import discord
+from discord import app_commands
+from contributions_policy import GUILD_ID
+from contributions_reports import ContributionReports
+from novus_brand_palette import BLUE, CHAMPAGNE
+
+def profile_embed(profile):
+    embed=discord.Embed(title="NOVUS | Clan Points",colour=discord.Colour(BLUE),
+        description=f"<@{profile['discord_id']}> · "+("Trial Member" if profile["membership"]=="trial" else "Member"))
+    embed.add_field(name="Lifetime CP",value=f"{profile['lifetime']:,}",inline=True)
+    embed.add_field(name="This month",value=f"{profile['monthly']:,}",inline=True)
+    if profile["categories"]:
+        embed.add_field(name="Contributions",value="\n".join(
+            f"{name.replace('_',' ').title()} · **{values['lifetime']:,} CP**"
+            for name,values in sorted(profile["categories"].items())),inline=False)
+    progress=profile.get("rank_progress")
+    if progress and progress.get("status")=="preview" and progress.get("next_rank"):
+        req=progress["next_requirements"]
+        lines=[progress["next_rank"].title(),
+               f"CP: {req['points']['current']:,} / {req['points']['required']:,}",
+               f"Tenure: {req['tenure']['current']} / {req['tenure']['required']} months"]
+        ca=req.get("ca")
+        if ca:
+            current=ca["current"].title() if ca["current"] else "Unverified"
+            lines.append(f"CA: {current} / {ca['required'].title()}")
+        names={"cox_cm":"CoX CM","tob_hm":"ToB HM","toa_expert":"ToA Expert","tfa":"TFA"}
+        for key,raid in req.get("raids",{}).items():
+            current=raid["current"] if raid["current"] is not None else "?"
+            lines.append(f"{names[key]}: {current} / {raid['required']} KC")
+        if req.get("approval_required"):
+            lines.append("Staff approval required")
+        else:
+            lines.append("Proposed requirements; no automatic promotion")
+        embed.add_field(name="Next rank (proposed)",value="\n".join(lines),inline=False)
+    embed.set_footer(text="Approved contributions only")
+    return embed
+
+def outstanding_rank_requirements(req):
+    """Show only unmet or unknown extra gates; CP and tenure are shown above."""
+    lines=[]
+    ca=req.get("ca")
+    if ca and ca.get("met") is not True:
+        current=ca.get("current")
+        lines.append(f"• {ca['required'].title()} Combat Achievements ({current.title() if current else 'unverified'})")
+    names={"cox_cm":"CoX CM","tob_hm":"ToB HM","toa_expert":"ToA Expert","tfa":"TFA"}
+    for key,raid in req.get("raids",{}).items():
+        if raid.get("remaining")==0:
+            continue
+        target=raid["required"]
+        current,remaining=raid.get("current"),raid.get("remaining")
+        if current is None or remaining is None:
+            lines.append(f"• {names[key]}: {target:,} KC required (unverified)")
+        else:
+            lines.append(f"• {names[key]}: {current:,}/{target:,} KC ({remaining:,} remaining)")
+    if req.get("approval_required"):
+        lines.append("• Staff approval")
+    return lines
+
+def rank_embed(profile,*,avatar_url=None):
+    """One concise private dashboard. Never present a projected date as guaranteed."""
+    def rank_name(value):
+        return value.title() if value else "Awaiting verification"
+    embed=discord.Embed(title="NOVUS | Rank Progress",colour=discord.Colour(CHAMPAGNE),
+        description=f"**{discord.utils.escape_markdown(profile['username'])}**")
+    if avatar_url:
+        embed.set_thumbnail(url=avatar_url)
+    embed.add_field(name="Current Rank",value=rank_name(profile.get("current_rank")),inline=True)
+    months=profile.get("completed_months")
+    days=profile.get("trial_days")
+    tenure=(f"{days} day"+("s" if days!=1 else "")+" in current trial" if days is not None else
+            f"{months} completed month"+("s" if months!=1 else "") if months is not None else "Awaiting verification")
+    extra_days=profile.get("tenure_extra_days")
+    if extra_days is not None and months is not None:
+        tenure=f"{months} month"+("s" if months!=1 else "")+f", {extra_days} day"+("s" if extra_days!=1 else "")
+    embed.add_field(name="Tenure",value=tenure,inline=True)
+    embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**",inline=False)
+    def bar(n,d):
+        filled=10 if d==0 else max(0,min(10,n*10//d))
+        return "🟩"*filled+"⬛"*(10-filled)
+    if profile["membership"]=="trial":
+        trial=profile.get("trial_progress")
+        lines=[]
+        if trial:
+            n,d=trial["trial_points"],trial["required_trial_points"]
+            lines.append(f"{bar(n,d)} **{n:,}/{d:,} trial CP**")
+            lines.append(f"{max(0,d-n):,} CP remaining")
+        else:
+            lines.append("Trial CP awaiting verification")
+        pathway=profile.get("trial_pathway")
+        if pathway:
+            lines.append(pathway.replace("_"," ").title()+(" • Complete" if profile["trial_pathway_completed"] else " • Completion pending"))
+        else:
+            lines.append("Pathway awaiting verification")
+        lines.append("-# Retroactive credit is lifetime CP only.")
+        embed.add_field(name="Next Rank • Full Membership",value="\n".join(lines),inline=False)
+        outstanding=[]
+        if not profile.get("trial_pathway_completed"):
+            outstanding.append("• Assigned trial pathway completion" if pathway else "• Trial pathway verification")
+        outstanding.append("• Staff approval")
+        embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding),inline=False)
+    else:
+        progress=profile.get("rank_progress") or {}
+        if progress.get("status")=="preview" and progress.get("next_rank"):
+            req=progress["next_requirements"]
+            cp=req["points"];tenure_req=req["tenure"]
+            lines=[f"{bar(cp['current'],cp['required'])} **{cp['current']:,}/{cp['required']:,} CP**",
+                   f"{cp['remaining']:,} CP remaining",
+                   f"Tenure: {tenure_req['current']}/{tenure_req['required']} months"]
+            if profile.get("tenure_eligible_on") and tenure_req["remaining"]:
+                from datetime import date
+                eligible_on=date.fromisoformat(profile["tenure_eligible_on"])
+                lines.append("Tenure eligible: "+eligible_on.strftime("%b %d, %Y").replace(" 0"," "))
+            embed.add_field(name="Next Rank • "+rank_name(progress["next_rank"]),value="\n".join(lines),inline=False)
+            outstanding=outstanding_rank_requirements(req)
+            if outstanding:
+                embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding),inline=False)
+    embed.add_field(name="Estimated Promotion",value=profile["promotion_estimate"],inline=False)
+    pace=profile.get("weekly_pace")
+    if pace is not None:
+        embed.add_field(name="Recent CP Pace",value=f"~{pace:,.0f} CP/week",inline=False)
+    embed.set_footer(text="Draft ranking rules • Estimate only • Approved CP")
+    return embed
+
+def standings_embed(report):
+    title="Monthly" if report["period"]=="monthly" else "Lifetime"
+    lines=[f"**{row['rank']}.** <@{row['discord_id']}> · **{row['points']:,} CP**"
+           +(" · Trial" if row["membership"]=="trial" else "") for row in report["entries"]]
+    embed=discord.Embed(title=f"NOVUS | {title} Contributions",colour=discord.Colour(BLUE),
+                        description="\n".join(lines) if lines else "No approved contributions recorded.")
+    embed.set_footer(text="Current eligible members and trials · Approved contributions only")
+    return embed
+
+class ReportCommands:
+    def __init__(self,reports,load_membership):
+        if not isinstance(reports,ContributionReports) or not callable(load_membership):
+            raise TypeError("Trusted report services required")
+        self.reports=reports
+        self.load_membership=load_membership
+
+    async def _context(self,interaction):
+        if interaction.guild_id!=GUILD_ID or interaction.user.bot:
+            raise PermissionError("Novus membership required")
+        snapshot=await self.load_membership()
+        from datetime import datetime,timezone
+        eligible=self.reports._eligible(snapshot,datetime.now(timezone.utc))
+        if interaction.user.id not in eligible:
+            raise PermissionError("Current eligible membership required")
+        return snapshot
+
+    async def points(self,interaction):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            snapshot=await self._context(interaction)
+            row=(snapshot.rank_evidence or {}).get(interaction.user.id,{})
+            profile=await asyncio.to_thread(self.reports.profile,interaction.user.id,snapshot,
+                rank=row.get("current_rank"),completed_months=row.get("completed_months"),
+                ca_tier=row.get("ca_tier"),raid_kc=row.get("raid_kc"))
+            embed=profile_embed(profile)
+        except Exception:
+            await interaction.followup.send("Clan Points are unavailable for your current membership.",ephemeral=True)
+            return
+        await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+
+    async def rank(self,interaction):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            snapshot=await self._context(interaction)
+            profile=await asyncio.to_thread(self.reports.rank_profile,interaction.user.id,snapshot)
+            avatar=getattr(getattr(interaction.user,"display_avatar",None),"url",None)
+            embed=rank_embed(profile,avatar_url=avatar)
+        except Exception:
+            await interaction.followup.send("Rank progress is unavailable for your current membership.",ephemeral=True)
+            return
+        await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+
+    async def contributions(self,interaction,period="monthly"):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            snapshot=await self._context(interaction)
+            report=await asyncio.to_thread(self.reports.standings,snapshot,period=period)
+            embed=standings_embed(report)
+        except Exception:
+            await interaction.followup.send("Contributions are unavailable for your current membership.",ephemeral=True)
+            return
+        await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+
+def install_report_commands(tree,service):
+    """Explicit future installation only; caller controls sync and activation."""
+    if not isinstance(service,ReportCommands):
+        raise TypeError("Trusted command service required")
+    guild=discord.Object(id=GUILD_ID)
+    if any(tree.get_command(name,guild=guild) is not None or tree.get_command(name) is not None
+           for name in ("rank","contributions")):
+        raise ValueError("Clan Points command name already registered")
+
+    async def rank(interaction:discord.Interaction):
+        await service.rank(interaction)
+    @app_commands.choices(period=[app_commands.Choice(name="Monthly",value="monthly"),
+                                  app_commands.Choice(name="Lifetime",value="lifetime")])
+    async def contributions(interaction:discord.Interaction,period:str="monthly"):
+        await service.contributions(interaction,period)
+    tree.add_command(app_commands.Command(name="rank",description="View your personal rank, tenure, Clan Points and promotion progress",callback=rank),guild=guild)
+    tree.add_command(app_commands.Command(name="contributions",description="View the Novus Clan Points standings",callback=contributions),guild=guild)
+
+
+def configured_report_commands(guild_id,environ=None):
+    """Read-only reports can run without starting the award/recovery worker."""
+    import os
+    import re
+    from pathlib import Path
+    from contributions_trial_projection import ReadOnlyLedger
+    from contributions_membership import fetch_apex_rank_https
+    env=os.environ if environ is None else environ
+    if env.get("CP_RANK_REPORTS_ENABLED")!="true":
+        return None
+    host=env.get("CP_APEX_EVIDENCE_HTTPS_HOST","")
+    url=env.get("CP_APEX_RANK_HTTPS_URL","")
+    token=env.get("CP_APEX_EVIDENCE_HTTPS_TOKEN","")
+    if (guild_id!=GUILD_ID or not re.fullmatch(r"[a-z0-9-]+\.up\.railway\.app",host)
+            or url!="https://"+host+"/contributions/rank-evidence"
+            or not re.fullmatch(r"[0-9a-f]{64}",token)
+            or token in (env.get("CP_TRIAL_PROJECTION_TOKEN"),env.get("CP_MEMBERSHIP_HTTPS_TOKEN"),env.get("RANKING_REGISTRY_TOKEN"))):
+        raise ValueError("Dedicated rank evidence transport required")
+    root=Path("/data")
+    if not os.path.ismount(root) or (root/"clan_points").is_symlink():
+        raise ValueError("Existing persistent CP volume required")
+    reports=ContributionReports(ReadOnlyLedger(root/"clan_points"/"review.sqlite3"))
+    lock=asyncio.Lock()
+    async def load():
+        # Refuse a pileup rather than starting concurrent full-roster reads.
+        if lock.locked():
+            raise ValueError("Rank evidence busy")
+        async with lock:
+            return await asyncio.to_thread(fetch_apex_rank_https,url,token,expected_host=host)
+    return ReportCommands(reports,load)

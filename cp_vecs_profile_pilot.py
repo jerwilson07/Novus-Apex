@@ -1,0 +1,145 @@
+"""One-shot Vecs-only render test. No Discord command registration or ledger mutation."""
+import asyncio
+import json
+import logging
+import os
+import re
+import secrets
+from contextlib import contextmanager
+from datetime import datetime,timezone,timedelta
+from pathlib import Path
+import sqlite3
+import aiohttp
+from contributions_membership import MembershipSnapshot
+from contributions_review_ledger import ReviewLedger
+from contributions_reports import ContributionReports
+from contributions_report_commands import rank_embed
+from cp_ledger_preflight import inspect_ledger
+from cp_cohort_pilot import unique
+
+log=logging.getLogger(__name__)
+PATH="/contributions/vecs-profile-preview"
+
+class PilotReadOnlyLedger(ReviewLedger):
+    def __init__(self,root):
+        root=Path(root)
+        if inspect_ledger(root)["status"]!="readable_schema":
+            raise ValueError("Existing persistent CP ledger required")
+        self.path=str(root/"clan_points"/"review.sqlite3")
+
+    @contextmanager
+    def transaction(self):
+        db=sqlite3.connect(Path(self.path).resolve().as_uri()+"?mode=ro",uri=True,timeout=2)
+        db.row_factory=sqlite3.Row
+        try:
+            db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN")
+            yield db
+        finally:
+            db.close()
+
+class FixtureLedger(ReviewLedger):
+    """Ephemeral in-memory test records; never connect to a production path."""
+    def __init__(self):
+        self.db=sqlite3.connect(":memory:")
+        self.db.row_factory=sqlite3.Row
+        self.db.execute("PRAGMA foreign_keys=ON")
+        super().__init__(":memory:")
+
+    @contextmanager
+    def transaction(self):
+        with self.db:
+            yield self.db
+
+    def close(self):
+        self.db.close()
+
+def validate_snapshot(document,nonce):
+    if not isinstance(document,dict) or set(document)!={"nonce","snapshot"} or document["nonce"]!=nonce:
+        raise ValueError("Invalid profile envelope")
+    snapshot=MembershipSnapshot(document["snapshot"])
+    if len(snapshot.active_members)!=1 or snapshot.active_trials or snapshot.ineligible or len(snapshot.identities)!=1:
+        raise ValueError("Expected exactly one authorized profile")
+    did=next(iter(snapshot.active_members))
+    if snapshot.account_names[snapshot.primary_wom_ids[did]]!="vecs" or not snapshot.rank_evidence:
+        raise ValueError("Vecs profile identity mismatch")
+    return snapshot,did
+
+async def fetch_profile(url,token):
+    nonce=secrets.token_hex(16)
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25),trust_env=False) as session:
+        async with session.get(url,allow_redirects=False) as response:
+            if response.status!=404:
+                raise ValueError("Unauthenticated request not rejected")
+        async with session.get(url,allow_redirects=False,headers={"Authorization":"Bearer "+token,
+                "X-Novus-Probe-Nonce":nonce,"Accept":"application/json","Cache-Control":"no-store"}) as response:
+            if response.status!=200 or response.content_type!="application/json":
+                raise ValueError("Profile unavailable")
+            if "no-store" not in {p.strip().lower() for p in response.headers.get("Cache-Control","").split(",")}:
+                raise ValueError("Profile cache control unavailable")
+            raw=bytearray()
+            async for chunk in response.content.iter_chunked(1024):
+                raw.extend(chunk)
+                if len(raw)>16384:
+                    raise ValueError("Profile too large")
+            return validate_snapshot(json.loads(raw,object_pairs_hook=unique),nonce)
+
+def simulate(snapshot,did,ledger,*,now=None,avatar_url=None):
+    now=now or datetime.now(timezone.utc)
+    real=ContributionReports(ledger).rank_profile(did,snapshot,now=now)
+    actual=rank_embed(real,avatar_url=avatar_url)
+    fixture=FixtureLedger()
+    try:
+        # Synthetic, separately labeled history exercising the actual reviewed
+        # point query and pace calculation. No production write or approval.
+        for n,amount in enumerate((250,400,500,500)):
+            occurred=now-timedelta(days=21-5*n)
+            key="fixture:"+str(n)
+            fixture.submit(key,did,"events",occurred,{did:amount},"pilot-fixture","synthetic test only")
+            actor=1 if did!=1 else 2
+            fixture.decide(key,"fixture-action:"+str(n),actor,"approve",1,
+                staff_ids={actor},active_recipient_ids={did},approved_policy_versions={"pilot-fixture"})
+        sample=ContributionReports(fixture).rank_profile(did,snapshot,now=now)
+        sample_card=rank_embed(sample,avatar_url=avatar_url)
+        if sample["lifetime"]!=1650:
+            raise ValueError("Fixture total mismatch")
+    finally:
+        fixture.close()
+    def fields(embed):
+        return {f.name:f.value for f in embed.fields}
+    return {"username":"Vecs","actual_ledger":fields(actual),"simulation_only_1650_cp":fields(sample_card),
+            "avatar_included":bool(actual.thumbnail.url),"live_rank_command_registered":False,
+            "historical_cp_imported":False}
+
+async def run_vecs(bot,environ=None):
+    env=os.environ if environ is None else environ
+    if env.get("CP_VECS_PROFILE_PILOT_ENABLED")!="true":
+        return
+    cohort_url=env.get("CP_COHORT_PILOT_URL","")
+    token=env.get("CP_COHORT_PILOT_TOKEN","")
+    if (not re.fullmatch(r"https://[a-z0-9-]+\.up\.railway\.app/contributions/cohort-preview",cohort_url)
+            or not re.fullmatch(r"[0-9a-f]{64}",token)
+            or token==env.get("CP_CONNECTIVITY_PILOT_TOKEN")):
+        log.warning("Vecs rank pilot configuration withheld")
+        return
+    url=cohort_url.removesuffix("/contributions/cohort-preview")+PATH
+    await bot.wait_until_ready()
+    for attempt in range(4):
+        try:
+            snapshot,did=await fetch_profile(url,token)
+            guild=bot.get_guild(snapshot_doc_guild())
+            member=await guild.fetch_member(did) if guild else None
+            if member is None or member.bot:
+                raise ValueError("Live Discord avatar identity unavailable")
+            avatar=str(member.display_avatar.url)
+            result=await asyncio.to_thread(simulate,snapshot,did,PilotReadOnlyLedger(Path("/data")),avatar_url=avatar)
+            log.info("Vecs rank pilot verified summary=%s",json.dumps(result,ensure_ascii=False))
+            return
+        except Exception as exc:
+            log.warning("Vecs rank pilot withheld attempt=%d reason=%s",attempt+1,type(exc).__name__)
+            if attempt<3:
+                await asyncio.sleep(25)
+
+def snapshot_doc_guild():
+    from contributions_policy import GUILD_ID
+    return GUILD_ID

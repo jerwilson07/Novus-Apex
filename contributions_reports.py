@@ -1,0 +1,257 @@
+"""Read-only CP profiles and standings from the staff-approved review ledger.
+
+All ranking data are scoped to a fresh verified membership snapshot. Pending,
+denied and reversed points are never counted as positive credit.
+"""
+from datetime import datetime, timezone, timedelta
+from math import ceil
+from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
+from contributions_policy import GUILD_ID, positive_int, month_bounds, stamp, utc
+from contributions_review_ledger import ReviewLedger
+from contributions_ranking_preview import load_draft, preview_member_progress
+import time
+
+class ContributionReports:
+    def __init__(self, ledger):
+        if not isinstance(ledger,ReviewLedger):
+            raise TypeError("Approved review ledger required")
+        self.ledger=ledger
+
+    @staticmethod
+    def _eligible(snapshot, now):
+        if not isinstance(snapshot,MembershipSnapshot):
+            raise ValueError("Verified membership snapshot required")
+        if not 0<=int(now.timestamp())-snapshot.generated_at<=MAX_AGE_SECONDS:
+            raise ValueError("Membership snapshot expired")
+        return snapshot.active_members | snapshot.active_trials
+
+    def _totals(self,now):
+        start,end=month_bounds(now)
+        as_of=stamp(now)
+        with self.ledger.transaction() as db:
+            rows=db.execute("""SELECT discord_id,category,
+              SUM(direction*points) AS lifetime,
+              SUM(CASE WHEN occurred_at>=? AND occurred_at<? THEN direction*points ELSE 0 END) AS monthly
+              FROM reviewed_points WHERE occurred_at<=?
+              GROUP BY discord_id,category""",(start,end,as_of)).fetchall()
+        totals={}
+        for row in rows:
+            lifetime,monthly= row["lifetime"],row["monthly"]
+            if min(lifetime,monthly)<0:
+                raise ValueError("Invalid net ledger total")
+            target=totals.setdefault(row["discord_id"],{"lifetime":0,"monthly":0,"categories":{}})
+            target["lifetime"]+=lifetime
+            target["monthly"]+=monthly
+            if lifetime or monthly:
+                target["categories"][row["category"]]={"lifetime":lifetime,"monthly":monthly}
+        return totals
+
+    def trial_window_points(self, discord_id, snapshot, *, started_at, deadline, now=None):
+        """Net committed CP earned within the caller-verified current trial episode.
+
+        Start is inclusive; deadline is exclusive. No inferred dates, historical
+        as-of reconstruction, lifetime fallback or implicit deadline extension.
+        This read-only calculation uses current approved/reversed ledger state.
+        Cosmetic and achievement credits require independently attested actual
+        acquisition dates; retrospective or first-observed dates alone do not qualify.
+        """
+        now=utc(now or datetime.now(timezone.utc))
+        if (not positive_int(discord_id) or discord_id not in self._eligible(snapshot,now)
+                or discord_id not in snapshot.active_trials):
+            raise PermissionError("Current verified trial required")
+        start,end=utc(started_at),utc(deadline)
+        if not start<=now<end:
+            raise ValueError("Current trial window unavailable or expired")
+        with self.ledger.transaction() as db:
+            row=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS points
+                FROM reviewed_points AS p WHERE discord_id=? AND occurred_at>=?
+                AND occurred_at<? AND occurred_at<=?
+                AND (p.category NOT IN ('cosmetics','progression') OR EXISTS (
+                    SELECT 1 FROM reviewed_unlock_acquisitions AS u
+                    JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
+                    WHERE u.event_key=p.event_key AND u.revision=p.revision
+                    AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
+                ))""",
+                (discord_id,stamp(start),stamp(end),stamp(now))).fetchone()
+        points=row["points"]
+        if type(points) is not int or points<0:
+            raise ValueError("Invalid net trial CP")
+        return points
+
+    def trial_notice_snapshot(self, discord_id, snapshot, *, episode_id, now=None):
+        """Read-only projection for the existing Sync pathway completion notice.
+
+        The caller supplies a fresh authenticated rank snapshot, not a member's
+        claims. Only the current episode can be displayed; no promotion decision.
+        """
+        now=utc(now or datetime.now(timezone.utc))
+        if not positive_int(episode_id) or discord_id not in self._eligible(snapshot,now):
+            raise ValueError("Current eligible trial episode required")
+        evidence=(snapshot.rank_evidence or {}).get(discord_id,{})
+        if evidence.get("trial_episode_id")!=episode_id:
+            raise ValueError("Trial episode mismatch")
+        if discord_id not in snapshot.active_trials:
+            raise PermissionError("Current verified trial required")
+        start,end=utc(evidence.get("trial_started_at")),utc(evidence.get("trial_deadline"))
+        if not start<=now<end:
+            raise ValueError("Current trial window unavailable or expired")
+        # Both balances must come from one SQLite read snapshot. A concurrent
+        # staff approval/reversal cannot leave a mixed-generation projection.
+        with self.ledger.transaction() as db:
+            row=db.execute("""SELECT COALESCE(SUM(p.direction*p.points),0) AS lifetime,
+                COALESCE(SUM(CASE WHEN p.occurred_at>=? AND p.occurred_at<?
+                AND (p.category NOT IN ('cosmetics','progression') OR EXISTS (
+                    SELECT 1 FROM reviewed_unlock_acquisitions AS u
+                    JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
+                    WHERE u.event_key=p.event_key AND u.revision=p.revision
+                    AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
+                )) THEN p.direction*p.points ELSE 0 END),0) AS trial_points
+                FROM reviewed_points AS p WHERE p.discord_id=? AND p.occurred_at<=?""",
+                (stamp(start),stamp(end),discord_id,stamp(now))).fetchone()
+        points,lifetime=row["trial_points"],row["lifetime"]
+        if type(points) is not int or type(lifetime) is not int:
+            raise ValueError("Invalid CP projection")
+        required=load_draft()["trial_membership"]["trial_points_required"]
+        if not positive_int(required) or not 0<=points<=lifetime:
+            raise ValueError("Inconsistent trial CP projection")
+        return {"guild_id":GUILD_ID,"discord_id":discord_id,"episode_id":episode_id,
+                "observed_at":int(now.timestamp()),"membership_observed_at":snapshot.generated_at,
+                "deadline":int(evidence["trial_deadline"].timestamp()),
+                "trial_points":points,"lifetime_points":lifetime,"required_trial_points":required}
+
+    def profile(self, discord_id, snapshot, *, now=None, rank=None, completed_months=None,
+                ca_tier=None, raid_kc=None):
+        now=utc(now or datetime.now(timezone.utc))
+        if not positive_int(discord_id) or discord_id not in self._eligible(snapshot,now):
+            raise PermissionError("Current eligible membership required")
+        totals=self._totals(now).get(discord_id,{"lifetime":0,"monthly":0,"categories":{}})
+        trial=discord_id in snapshot.active_trials
+        return {"discord_id":discord_id,"membership":"trial" if trial else "member",
+                "as_of":stamp(now),**totals,
+                "rank_progress":None if trial or rank is None else preview_member_progress(
+                    rank,completed_months,totals["lifetime"],verified_active=True,
+                    ca_tier=ca_tier,raid_kc=raid_kc)}
+
+    def rank_profile(self,discord_id,snapshot,*,now=None):
+        """Personal rank dashboard from verified identity and approved ledger only."""
+        now=utc(now or datetime.now(timezone.utc))
+        if discord_id not in self._eligible(snapshot,now):
+            raise PermissionError("Current eligible membership required")
+        row=(snapshot.rank_evidence or {}).get(discord_id,{})
+        rank=row.get("current_rank")
+        months=row.get("completed_months")
+        profile=self.profile(discord_id,snapshot,now=now,rank=rank,completed_months=months,
+            ca_tier=row.get("ca_tier"),raid_kc=row.get("raid_kc"))
+        profile.update(username=snapshot.account_names[snapshot.primary_wom_ids[discord_id]],
+            current_rank=rank,completed_months=months)
+        trial=profile["membership"]=="trial"
+        from contributions_tenure_dates import local_date,tenure_parts,anniversary
+        today=local_date(now)
+        effective_date=row.get("effective_tenure_date") if not trial else None
+        if effective_date is not None:
+            elapsed_months,days=tenure_parts(effective_date,today)
+            # A snapshot crossing midnight may use the prior day's completed
+            # months. Keep the authoritative snapshot gate until refreshed.
+            if elapsed_months==months:
+                profile["tenure_extra_days"]=days
+            else:
+                effective_date=None
+        start=row.get("trial_started_at") if trial else None
+        earliest=now-timedelta(days=28)
+        if trial and start is not None:
+            earliest=max(earliest,start)
+        # Exclude permanent unlocks, pets and progression rewards from projected
+        # recurring pace; approved negative entries offset original awards.
+        with self.ledger.transaction() as db:
+            pace=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS net,
+                MIN(CASE WHEN direction=1 THEN occurred_at END) AS first_at,
+                COUNT(DISTINCT CASE WHEN direction=1 THEN substr(occurred_at,1,10) END) AS days
+                FROM reviewed_points WHERE discord_id=? AND occurred_at>=? AND occurred_at<=?
+                AND category IN ('drops','events','competitions','bingo')""",
+                (discord_id,stamp(earliest),stamp(now))).fetchone()
+        window_days=(now-earliest).total_seconds()/86400
+        # Do not extrapolate from a single day or from very new activity.
+        observed_days=(now-datetime.fromisoformat(pace["first_at"])).total_seconds()/86400 if pace["first_at"] else 0
+        weekly=pace["net"]*7/window_days if window_days>=7 and observed_days>=7 and pace["days"]>=2 and pace["net"]>0 else None
+        profile["weekly_pace"]=weekly
+        if trial:
+            profile["current_rank"]="trial member"
+            profile["trial_days"]=(now-start).days if start is not None else None
+            profile["trial_pathway"]=row.get("trial_pathway")
+            profile["trial_pathway_completed"]=row.get("trial_pathway_completed") is True
+            profile["trial_deadline"]=row.get("trial_deadline")
+            profile["trial_progress"]=None
+            if row.get("trial_episode_id") is not None:
+                try:
+                    profile["trial_progress"]=self.trial_notice_snapshot(discord_id,snapshot,episode_id=row["trial_episode_id"],now=now)
+                except (ValueError,PermissionError):
+                    pass
+            progress=profile["trial_progress"]
+            if progress is None:
+                estimate="Trial CP awaiting verification"
+            elif not profile["trial_pathway_completed"]:
+                estimate="Pending pathway completion"
+            else:
+                remaining=max(0,progress["required_trial_points"]-progress["trial_points"])
+                if remaining==0:
+                    estimate="Eligible for staff review"
+                elif weekly is None:
+                    estimate="Insufficient recent CP history"
+                else:
+                    weeks=max(1,ceil(remaining/weekly))
+                    estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to CP eligibility"
+                    if now+timedelta(weeks=weeks)>=profile["trial_deadline"]:
+                        estimate+="; may need an extension"
+            profile["promotion_estimate"]=estimate
+            return profile
+        progress=profile.get("rank_progress")
+        if not progress or progress.get("status")!="preview":
+            estimate="Rank or tenure awaiting verification"
+        elif not progress.get("next_rank"):
+            estimate="Highest membership rank reached"
+        else:
+            req=progress["next_requirements"]
+            cp=req["points"]["remaining"]
+            months_remaining=req["tenure"]["remaining"]
+            tenure_weeks=months_remaining*30.4375/7
+            if effective_date is not None:
+                eligible_on=anniversary(effective_date,req["tenure"]["required"])
+                profile["tenure_eligible_on"]=eligible_on.isoformat()
+                tenure_weeks=max(0,(eligible_on-today).days)/7
+            other=(req.get("ca") and req["ca"].get("met") is not True) or any(
+                r.get("remaining")!=0 for r in req.get("raids",{}).values())
+            if other:
+                estimate="Pending CA / raid KC requirements"
+            elif not cp and not months_remaining:
+                estimate="Eligible for staff review" if req["approval_required"] else "Requirements met; awaiting promotion"
+            elif cp and weekly is None:
+                estimate="Insufficient recent CP history"
+            else:
+                # Completed calendar months do not specify an exact anniversary.
+                # Estimate conservatively from the remaining whole-month count.
+                weeks=max(1,ceil(max(cp/weekly if cp else 0,tenure_weeks)))
+                estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to eligibility"
+                if req["approval_required"]:
+                    estimate+="; staff approval required"
+            profile["promotion_estimate"]=estimate
+        if not progress or progress.get("status")!="preview" or not progress.get("next_rank"):
+            profile["promotion_estimate"]=estimate
+        return profile
+
+    def standings(self,snapshot,*,period="monthly",now=None,limit=10):
+        now=utc(now or datetime.now(timezone.utc))
+        if period not in ("monthly","lifetime") or type(limit) is not int or not 1<=limit<=100:
+            raise ValueError("Invalid standings request")
+        eligible=self._eligible(snapshot,now)
+        totals=self._totals(now)
+        entries=sorted(((did,totals[did][period]) for did in eligible
+                        if did in totals and totals[did][period]>0),key=lambda r:(-r[1],r[0]))
+        result=[]
+        previous=None
+        for index,(did,points) in enumerate(entries[:limit],1):
+            if points!=previous:
+                rank=index
+            result.append({"rank":rank,"discord_id":did,"points":points,
+                           "membership":"trial" if did in snapshot.active_trials else "member"})
+            previous=points
+        return {"period":period,"as_of":stamp(now),"eligible_count":len(eligible),"entries":result}
