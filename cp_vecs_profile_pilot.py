@@ -111,7 +111,7 @@ def simulate(snapshot,did,ledger,*,now=None,avatar_url=None):
             "avatar_included":bool(actual.thumbnail.url),"live_rank_command_registered":False,
             "historical_cp_imported":False}
 
-async def run_vecs(bot,environ=None):
+async def run_vecs(bot,environ=None,*,pb_preview=None):
     env=os.environ if environ is None else environ
     if env.get("CP_VECS_PROFILE_PILOT_ENABLED")!="true":
         return
@@ -134,6 +134,12 @@ async def run_vecs(bot,environ=None):
             avatar=str(member.display_avatar.url)
             result=await asyncio.to_thread(simulate,snapshot,did,PilotReadOnlyLedger(Path("/data")),avatar_url=avatar)
             log.info("Vecs rank pilot verified summary=%s",json.dumps(result,ensure_ascii=False))
+            if pb_preview is not None:
+                try:
+                    board=await pb_preview(snapshot_doc_guild(),did)
+                    log.info("Vecs official PB board CP preview=%s",json.dumps(board,ensure_ascii=False))
+                except Exception as exc:
+                    log.warning("Vecs official PB board CP preview unavailable reason=%s",type(exc).__name__)
             return
         except Exception as exc:
             log.warning("Vecs rank pilot withheld attempt=%d reason=%s",attempt+1,type(exc).__name__)
