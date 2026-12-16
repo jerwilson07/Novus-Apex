@@ -114,7 +114,6 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         for label,value in (("Combat Achievements",ca),("Personal Bests",pb),("Cosmetics & Unlocks",ach-ca if ach is not None else None)):
             field(label,f"{value:,} CP" if value is not None else "Unavailable")
         field("Awarded CP",f"{profile['lifetime']:,} CP (not included in simulation)")
-        field("Historical PBs","Current board comparison only. Not retroactively awarded.")
     elif section=="achievements":
         if achievement is None:
             field("RuneProfile","Evidence unavailable. Try /rank again later.")
