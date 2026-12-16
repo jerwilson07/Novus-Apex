@@ -1,3 +1,4 @@
+import discord
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,7 +7,9 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
 from contributions_review_ledger import ReviewLedger
 from contributions_final_review import render_pending,render_approved,deliver_decision,FinalReviewView
-from contributions_policy import DROPS_CHANNEL_ID
+from contributions_policy import DROPS_CHANNEL_ID,GUILD_ID
+from novus_roles import STAFF_IDS
+from test_cp_drop_intake import snapshot
 from novus_emojis import emoji_parts
 
 class FinalReviewTests(unittest.IsolatedAsyncioTestCase):
@@ -72,5 +75,42 @@ class FinalReviewTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             self.decide("approve")
         self.assertIsNotNone(self.ledger.pending_card(99))
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
+
+    async def test_unknown_channel_is_not_confirmed_deletion(self):
+        self.stage()
+        self.decide("deny","Missing proof")
+        response=NS(status=404,reason="Not Found")
+        self.message.delete.side_effect=discord.NotFound(response,{"code":10003,"message":"Unknown Channel"})
+        self.assertFalse(await deliver_decision(self.ledger,self.bot,"discord:100",message=self.message))
+        self.assertNotEqual(self.ledger.delivery("discord:100")["card_state"],"done")
+        self.message.delete.side_effect=discord.NotFound(response,{"code":10008,"message":"Unknown Message"})
+        self.assertTrue(await deliver_decision(self.ledger,self.bot,"discord:100",message=self.message))
+        self.assertEqual(self.ledger.delivery("discord:100")["card_state"],"done")
+        self.user.send.assert_awaited_once()
+
+    async def test_webhook_card_cannot_be_removed(self):
+        self.stage()
+        self.decide("deny","Missing proof")
+        self.message.webhook_id=123
+        self.assertFalse(await deliver_decision(self.ledger,self.bot,"discord:100",message=self.message))
+        self.message.delete.assert_not_awaited()
+        self.assertNotEqual(self.ledger.delivery("discord:100")["card_state"],"done")
+
+    async def test_demoted_staff_cannot_approve_after_policy_lookup(self):
+        card=self.stage()
+        member=NS(id=4,name="reviewer",bot=False,roles=[NS(id=next(iter(STAFF_IDS)))])
+        demoted=NS(id=4,name="reviewer",bot=False,roles=[])
+        guild=NS(fetch_member=AsyncMock(side_effect=[member,demoted]))
+        interaction=NS(id=200,guild_id=GUILD_ID,channel_id=DROPS_CHANNEL_ID,
+            guild=guild,user=member,client=self.bot,
+            response=NS(defer=AsyncMock(),send_message=AsyncMock()),followup=NS(send=AsyncMock()))
+        view=FinalReviewView(self.ledger,card,AsyncMock(return_value=snapshot()),
+                             AsyncMock(return_value={self.policy}))
+        await view.act(interaction,"approve",self.message)
+        self.assertEqual(guild.fetch_member.await_count,2)
+        self.assertIsNotNone(self.ledger.pending_card(99))
+        self.message.edit.assert_not_awaited()
         with self.ledger.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
