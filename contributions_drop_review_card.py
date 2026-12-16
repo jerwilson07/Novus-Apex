@@ -51,6 +51,7 @@ class IntakeReviewView(discord.ui.View):
         if not isinstance(review,IntakeReview) or not all(positive_int(x) for x in (intake_id,revision,bot_id,message_id)):
             raise ValueError("Durable review and exact card binding required")
         super().__init__(timeout=None)
+        self.closed=False
         self.review=review
         self.intake_id=intake_id
         self.revision=revision
@@ -78,7 +79,7 @@ class IntakeReviewView(discord.ui.View):
     def matches(self,interaction,message):
         return (interaction.guild_id==GUILD_ID and interaction.channel_id==DROPS_CHANNEL_ID
                 and message is not None and card_identity(message)==self.binding
-                and not self.is_finished())
+                and not self.closed and not self.is_finished())
 
     async def act(self,interaction,decision,message,reason=""):
         if not self.matches(interaction,message):
@@ -95,6 +96,7 @@ class IntakeReviewView(discord.ui.View):
         except Exception:
             await interaction.followup.send("Review could not be recorded. Check authorization and current evidence.",ephemeral=True)
             return
+        self.closed=True
         self.stop()
         try:
             evidence=await asyncio.to_thread(self.review.evidence_revision,self.intake_id)
