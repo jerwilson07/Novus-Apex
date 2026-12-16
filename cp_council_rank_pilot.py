@@ -88,11 +88,11 @@ def estimated_rank_up(req,profile,snapshot_row,*,complete,today=None):
     if remaining:
         pace=profile.get("weekly_pace")
         if type(pace) not in (int,float) or not isfinite(pace) or pace<=0:
-            return "Insufficient recent CP history"
+            return "Pending"
         try:
             cp_date=today+timedelta(days=ceil(remaining*7/pace))
         except (OverflowError,ValueError):
-            return "Insufficient recent CP history"
+            return "Pending"
     estimate=max(today,tenure_date,cp_date)
     label=estimate.strftime("%b %d, %Y").replace(" 0"," ")
     if req.get("approval_required"):
