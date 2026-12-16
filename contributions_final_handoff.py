@@ -79,7 +79,7 @@ async def handoff(queue,ledger,channel,bot,intake_id,revision,event_key,*,snapsh
             raise ValueError("Conflicting final card")
         embed=discord.Embed.from_dict(existing["original_embed"])
     else:
-        embed=render_pending(evidence["claim"]["item_name"],proposal)
+        embed=render_pending(evidence["claim"]["item_name"],proposal,member_id=proposal["submitter"])
         embed.set_image(url="attachment://"+proof)
         if evidence["additional_proof"]:
             embed.add_field(name="Additional proof",value="Latest requested screenshot attached.",inline=False)
