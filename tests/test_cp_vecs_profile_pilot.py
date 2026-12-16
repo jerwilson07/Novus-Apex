@@ -70,3 +70,33 @@ class VecsRankPilotTests(unittest.TestCase):
             self.assertEqual(ledger.db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
         finally:
             ledger.close()
+
+    def test_recent_pace_includes_only_new_verified_unlocks(self):
+        from datetime import timedelta
+        from contributions_reports import ContributionReports
+        now=datetime.now(timezone.utc)
+        snapshot,did=validate_snapshot({"nonce":"x","snapshot":{"schema_version":2,"guild_id":GUILD_ID,
+            "group_id":GROUP_ID,"generated_at":int(now.timestamp()),"complete":True,
+            "roster":[{"wom_id":2,"rsn":"vecs"}],"links":[{"wom_id":2,"discord_id":1,"primary":True}],
+            "active_discord_ids":[1],"trial_discord_ids":[],"ineligible_wom_ids":[],
+            "rank_evidence":[{"discord_id":1,"current_rank":"inquisitor","completed_months":3,"held_skill_ranks":[]}]}}, "x")
+        ledger=FixtureLedger()
+        self.addCleanup(ledger.close)
+        def award(key,category,points,days,**kwargs):
+            ledger.submit(key,did,category,now-timedelta(days=days),{did:points},"fixture-policy","fixture-proof",**kwargs)
+            ledger.decide(key,key+":approve",456,"approve",1,staff_ids={456},
+                active_recipient_ids={did},approved_policy_versions={"fixture-policy"})
+        award("event","events",100,20)
+        award("drop","drops",100,10)
+        award("new-unlock","cosmetics",200,5,attestor_id=777,verified_unlock_acquisition=True)
+        award("new-ca","progression",500,4,attestor_id=777,verified_unlock_acquisition=True)
+        award("historical","cosmetics",200,3,retroactive_unlock=True)
+        award("undated","progression",1000,2)
+        report=ContributionReports(ledger).rank_profile(did,snapshot,now=now)
+        self.assertEqual(report["lifetime"],2100)
+        self.assertEqual(report["weekly_pace"],225)
+        ledger.decide("new-unlock","new-unlock:reverse",456,"reverse",1,staff_ids={456},
+            active_recipient_ids={did},reason="fixture reversal")
+        self.assertEqual(ContributionReports(ledger).rank_profile(did,snapshot,now=now)["weekly_pace"],175)
+        with self.assertRaises(ValueError):
+            award("conflict","cosmetics",200,1,attestor_id=777,verified_unlock_acquisition=True,retroactive_unlock=True)
