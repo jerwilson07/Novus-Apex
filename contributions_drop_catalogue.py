@@ -7,6 +7,7 @@ from discord import app_commands
 from contributions_policy import positive_int
 from contributions_ranking_preview import load_draft
 from contributions_achievement_review import ALIASES
+from contributions_drop_valuation_registry import COMPONENT_NAMES
 
 MAPPING_URL="https://prices.runescape.wiki/api/v2/osrs/mapping"
 MAX_BYTES=8*1024*1024
@@ -38,6 +39,11 @@ class ItemCatalogue:
                 raise ValueError("Duplicate item ID")
             icon=row.get("icon")
             self.items[key]=SearchItem(key,name,item_id,icon=icon if isinstance(icon,str) else None)
+        for item_id,name in COMPONENT_NAMES.items():
+            key=f"item:{item_id}"
+            if key in self.items and norm(self.items[key].name)!=norm(name):
+                raise ValueError("Conflicting component identity")
+            self.items.setdefault(key,SearchItem(key,name,item_id))
         # Explicitly supported policy rewards, not arbitrary free-text entries.
         # Pets require a named, source-verified species registry before scoring.
         for reward in load_draft()["fixed_points"]:
