@@ -78,7 +78,7 @@ def screenshot_file(data,name):
         ext={"PNG":"png","JPEG":"jpg","WEBP":"webp"}[im.format]
     return discord.File(BytesIO(data),filename=f"{name}.{ext}")
 
-async def publish_one(queue,channel,bot_id,intake_id,revision):
+async def publish_one(queue,channel,bot_id,intake_id,revision,*,staging=None):
     check_channel(channel)
     if not positive_int(bot_id):
         raise ValueError("Bot identity required")
@@ -106,23 +106,23 @@ async def publish_one(queue,channel,bot_id,intake_id,revision):
                             channel_id=DROPS_CHANNEL_ID,message_id=message.id,bot_id=bot_id)
     if not await asyncio.to_thread(queue.advance,intake_id,revision,"sending","bound"):
         raise ValueError("Publication state changed")
-    view=IntakeReviewView(queue.review,intake_id,revision,bot_id=bot_id,message_id=message.id)
+    view=IntakeReviewView(queue.review,intake_id,revision,bot_id=bot_id,message_id=message.id,staging=staging)
     await message.edit(view=view)
     await asyncio.to_thread(queue.advance,intake_id,revision,"bound","published")
     return "published"
 
-async def publish_pending(queue,channel,bot_id,limit=25):
+async def publish_pending(queue,channel,bot_id,limit=25,*,staging=None):
     check_channel(channel)
     results=[]
     for intake_id,revision in await asyncio.to_thread(queue.pending,limit):
         try:
-            state=await publish_one(queue,channel,bot_id,intake_id,revision)
+            state=await publish_one(queue,channel,bot_id,intake_id,revision,staging=staging)
         except Exception:
             state="reconciliation_required"
         results.append((intake_id,revision,state))
     return results
 
-async def restore_bound(queue,channel,bot,*,after=0,limit=100):
+async def restore_bound(queue,channel,bot,*,after=0,limit=100,staging=None):
     """Reattach controls to exact surviving cards; never recreate missing cards."""
     check_channel(channel)
     restored=[]
@@ -133,7 +133,7 @@ async def restore_bound(queue,channel,bot,*,after=0,limit=100):
             message=await channel.fetch_message(mid)
             if card_identity(message)!=(cid,mid,bid):
                 continue
-            view=IntakeReviewView(queue.review,intake_id,rev,bot_id=bid,message_id=mid)
+            view=IntakeReviewView(queue.review,intake_id,rev,bot_id=bid,message_id=mid,staging=staging)
             await message.edit(view=view)
             state=await asyncio.to_thread(queue.state,intake_id,rev)
             if state=="sending":
