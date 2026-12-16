@@ -113,3 +113,55 @@ class StaffStageView(discord.ui.View):
                 await interaction.followup.send("CP proposal prepared for final review. No CP awarded.",ephemeral=True)
             else:
                 await interaction.followup.send("No new award was created. Existing or ineligible evidence requires reconciliation.",ephemeral=True)
+
+async def restore_staging_views(service,channel,bot,*,limit=100):
+    """Recover verified proof cards that have not reached final review.
+    Never replace a bound final card, even if its decision is terminal.
+    """
+    from contextlib import closing
+    import sqlite3
+    from contributions_drop_publisher import check_channel
+    from contributions_final_review import identity
+    check_channel(channel)
+    if not 1<=limit<=100 or bot.user is None:
+        raise ValueError("Invalid staging recovery")
+    after=0
+    restored=[]
+    unresolved=[]
+    while True:
+        with closing(sqlite3.connect(service.runtime.review.intake.path,timeout=15)) as db:
+            rows=db.execute("""SELECT c.intake_id,c.revision,c.channel_id,c.message_id,c.bot_id
+                FROM manual_intake_cards c JOIN manual_intake i ON i.id=c.intake_id
+                WHERE i.state='ready_for_ledger' AND c.message_id>?
+                AND c.revision=(SELECT COALESCE(MAX(p.revision),1) FROM manual_intake_additional_proof p WHERE p.intake_id=i.id)
+                ORDER BY c.message_id LIMIT ?""",(after,limit)).fetchall()
+        if not rows:
+            break
+        for ident,revision,cid,mid,bid in rows:
+            after=mid
+            if (cid,bid)!=(channel.id,bot.user.id):
+                unresolved.append(mid)
+                continue
+            try:
+                with service.runtime.ledger.transaction() as db:
+                    bound=db.execute("SELECT 1 FROM reviewed_message_bindings WHERE message_id=?",(mid,)).fetchone()
+                if bound:
+                    continue
+                message=await channel.fetch_message(mid)
+                if identity(message)!=(cid,mid,bid):
+                    raise ValueError("Wrong card identity")
+                current=await asyncio.to_thread(service.runtime.review.evidence_revision,ident)
+                if current["state"]!="ready_for_ledger" or current["revision"]!=revision:
+                    continue
+                view=StaffStageView(service,ident,revision,bot_id=bid,message_id=mid)
+                # A crash may have occurred after verification was recorded but
+                # before the button edit reached Discord.
+                with service.runtime.ledger.transaction() as db:
+                    if db.execute("SELECT 1 FROM reviewed_message_bindings WHERE message_id=?",(mid,)).fetchone():
+                        continue
+                await message.edit(view=view)
+                bot.add_view(view,message_id=mid)
+                restored.append(mid)
+            except Exception:
+                unresolved.append(mid)
+    return {"restored":restored,"unresolved":unresolved}
