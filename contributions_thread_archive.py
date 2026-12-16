@@ -15,8 +15,8 @@ from contributions_drop_publisher import screenshot_file
 def check_thread(thread,thread_id):
     if (not positive_int(thread_id) or thread.id!=thread_id or
         thread.guild.id!=GUILD_ID or thread.parent_id!=DROPS_CHANNEL_ID or
-        thread.type not in (discord.ChannelType.public_thread,discord.ChannelType.private_thread)):
-        raise ValueError("Configured proof archive thread under drops required")
+        thread.type!=discord.ChannelType.private_thread):
+        raise ValueError("Configured private proof archive thread under drops required")
 
 class ThreadArchive:
     def __init__(self,ledger,review):
