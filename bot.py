@@ -1636,6 +1636,15 @@ async def on_ready():
  if getattr(bot, "_startup_panels_refreshed", False):return
  bot._startup_panels_refreshed=True
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
+ # Approved prestige role art migration: exact three roles, no overwrites.
+ guild=bot.get_guild(NOVUS_GUILD_ID)
+ if guild is not None:
+  from novus_emojis import provision_prestige_rank_icons
+  try:
+   results,missing=await provision_prestige_rank_icons(guild)
+   logging.info("Prestige emoji migration results=%s missing=%s",results,",".join(missing) or "none")
+  except Exception as exc:
+   logging.warning("Prestige emoji migration unavailable: %s",type(exc).__name__)
  start_check_migration(bot)
  start_logged_task(clean_cosmetic_apex_footers(),name="apex-cosmetic-footer-cleanup")
  logging.info("Legacy Bingo retired; no registration or reporting tasks scheduled")
