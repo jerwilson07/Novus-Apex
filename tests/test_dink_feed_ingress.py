@@ -78,6 +78,21 @@ class IngressTests(AioHTTPTestCase):
         with sqlite3.connect(self.path) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM observations").fetchone()[0],1)
 
+    async def test_radiant_chat_is_normalized_observation_only(self):
+        from dink_feed_gate import RADIANT_MESSAGE
+        p=payload()
+        p["type"]="CHAT"
+        p["extra"]={"type":"GAMEMESSAGE","message":RADIANT_MESSAGE,"source":"private sender"}
+        self.assertEqual((await self.client.post("/dink?token="+TOKEN,json=p)).status,204)
+        p["extra"]["type"]="PUBLICCHAT"
+        self.assertEqual((await self.client.post("/dink?token="+TOKEN,json=p)).status,204)
+        with sqlite3.connect(self.path) as db:
+            rows=db.execute("SELECT metadata,status FROM observations").fetchall()
+        self.assertEqual(len(rows),1)
+        metadata=json.loads(rows[0][0])
+        self.assertEqual(metadata["extra"],{"achievement":"radiant oathplate","evidence":"creation_game_message"})
+        self.assertEqual(rows[0][1],"observation_only")
+
     async def test_invalid_attachment(self):
         form=FormData()
         form.add_field("payload_json",json.dumps(payload()))
