@@ -267,7 +267,13 @@
     "radiant oathplate": 200,
     "master ca": 250,
     "grandmaster ca": 500,
-    "masori crafting kit": 50
+    "masori crafting kit": 50,
+    "menaphite ornament kit": 75,
+    "ancient remnant": 75,
+    "remnant of akkha": 75,
+    "remnant of ba-ba": 75,
+    "remnant of kephri": 75,
+    "remnant of zebak": 75
   },
   "transition": {
     "grandfather": true,
@@ -293,7 +299,13 @@
       "radiant oathplate",
       "master ca",
       "grandmaster ca",
-      "masori crafting kit"
+      "masori crafting kit",
+      "menaphite ornament kit",
+      "ancient remnant",
+      "remnant of akkha",
+      "remnant of ba-ba",
+      "remnant of kephri",
+      "remnant of zebak"
     ],
     "permanent_achievement_once_per_member": true,
     "ca_rewards_stack": true
