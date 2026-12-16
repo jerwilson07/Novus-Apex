@@ -2,7 +2,7 @@ import time
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
-from contributions_drop_command import build_command,valid_attachment,ConfirmButton
+from contributions_drop_command import build_command,valid_attachment,ConfirmButton,DropSubmissionModal
 from contributions_drop_roster import RosterSelection
 from contributions_drop_catalogue import ItemCatalogue
 from contributions_membership import MembershipSnapshot
@@ -30,17 +30,30 @@ class DropCommandTests(unittest.IsolatedAsyncioTestCase):
         provider=AsyncMock(return_value=snapshot())
         cmd=build_command(catalogue_provider=lambda:c,snapshot_provider=provider)
         self.assertEqual(cmd.name,"drop")
-        i=NS(guild_id=GUILD_ID,user=NS(id=1),response=NS(defer=AsyncMock(),send_message=AsyncMock()),followup=NS(send=AsyncMock()))
-        await cmd.callback(i,"item:20997",proof())
+        i=NS(guild_id=GUILD_ID,user=NS(id=1),response=NS(defer=AsyncMock(),send_message=AsyncMock(),send_modal=AsyncMock()),followup=NS(send=AsyncMock()))
+        await cmd.callback(i,"item:20997")
+        modal=i.response.send_modal.await_args.args[0]
+        self.assertIsInstance(modal,DropSubmissionModal)
+        self.assertIsNotNone(modal.members)
+        await modal.submit(i,[proof()])
+        self.assertEqual([p.name for p in cmd.parameters],["item"])
         kwargs=i.followup.send.await_args.kwargs
         self.assertTrue(kwargs["ephemeral"])
         self.assertEqual(kwargs["view"].selection.ids,(1,))
-        await cmd.callback(i,"reward:radiant oathplate",proof())
+        await cmd.callback(i,"reward:radiant oathplate")
+        personal=i.response.send_modal.await_args.args[0]
+        self.assertIsNone(personal.members)
+        await personal.submit(i,[proof()])
         self.assertEqual(i.followup.send.await_args.kwargs["view"].children[0].kind,"radiant")
-        await cmd.callback(i,"fake",proof())
-        self.assertIn("autocomplete",i.followup.send.await_args.args[0])
+        await cmd.callback(i,"fake")
+        self.assertIn("autocomplete",i.response.send_message.await_args.args[0])
+        i.response.send_message.reset_mock()
         i.guild_id=999
-        await cmd.callback(i,"item:20997",proof())
+        await cmd.callback(i,"item:20997")
+        modal=i.response.send_modal.await_args.args[0]
+        self.assertIsInstance(modal,DropSubmissionModal)
+        self.assertIsNotNone(modal.members)
+        await modal.submit(i,[proof()])
         i.response.send_message.assert_awaited_once()
 
     async def test_confirmation_requires_durable_intake_and_eligible_party(self):
@@ -48,9 +61,13 @@ class DropCommandTests(unittest.IsolatedAsyncioTestCase):
         provider=AsyncMock(side_effect=lambda:snapshot())
         intake=AsyncMock(return_value={"status":"pending_attestation","id":7})
         cmd=build_command(catalogue_provider=lambda:c,snapshot_provider=provider,intake_handler=intake)
-        i=NS(guild_id=GUILD_ID,user=NS(id=1),response=NS(defer=AsyncMock(),send_message=AsyncMock()),
+        i=NS(guild_id=GUILD_ID,user=NS(id=1),response=NS(defer=AsyncMock(),send_message=AsyncMock(),send_modal=AsyncMock()),
              followup=NS(send=AsyncMock()),edit_original_response=AsyncMock())
-        await cmd.callback(i,"item:20997",proof())
+        await cmd.callback(i,"item:20997")
+        modal=i.response.send_modal.await_args.args[0]
+        self.assertIsInstance(modal,DropSubmissionModal)
+        self.assertIsNotNone(modal.members)
+        await modal.submit(i,[proof()])
         view=i.followup.send.await_args.kwargs["view"]
         button=next(b for b in view.children if isinstance(b,ConfirmButton))
         view.selection=RosterSelection(1,(),1)
