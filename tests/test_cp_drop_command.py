@@ -49,12 +49,10 @@ class DropCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("autocomplete",i.response.send_message.await_args.args[0])
         i.response.send_message.reset_mock()
         i.guild_id=999
+        i.response.send_modal.reset_mock()
         await cmd.callback(i,"item:20997")
-        modal=i.response.send_modal.await_args.args[0]
-        self.assertIsInstance(modal,DropSubmissionModal)
-        self.assertIsNotNone(modal.members)
-        await modal.submit(i,[proof()])
         i.response.send_message.assert_awaited_once()
+        i.response.send_modal.assert_not_awaited()
 
     async def test_confirmation_requires_durable_intake_and_eligible_party(self):
         c=ItemCatalogue([{"id":20997,"name":"Twisted bow"}])
