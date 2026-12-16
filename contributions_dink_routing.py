@@ -14,6 +14,8 @@ class DinkRouting:
             raise TypeError("Durable imported observation and intake stores required")
         self.imports=imports
         self.router=router
+        from contributions_dink_personal import PersonalDinkRouter
+        self.personal=PersonalDinkRouter(router.intake)
         self.lock=asyncio.Lock()
         with closing(sqlite3.connect(router.intake.path,timeout=15)) as db,db:
             db.execute("""CREATE TABLE IF NOT EXISTS dink_routing_receipts (
@@ -42,14 +44,29 @@ class DinkRouting:
             results=[]
             for ident,raw,has_proof in rows:
                 meta=json.loads(raw)
-                if meta.get("type")!="LOOT":
-                    # Personal events are retained for a dedicated proof route.
-                    await asyncio.to_thread(self.finish,ident,"held","Personal or non-loot event requires review")
-                    results.append((ident,"held"))
-                    continue
                 if not has_proof:
                     await asyncio.to_thread(self.finish,ident,"held","Screenshot missing")
                     results.append((ident,"held"))
+                    continue
+                if meta.get("type")!="LOOT":
+                    from contributions_dink_personal import personal_keys
+                    keys=personal_keys(meta)
+                    if not keys:
+                        await asyncio.to_thread(self.finish,ident,"held","Unsupported or ambiguous personal event")
+                        results.append((ident,"held"))
+                        continue
+                    try:
+                        outcomes=[await asyncio.to_thread(self.personal.route,self.imports.queue,ident,key,snapshot,runtime.catalogue.current) for key in keys]
+                    except PermissionError:
+                        await asyncio.to_thread(self.finish,ident,"held","Personal account identity unresolved")
+                        results.append((ident,"held"))
+                        continue
+                    except Exception:
+                        results.append((ident,"retry"))
+                        continue
+                    state="routed" if all(r["state"]=="staged" for r in outcomes) else "held"
+                    await asyncio.to_thread(self.finish,ident,state,",".join(r["state"] for r in outcomes))
+                    results.append((ident,state))
                     continue
                 items=meta.get("extra",{}).get("items",[])
                 outcome=[]
