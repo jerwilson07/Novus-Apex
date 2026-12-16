@@ -825,41 +825,41 @@
     {
       "reward": "Sanguine ornament kit",
       "website_points": 100,
-      "bot_points": 100,
+      "bot_points": 50,
       "website_retroactive": "No",
       "bot_retroactive": false,
       "website_restriction": "Once per member",
-      "review_state": "matching_drafts",
+      "review_state": "conflicting_points",
       "canonical_unlock_verified": false
     },
     {
       "reward": "Holy ornament kit",
       "website_points": 100,
-      "bot_points": 100,
+      "bot_points": 50,
       "website_retroactive": "No",
       "bot_retroactive": false,
       "website_restriction": "Once per member",
-      "review_state": "matching_drafts",
+      "review_state": "conflicting_points",
       "canonical_unlock_verified": false
     },
     {
       "reward": "Sanguine dust",
       "website_points": 100,
-      "bot_points": 100,
+      "bot_points": 75,
       "website_retroactive": "No",
       "bot_retroactive": false,
       "website_restriction": "Once per member",
-      "review_state": "matching_drafts",
+      "review_state": "conflicting_points",
       "canonical_unlock_verified": false
     },
     {
       "reward": "Zulrah mutagen",
       "website_points": 50,
-      "bot_points": 50,
+      "bot_points": null,
       "website_retroactive": "No",
-      "bot_retroactive": false,
+      "bot_retroactive": null,
       "website_restriction": "Once per distinct unlock",
-      "review_state": "matching_drafts",
+      "review_state": "missing_bot_reward",
       "canonical_unlock_verified": false
     },
     {
@@ -895,11 +895,11 @@
     {
       "reward": "Menaphite ornament kit",
       "website_points": 25,
-      "bot_points": null,
+      "bot_points": 75,
       "website_retroactive": "Yes*",
-      "bot_retroactive": null,
+      "bot_retroactive": true,
       "website_restriction": "Once per verified distinct unlock",
-      "review_state": "missing_bot_reward",
+      "review_state": "conflicting_points",
       "canonical_unlock_verified": false
     },
     {
@@ -955,23 +955,30 @@
     {
       "reward": "Master CA",
       "website_points": 250,
-      "bot_points": 250,
+      "bot_points": 500,
       "website_retroactive": "Yes",
       "bot_retroactive": true,
       "website_restriction": "Once per tier",
-      "review_state": "matching_drafts",
+      "review_state": "conflicting_points",
       "canonical_unlock_verified": false
     },
     {
       "reward": "Grandmaster CA",
       "website_points": 500,
-      "bot_points": 500,
+      "bot_points": 1000,
       "website_retroactive": "Yes",
       "bot_retroactive": true,
       "website_restriction": "Once per tier; stacks with Master",
-      "review_state": "matching_drafts",
+      "review_state": "conflicting_points",
       "canonical_unlock_verified": false
     }
   ],
-  "bot_only_fixed_rewards": []
+  "bot_only_fixed_rewards": [
+    "ancient remnant",
+    "remnant of akkha",
+    "remnant of ba-ba",
+    "remnant of kephri",
+    "remnant of zebak",
+    "jalrek-jad"
+  ]
 }
