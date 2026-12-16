@@ -32,6 +32,15 @@ class ReviewCardTests(unittest.IsolatedAsyncioTestCase):
                   followup=NS(send=AsyncMock()),message=self.message)
         self.view=IntakeReviewView(self.review,self.id,1,bot_id=55,message_id=44)
 
+    async def test_public_party_excludes_guests(self):
+        evidence=self.review.evidence_revision(self.id)
+        fields={f.name:f.value for f in render_card(self.id,evidence).fields}
+        self.assertEqual(fields["Novus party size"],"2")
+        self.assertEqual(fields["Novus participants"],"<@1>\n<@2>")
+        self.assertNotIn("Guests",fields)
+        self.assertEqual(evidence["claim"]["party_size"],3)
+        self.assertEqual(evidence["claim"]["guest_count"],1)
+
     async def test_bound_authorized_review(self):
         self.assertTrue(self.view.is_persistent())
         self.assertEqual([b.label for b in self.view.children],["Verify Proof","Deny","Request Proof"])
