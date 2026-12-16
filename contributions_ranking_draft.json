@@ -27,7 +27,7 @@
       "atomic_awards": true,
       "require_claimed_rewards": true,
       "retain_original_evidence": true,
-      "embed_accent": "#00A8E1",
+      "embed_accent": "#D2AA7A",
       "denied_card": "delete_after_durable_audit",
       "denial_reason_required": true,
       "denial_reason_private": true,
