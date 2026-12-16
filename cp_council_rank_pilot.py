@@ -86,7 +86,6 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         tenure=(f"{months} month"+("s" if months!=1 else "")+(f", {days} day"+("s" if days!=1 else "") if days is not None else "")) if months is not None else "Unverified"
         field("Clan Tenure",tenure,True)
         field("Simulated Clan Points",f"**{total_label}**")
-        field("Approved CP",f"{profile['lifetime']:,} CP")
         tier=achievement.get("ca_tier") if achievement else None
         progress=preview_member_progress(profile.get("current_rank"),months,total,verified_active=True,ca_tier=tier.lower() if tier else None)
         if progress.get("next_rank"):
@@ -96,14 +95,13 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
                        f"{cp['remaining']:,} CP remaining" if complete else "Partial evidence")
             lines=[f"**{cp['current']:,} / {cp['required']:,} CP**",
                    cp_status,
-                   "",
                    f"Tenure: **{ten['current']} / {ten['required']} months**"]
             start=snapshot_row.get("effective_tenure_date")
             if start and ten["remaining"]:
                 if isinstance(start,str): start=date.fromisoformat(start)
                 lines.append("Tenure eligible: "+anniversary(start,ten["required"]).strftime("%b %d, %Y"))
             lines.extend(outstanding_rank_requirements(req))
-            field("Next Rank",rank_label(progress["next_rank"])+"\n\n"+"\n".join(lines))
+            field("Next Rank",rank_label(progress["next_rank"])+"\n"+"\n".join(lines))
         if not complete:
             field("Evidence status","Some sources are unavailable. Missing evidence is not zero.")
     elif section=="breakdown":
@@ -111,7 +109,7 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         ca=sum(x["cp"] for x in achievement["items"] if x["achievement"] in ("master ca","grandmaster ca")) if achievement else None
         for label,value in (("Combat Achievements",ca),("Personal Bests",pb),("Cosmetics & Unlocks",ach-ca if ach is not None else None)):
             field(label,f"{value:,} CP" if value is not None else "Unavailable")
-        field("Approved ledger",f"{profile['lifetime']:,} CP (separate; not added to simulation)")
+        field("Awarded CP",f"{profile['lifetime']:,} CP (not included in simulation)")
         field("Historical PBs","Current board comparison only. Not retroactively awarded.")
     elif section=="achievements":
         if achievement is None:
