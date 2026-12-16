@@ -1,0 +1,33 @@
+import unittest
+from types import SimpleNamespace as NS
+from datetime import date
+from cp_council_rank_pilot import allowed,render,validate_document
+from contributions_policy import GUILD_ID
+from novus_roles import COUNCIL_IDS
+
+class CouncilRankTests(unittest.TestCase):
+    def test_access(self):
+        for role in COUNCIL_IDS:
+            user=NS(id=1,bot=False,roles=[NS(id=role)])
+            self.assertTrue(allowed(NS(guild_id=GUILD_ID,user=user)))
+            self.assertFalse(allowed(NS(guild_id=1,user=user)))
+            user.bot=True
+            self.assertFalse(allowed(NS(guild_id=GUILD_ID,user=user)))
+        self.assertFalse(allowed(NS(guild_id=GUILD_ID,user=NS(bot=False,roles=[]))))
+    def test_nonce(self):
+        with self.assertRaises(ValueError):
+            validate_document({"nonce":"wrong","snapshot":{},"evidence":None},"right",1)
+    def test_render_and_missing_evidence(self):
+        p={"username":"Vecs","current_rank":"inquisitor","completed_months":4,"tenure_extra_days":9,"lifetime":0}
+        board={"cp":1015,"items":[],"official_podium_counts":{"firsts":14,"seconds":7,"thirds":2}}
+        ach={"cp":2550,"ca_tier":"Grandmaster","items":[{"achievement":"master ca","cp":500},{"achievement":"grandmaster ca","cp":1000}],"unverified_unlocks":["radiant oathplate"]}
+        row={"effective_tenure_date":date(2026,8,6)}
+        for section in ("overview","breakdown","achievements","pbs"):
+            embed=render(p,board,ach,row,None,section)
+            self.assertIn("Simulation only",embed.footer.text)
+            self.assertTrue(len(embed.fields)>0)
+        e=render(p,board,ach,row,None)
+        self.assertIn("3,565 CP",e.fields[2].value)
+        e=render(p,board,None,row,None)
+        self.assertIn("partial",e.fields[2].value)
+        self.assertIn("Missing evidence is not zero",e.fields[-1].value)
