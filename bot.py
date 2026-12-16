@@ -1160,6 +1160,7 @@ async def vecs_board_preview(guild_id,member_id):
  """Read current official board placements; never score history or mutate CP."""
  async with store.lock:
   rows=await store.approved_for_points(guild_id)
+ official=build_member_profile(rows,member_id)
  rows=[r for r in rows if r["category"] in CATS and r["variant"] in CATS[r["category"]].get(r["activity"],())]
  profile=build_member_profile(rows,member_id)
  policy=json.loads(Path(__file__).with_name("contributions_ranking_draft.json").read_text())
@@ -1174,8 +1175,16 @@ async def vecs_board_preview(guild_id,member_id):
  items=[{"activity":r["activity"],"bracket":r["variant"],"place":pos,"time_ms":r["ms"],
          "pb_id":r["id"],"cp":points[str(pos)]} for pos,r in best.values()]
  items.sort(key=lambda r:(r["place"],r["activity"],r["bracket"]))
+ selected={row["pb_id"] for row in items}
+ current_ids={r["id"] for _,r in profile["placements"]}
+ omitted=[{"activity":r["activity"],"bracket":r["variant"],"place":pos,"pb_id":r["id"],
+           "reason":"additional_team_placement_in_bracket" if r["id"] in current_ids else "not_current_directory_bracket"}
+          for pos,r in official["placements"] if str(pos) in points and r["id"] not in selected]
  return {"source":"official_current_top_five","policy_version":policy["version"],
-         "items":items,"cp":sum(r["cp"] for r in items),"historical_award_eligible":policy["pb"]["historical"]}
+         "official_podium_counts":{"firsts":official["firsts"],"seconds":official["seconds"],"thirds":official["thirds"]},
+         "official_all_placements_cp":sum(points.get(str(pos),0) for pos,_ in official["placements"]),
+         "omitted_placements":omitted,"items":items,"cp":sum(r["cp"] for r in items),
+         "historical_award_eligible":policy["pb"]["historical"]}
 
 
 def member_ids_for_record(record):
