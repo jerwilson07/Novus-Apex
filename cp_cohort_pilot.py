@@ -120,6 +120,9 @@ async def run_cohort(bot,environ=None):
     if scope is None:
         return
     await bot.wait_until_ready()
+    from cp_ledger_preflight import inspect_ledger
+    ledger_status=await asyncio.to_thread(inspect_ledger)
+    log.info("CP ledger preflight summary=%s",json.dumps(ledger_status,sort_keys=True))
     for attempt in range(4):
         if bot.is_closed():
             return
