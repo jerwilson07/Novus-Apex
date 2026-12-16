@@ -3,7 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from contributions_drop_catalogue import ItemCatalogue
-from contributions_drop_roster import RosterSelection,InteractiveRosterView,GuestModal
+from contributions_drop_roster import RosterSelection,InteractiveRosterView,GuestModal,estimate_selection
+from contributions_valuation import CatalogueEntry,Quote
 from contributions_manual_drop import DropDraft
 from contributions_membership import MembershipSnapshot
 from contributions_policy import GUILD_ID
@@ -36,7 +37,7 @@ class RosterTests(unittest.IsolatedAsyncioTestCase):
         draft=DropDraft(1,ItemCatalogue([{"id":20997,"name":"Twisted bow"}]).resolve("item:20997"),99)
         provider=AsyncMock(return_value=snapshot(int(time.time())))
         view=InteractiveRosterView(draft,provider)
-        self.assertEqual(len(view.children),4)
+        self.assertEqual(len(view.children),5)
         self.assertEqual(GuestModal(view).count.default,"0")
         i=SimpleNamespace(guild_id=GUILD_ID,user=SimpleNamespace(id=1),
             response=SimpleNamespace(defer=AsyncMock(),send_message=AsyncMock()),
@@ -51,3 +52,20 @@ class RosterTests(unittest.IsolatedAsyncioTestCase):
         await view.change(i,guest_count=0)
         self.assertEqual(view.selection.guest_count,1)
         i.response.send_message.assert_awaited_once()
+
+    async def test_provisional_estimate(self):
+        draft=DropDraft(1,ItemCatalogue([{"id":20997,"name":"Twisted bow"}]).resolve("item:20997"),99)
+        provider=AsyncMock(return_value=(CatalogueEntry(20997,"fixture"),Quote(20997,300_000_000,1,1)))
+        now=int(time.time())
+        roster=RosterSelection(1,(2,),1)
+        result=await estimate_selection(draft,roster,roster.resolve(snapshot(now),now=now),provider)
+        self.assertEqual(result["awards"],{1:100,2:100})
+        self.assertEqual(result["effective_gp"],300_000_000)
+        result=await estimate_selection(draft,roster,roster.resolve(snapshot(now),now=now),provider,distribution="ffa")
+        self.assertEqual(result["status"],"ffa_review_required")
+        self.assertEqual(result["awards"],{})
+        invalid=RosterSelection(1,(),1)
+        result=await estimate_selection(draft,invalid,invalid.resolve(snapshot(now),now=now),provider)
+        self.assertEqual(result["status"],"insufficient_clan_participants")
+        provider.return_value=(CatalogueEntry(999,"fixture"),Quote(999,300_000_000,1,1))
+        self.assertIsNone(await estimate_selection(draft,roster,roster.resolve(snapshot(now),now=now),provider))
