@@ -80,17 +80,17 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     if gp is None:
         return {"status":"missing_valuation","awards":{}}
     # Round the total GP-derived pool once, split, then cap each eligible owner.
-    # Guests remain in the denominator but receive no CP. Whole-point
+    # Guests are excluded from the CP denominator. Whole-point
     # remainders go first to the recipient, then stable Discord IDs.
     pool=(2*gp*quantity+unit)//(2*unit) if gp*quantity>=rules["minimum_effective_gp"] else 0
-    base,remainder=divmod(pool,len(party))
+    base,remainder=divmod(pool,len(ids))
     ordered=[owner.identity.discord_id]+sorted(ids-{owner.identity.discord_id})
     awards={}
     for index,did in enumerate(ordered):
         points=min(cap,base+int(index<remainder))
         if points>=minimum:
             awards[did]=points
-    return {"status":"preview","effective_gp":gp*quantity,"team_size":len(party),
+    return {"status":"preview","effective_gp":gp*quantity,"team_size":len(ids),
             "point_pool":pool,"per_person_cap":cap,"awards":awards}
 
 def preview_rank(rank,completed_months,points,*,verified_active=False,achievement_verified=False,ca_tier=None,raid_kc=None,config=None):
