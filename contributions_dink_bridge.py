@@ -17,6 +17,21 @@ from contributions_review_ledger import ReviewLedger
 from contributions_valuation import CatalogueEntry
 from dink_feed_ingress import ObservationQueue
 
+def observation_digest(metadata,received,screenshot):
+    row=(None,metadata,received,screenshot)
+    # Same historical digest format as read_observation.
+    return hashlib.sha256(row[1].encode()+b"\\0"+str(row[2]).encode()+b"\\0"+row[3]).hexdigest()
+
+def verify_archived_observation(row,expected_digest):
+    """Verify the full archived payload, not just its stored digest label."""
+    digest,metadata,received,screenshot=row
+    canonical=json.dumps(json.loads(metadata),sort_keys=True,separators=(",",":"))
+    when=utc(datetime.fromisoformat(received))
+    if (digest!=expected_digest or when.microsecond or not isinstance(screenshot,bytes)
+            or observation_digest(canonical,int(when.timestamp()),screenshot)!=digest):
+        raise ValueError("Archived Dink evidence integrity mismatch")
+    return screenshot
+
 def read_observation(queue,record_id):
     if not isinstance(queue,ObservationQueue) or not positive_int(record_id):
         raise ValueError("Durable observation required")
@@ -27,7 +42,7 @@ def read_observation(queue,record_id):
     metadata=json.loads(row[1])
     if metadata.get("status")!="membership_matched_unverified_origin":
         raise ValueError("Authenticated intake record required")
-    digest=hashlib.sha256(row[1].encode()+b"\\0"+str(row[0]).encode()+b"\\0"+row[2]).hexdigest()
+    digest=observation_digest(row[1],row[0],row[2])
     return {"received":datetime.fromtimestamp(row[0],timezone.utc),"metadata":metadata,
             "screenshot":row[2],"digest":digest}
 
@@ -39,9 +54,9 @@ def archive_observation(ledger,record_id,observation):
         db.execute("""CREATE TABLE IF NOT EXISTS dink_review_archive (
             record_id INTEGER PRIMARY KEY,digest TEXT NOT NULL UNIQUE,
             metadata TEXT NOT NULL,received TEXT NOT NULL,screenshot BLOB NOT NULL)""")
-        old=db.execute("SELECT digest FROM dink_review_archive WHERE record_id=?",(record_id,)).fetchone()
-        if old and old[0]!=observation["digest"]:
-            raise ValueError("Conflicting Dink observation identity")
+        old=db.execute("SELECT digest,metadata,received,screenshot FROM dink_review_archive WHERE record_id=?",(record_id,)).fetchone()
+        if old:
+            verify_archived_observation(old,observation["digest"])
         if not old:
             db.execute("INSERT INTO dink_review_archive VALUES (?,?,?,?,?)",
                 (record_id,observation["digest"],json.dumps(observation["metadata"],sort_keys=True),
