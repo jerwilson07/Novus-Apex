@@ -50,6 +50,25 @@ EMOJIS = {
 }
 
 
+PRESTIGE_RANKS = ("templar", "sovereign", "ascendant")
+
+def refresh_prestige_rank_icons(guild_emojis):
+    """Bind existing available Novus guild emojis by exact rank name.
+    Never create emojis, confuse role IDs with emoji IDs or guess aliases.
+    """
+    missing=[]
+    for key in PRESTIGE_RANKS:
+        matches=[e for e in guild_emojis if e.name.casefold()==key and e.available]
+        if len(matches)!=1:
+            EMOJIS.pop(key,None)
+            EMOJI_DATA.pop(key,None)
+            missing.append(key)
+            continue
+        e=matches[0]
+        EMOJI_DATA[key]=(e.name,e.id,e.animated)
+        EMOJIS[key]=f"<{'a' if e.animated else ''}:{e.name}:{e.id}>"
+    return tuple(missing)
+
 def rank_label(rank, *, fallback="Unverified", ca=False):
     """Use the canonical Novus in-game rank sprite wherever available.
     Do not substitute an unrelated icon for an unregistered prestige rank.
