@@ -30,6 +30,8 @@ def render_card(intake_id,evidence,*,reviewer_id=None,state=None,**appearance):
     return e
 
 def card_identity(message):
+    if getattr(message,"webhook_id",None) is not None:
+        raise ValueError("Webhook messages are not bot-owned review cards")
     return (message.channel.id,message.id,message.author.id)
 
 class ReasonModal(discord.ui.Modal):
@@ -76,7 +78,7 @@ class IntakeReviewView(discord.ui.View):
 
     def matches(self,interaction,message):
         return (interaction.guild_id==GUILD_ID and interaction.channel_id==DROPS_CHANNEL_ID
-                and message is not None and card_identity(message)==self.binding
+                and message is not None and getattr(message,"webhook_id",None) is None and card_identity(message)==self.binding
                 and not self.closed and not self.is_finished())
 
     async def act(self,interaction,decision,message,reason=""):
@@ -86,7 +88,7 @@ class IntakeReviewView(discord.ui.View):
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
             member=await interaction.guild.fetch_member(interaction.user.id)
-            if member.id!=interaction.user.id or not ({r.id for r in member.roles}&STAFF_IDS):
+            if member.id!=interaction.user.id or getattr(member,"bot",False) or not ({r.id for r in member.roles}&STAFF_IDS):
                 raise PermissionError("Current staff membership required")
             result=await asyncio.to_thread(self.review.review,self.intake_id,
                 actor_id=member.id,staff_ids={member.id},action_id=interaction.id,decision=decision,
@@ -156,8 +158,11 @@ async def recover_denied_cards(review,bot,channel,*,limit=50):
             if card_identity(message)!=(cid,mid,bid):
                 raise ValueError("Unexpected denied card identity")
             await message.delete()
-        except discord.NotFound:
-            pass
+        except discord.NotFound as exc:
+            from contributions_final_review import missing_message
+            if not missing_message(exc):
+                unresolved.append(mid)
+                continue
         except Exception:
             unresolved.append(mid)
             continue
