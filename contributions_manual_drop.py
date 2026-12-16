@@ -81,7 +81,7 @@ class ManualDraftView(discord.ui.View):
         super().__init__(timeout=300)
         self.draft=draft
         if draft.item.reward is not None:
-            kind="radiant" if draft.item.reward=="radiant oathplate" else "personal"
+            kind="pet" if draft.item.key.startswith("pet:") else "radiant" if draft.item.reward=="radiant oathplate" else "personal"
         else:
             self.add_item(discord.ui.UserSelect(placeholder="Select other Novus participants",
                            min_values=0,max_values=24,custom_id="novus:manual-drop:members",disabled=True))
