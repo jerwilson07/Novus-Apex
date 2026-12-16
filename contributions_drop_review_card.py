@@ -44,12 +44,13 @@ class ReasonModal(discord.ui.Modal):
 
 class IntakeReviewView(discord.ui.View):
     """Persistent exact-message controls; recheck current staff role at each decision."""
-    def __init__(self,review,intake_id,revision,*,bot_id,message_id):
+    def __init__(self,review,intake_id,revision,*,bot_id,message_id,staging=None):
         if not isinstance(review,IntakeReview) or not all(positive_int(x) for x in (intake_id,revision,bot_id,message_id)):
             raise ValueError("Durable review and exact card binding required")
         super().__init__(timeout=None)
         self.closed=False
         self.review=review
+        self.staging=staging
         self.intake_id=intake_id
         self.revision=revision
         self.binding=(DROPS_CHANNEL_ID,message_id,bot_id)
@@ -101,8 +102,12 @@ class IntakeReviewView(discord.ui.View):
             if evidence["revision"]==self.revision and evidence["state"]==result["state"]:
                 embeds=getattr(message,"embeds",())
                 updated=retain_media(render_card(self.intake_id,evidence,reviewer_id=member.id),embeds[0] if embeds else None)
+                next_view=None
+                if decision=="approve" and self.staging is not None:
+                    from contributions_staff_controls import StaffStageView
+                    next_view=StaffStageView(self.staging,self.intake_id,self.revision,bot_id=self.binding[2],message_id=self.binding[1])
                 await message.edit(embed=updated,
-                                   view=None,allowed_mentions=discord.AllowedMentions.none())
+                                   view=next_view,allowed_mentions=discord.AllowedMentions.none())
             else:
                 await message.edit(view=None)
         except Exception:
