@@ -2,7 +2,8 @@ import time
 import unittest
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock
-from contributions_drop_command import build_command,valid_attachment
+from contributions_drop_command import build_command,valid_attachment,ConfirmButton
+from contributions_drop_roster import RosterSelection
 from contributions_drop_catalogue import ItemCatalogue
 from contributions_membership import MembershipSnapshot
 from contributions_policy import GUILD_ID
@@ -41,3 +42,24 @@ class DropCommandTests(unittest.IsolatedAsyncioTestCase):
         i.guild_id=999
         await cmd.callback(i,"item:20997",proof())
         i.response.send_message.assert_awaited_once()
+
+    async def test_confirmation_requires_durable_intake_and_eligible_party(self):
+        c=ItemCatalogue([{"id":20997,"name":"Twisted bow"}])
+        provider=AsyncMock(side_effect=lambda:snapshot())
+        intake=AsyncMock(return_value={"status":"pending_attestation","id":7})
+        cmd=build_command(catalogue_provider=lambda:c,snapshot_provider=provider,intake_handler=intake)
+        i=NS(guild_id=GUILD_ID,user=NS(id=1),response=NS(defer=AsyncMock(),send_message=AsyncMock()),
+             followup=NS(send=AsyncMock()),edit_original_response=AsyncMock())
+        await cmd.callback(i,"item:20997",proof())
+        view=i.followup.send.await_args.kwargs["view"]
+        button=next(b for b in view.children if isinstance(b,ConfirmButton))
+        view.selection=RosterSelection(1,(),1)
+        await button.callback(i)
+        intake.assert_not_awaited()
+        view.selection=RosterSelection(1)
+        await button.callback(i)
+        intake.assert_awaited_once()
+        self.assertIn("Submission #7 received",i.edit_original_response.await_args.kwargs["content"])
+        self.assertTrue(view.is_finished())
+        await button.callback(i)
+        intake.assert_awaited_once()
