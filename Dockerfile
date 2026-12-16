@@ -11,10 +11,9 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 
 COPY bot.py novus_task_health.py novus_db_backup.py proof_date.py proof_archive.py novus_logging.py novus_config.py novus_channels.py novus_roles.py novus_emojis.py novus_artwork.py novus_brand_palette.py podium_image.py cinematic_podium.py diary.py apex_branding.py apex_branding.json ./
 COPY contributions_*.py contributions_ranking_draft.json contributions_catalogue_review.json contributions_catalogue_identities.json ./
-COPY cp_connectivity_probe.py cp_cohort_pilot.py cp_ledger_preflight.py cp_ledger_bootstrap.py ./
-COPY cp_vecs_profile_pilot.py ./
+COPY cp_connectivity_probe.py cp_cohort_pilot.py cp_ledger_preflight.py cp_ledger_bootstrap.py cp_vecs_profile_pilot.py cp_council_rank_pilot.py ./
 COPY assets/ ./assets/
 
-RUN python -c "import novus_task_health, novus_db_backup, apex_branding; apex_branding.parse_manifest('apex_branding.json')"
+RUN python -c "import novus_task_health, novus_db_backup, apex_branding, cp_council_rank_pilot; apex_branding.parse_manifest('apex_branding.json')"
 
 CMD ["python", "bot.py"]

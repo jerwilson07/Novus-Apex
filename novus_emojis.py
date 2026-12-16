@@ -50,6 +50,81 @@ EMOJIS = {
 }
 
 
+PRESTIGE_RANKS = ("templar", "sovereign", "ascendant")
+
+def refresh_prestige_rank_icons(guild_emojis):
+    """Bind existing available Novus guild emojis by exact rank name.
+    Never create emojis, confuse role IDs with emoji IDs or guess aliases.
+    """
+    missing=[]
+    for key in PRESTIGE_RANKS:
+        matches=[e for e in guild_emojis if e.name.casefold()==key and e.available]
+        if len(matches)!=1:
+            EMOJIS.pop(key,None)
+            EMOJI_DATA.pop(key,None)
+            missing.append(key)
+            continue
+        e=matches[0]
+        EMOJI_DATA[key]=(e.name,e.id,e.animated)
+        EMOJIS[key]=f"<{'a' if e.animated else ''}:{e.name}:{e.id}>"
+    return tuple(missing)
+
+PRESTIGE_ROLE_IDS = {
+    "templar": 1581963954723356773,
+    "sovereign": 1581964662847836160,
+    "ascendant": 1581964748151324762,
+}
+
+async def provision_prestige_rank_icons(guild):
+    """Copy only the three approved role assets into missing custom emojis.
+
+    Existing names are never overwritten or duplicated. Read the actual role
+    assets from Discord rather than downloading guessed sprite artwork.
+    """
+    if guild.id != 1532817291048124466:
+        raise ValueError("Novus guild required")
+    emojis=list(await guild.fetch_emojis())
+    roles={role.id:role for role in await guild.fetch_roles()}
+    results={}
+    for key,role_id in PRESTIGE_ROLE_IDS.items():
+        matches=[e for e in emojis if e.name.casefold()==key]
+        if matches:
+            results[key]="existing" if len(matches)==1 and matches[0].available else "name conflict or unavailable"
+            continue
+        role=roles.get(role_id)
+        icon=getattr(role,"icon",None)
+        if role is None or role.name.casefold()!=key or not callable(getattr(icon,"read",None)):
+            results[key]="role image unavailable"
+            continue
+        try:
+            data=await icon.read()
+            if not data or len(data)>256*1024:
+                results[key]="unsupported role image size"
+                continue
+            emoji=await guild.create_custom_emoji(name=key,image=data,reason="Reuse approved Novus prestige role artwork in rank embeds")
+            emojis.append(emoji)
+            results[key]="created"
+        except Exception as exc:
+            results[key]=type(exc).__name__
+    # Verify against Discord, not simply the response to the create request.
+    live=await guild.fetch_emojis()
+    missing=refresh_prestige_rank_icons(live)
+    return results,missing
+
+def rank_label(rank, *, fallback="Unverified", ca=False):
+    """Use the canonical Novus in-game rank sprite wherever available.
+    Do not substitute an unrelated icon for an unregistered prestige rank.
+    """
+    if not rank:
+        return fallback
+    key=rank.casefold().strip()
+    name=key.title()
+    icon=EMOJIS.get("squire" if key=="trial member" else key)
+    if ca and key in ("master","grandmaster"):
+        name+=" CA"
+    return f"{icon} {name}" if icon else name
+
+
 def emoji_parts(key):
     """Name and exact integer ID for Discord component options."""
     name, emoji_id, _ = EMOJI_DATA[key]

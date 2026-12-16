@@ -248,8 +248,14 @@ class ReviewLedger:
         finally:
             db.close()
 
-    def submit(self,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref,*,attestor_id=None,drop_valuation=None,verified_unlock_acquisition=False):
-        """A replay cannot replace the original proposal or award any points."""
+    def submit(self,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref,*,attestor_id=None,drop_valuation=None,verified_unlock_acquisition=False,retroactive_unlock=False):
+        """A replay cannot replace the original proposal or award any points.
+
+        verified_unlock_acquisition is reserved for independently attested
+        non-retroactive unlocks earned during the active CP program. A known
+        historical date or first observation alone is not such evidence.
+        Retroactive unlocks must never create an acquisition marker.
+        """
         event_key=identifier(event_key,160,"event key")
         if not positive_int(submitter) or category not in CATEGORIES:
             raise ValueError("Invalid submission identity or category")
@@ -258,8 +264,10 @@ class ReviewLedger:
             raise ValueError("Independent source attestor required")
         if proposal[2].startswith(("event-attestation:","competition-evidence:")) and attestor_id is None:
             raise ValueError("Event evidence requires recorded source attestor")
-        if type(verified_unlock_acquisition) is not bool:
-            raise ValueError("Explicit acquisition evidence flag required")
+        if type(verified_unlock_acquisition) is not bool or type(retroactive_unlock) is not bool:
+            raise ValueError("Explicit acquisition evidence flags required")
+        if retroactive_unlock and (category not in ("cosmetics","progression") or verified_unlock_acquisition):
+            raise ValueError("Retroactive unlock cannot count as newly earned acquisition")
         if verified_unlock_acquisition and (category not in ("cosmetics","progression")
                 or attestor_id is None):
             raise ValueError("Independently attested acquisition evidence required")

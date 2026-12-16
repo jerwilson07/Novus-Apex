@@ -1,0 +1,69 @@
+import unittest
+from types import SimpleNamespace as NS
+from datetime import date
+from cp_council_rank_pilot import allowed,render,validate_document,estimated_rank_up
+from contributions_policy import GUILD_ID
+from novus_roles import COUNCIL_IDS
+
+class CouncilRankTests(unittest.TestCase):
+    def test_access(self):
+        for role in COUNCIL_IDS:
+            user=NS(id=1,bot=False,roles=[NS(id=role)])
+            self.assertTrue(allowed(NS(guild_id=GUILD_ID,user=user)))
+            self.assertFalse(allowed(NS(guild_id=1,user=user)))
+            user.bot=True
+            self.assertFalse(allowed(NS(guild_id=GUILD_ID,user=user)))
+        self.assertFalse(allowed(NS(guild_id=GUILD_ID,user=NS(bot=False,roles=[]))))
+    def test_nonce(self):
+        with self.assertRaises(ValueError):
+            validate_document({"nonce":"wrong","snapshot":{},"evidence":None},"right",1)
+    def test_render_and_missing_evidence(self):
+        p={"username":"Vecs","current_rank":"inquisitor","completed_months":4,"tenure_extra_days":9,"lifetime":0}
+        board={"cp":1015,"items":[],"official_podium_counts":{"firsts":14,"seconds":7,"thirds":2}}
+        ach={"cp":2550,"ca_tier":"Grandmaster","items":[{"achievement":"master ca","cp":500},{"achievement":"grandmaster ca","cp":1000}],"unverified_unlocks":["radiant oathplate"]}
+        row={"effective_tenure_date":date(2026,8,6)}
+        for section in ("overview","breakdown","achievements","pbs"):
+            embed=render(p,board,ach,row,None,section)
+            self.assertIn("Simulation only",embed.footer.text)
+            self.assertTrue(len(embed.fields)>0)
+        e=render(p,board,ach,row,None)
+        self.assertIn("3,565 CP",e.fields[1].value)
+        e=render(p,board,None,row,None)
+        self.assertIn("partial",e.fields[2].value)
+        self.assertIn("Missing evidence is not zero",e.fields[-1].value)
+
+    def test_mobile_format_and_no_leaderboard_score(self):
+        p={"username":"Vecs","current_rank":"inquisitor","completed_months":4,"tenure_extra_days":10,"lifetime":0}
+        board={"cp":10,"items":[{"place":4,"cp":10}],"official_podium_counts":{"firsts":0,"seconds":0,"thirds":0}}
+        ach={"cp":600,"ca_tier":"Master","items":[{"achievement":"master ca","cp":500},{"achievement":"dizana's quiver","cp":100}],"unverified_unlocks":[]}
+        row={"effective_tenure_date":date(2026,8,6)}
+        pb=render(p,board,ach,row,None,"pbs")
+        self.assertNotIn("Leaderboard points",[f.name for f in pb.fields])
+        self.assertIn("1 placement • **10 CP**",pb.fields[1].value)
+        self.assertNotIn("1 placements",pb.fields[1].value)
+        unlocks=render(p,board,ach,row,None,"achievements")
+        self.assertIn("Master CA",unlocks.fields[1].value)
+        self.assertIn("Dizana's Quiver",unlocks.fields[2].value)
+        overview=render(p,board,ach,row,None)
+        self.assertIn("Inquisitor",overview.fields[0].value)
+        self.assertNotIn("■",overview.fields[-2].value)
+        self.assertIn("▰",next(f.value for f in overview.fields if f.name=="Next Rank"))
+        self.assertEqual(next(f.value for f in overview.fields if f.name=="Estimated Rank Up"),"Pending")
+        self.assertNotIn("Approved CP",[f.name for f in overview.fields])
+        self.assertNotIn("Awarded CP",[f.name for f in overview.fields])
+        self.assertIn("Awarded CP",[f.name for f in render(p,board,ach,row,None,"breakdown").fields])
+        full=render({**p}, {**board,"cp":2000},ach,row,None)
+        self.assertIn("▰"*10+"  100%",full.fields[-2].value)
+
+    def test_estimated_rank_up_later_of_pace_and_tenure(self):
+        today=date(2026,12,16)
+        row={"effective_tenure_date":date(2026,8,6)}
+        req={"points":{"remaining":0},"tenure":{"remaining":2,"required":6},"approval_required":False}
+        self.assertEqual(estimated_rank_up(req,{},row,complete=True,today=today),"Feb 6, 2027")
+        req["points"]["remaining"]=600
+        self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=True,today=today),"Feb 6, 2027")
+        self.assertEqual(estimated_rank_up(req,{"weekly_pace":50},row,complete=True,today=today),"Mar 10, 2027")
+        self.assertEqual(estimated_rank_up(req,{},row,complete=True,today=today),"Pending")
+        self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=False,today=today),"Awaiting complete CP evidence")
+        req["ca"]={"required":"master","current":None,"met":None}
+        self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=True,today=today),"Pending CA / raid KC requirements")

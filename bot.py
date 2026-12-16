@@ -1000,7 +1000,7 @@ class PB(commands.Bot):
    self._cp_cohort_task=start_logged_task(run_cohort(self),name="cp-cohort-pilot")
   if os.environ.get("CP_VECS_PROFILE_PILOT_ENABLED")=="true":
    from cp_vecs_profile_pilot import run_vecs
-   self._cp_vecs_task=start_logged_task(run_vecs(self),name="cp-vecs-profile-pilot")
+   self._cp_vecs_task=start_logged_task(run_vecs(self,pb_preview=vecs_board_preview),name="cp-vecs-profile-pilot")
   # Back up only the existing database on the persistent volume.
   if Path(DBPATH).is_absolute() and Path(DBPATH).resolve().is_relative_to(Path('/data')) and os.path.ismount('/data'):
    from novus_db_backup import run_backups
@@ -1036,6 +1036,9 @@ class PB(commands.Bot):
       install_report_commands(self.tree,service)
     except Exception:
      logging.warning("CP rank reports disabled: configuration unavailable")
+   else:
+    from cp_council_rank_pilot import install as install_council_rank
+    install_council_rank(self,vecs_board_preview)
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
 
@@ -1213,6 +1216,28 @@ async def calculate_pb_points(g):
   except BaseException:
    await store.conn.rollback()
    raise
+
+
+def board_cp_preview(rows,member_id,policy):
+ """Match the official PB board: each distinct team per activity/bracket counts."""
+ profile=build_member_profile(rows,member_id)
+ points=policy["pb"]["placement_points"]
+ items=[{"activity":r["activity"],"bracket":r["variant"],"place":pos,"time_ms":r["ms"],
+         "pb_id":r["id"],"cp":points[str(pos)]}
+        for pos,r in profile["placements"] if str(pos) in points]
+ items.sort(key=lambda r:(r["place"],r["activity"],r["bracket"],r["pb_id"]))
+ return {"source":"official_current_top_five","policy_version":policy["version"],
+         "official_podium_counts":{"firsts":profile["firsts"],"seconds":profile["seconds"],"thirds":profile["thirds"]},
+         "items":items,"cp":sum(r["cp"] for r in items),
+         "historical_award_eligible":policy["pb"]["historical"]}
+
+
+async def vecs_board_preview(guild_id,member_id):
+ """Read official leaderboard placements without CP ledger mutations."""
+ async with store.lock:
+  rows=await store.approved_for_points(guild_id)
+ policy=json.loads(Path(__file__).with_name("contributions_ranking_draft.json").read_text())
+ return board_cp_preview(rows,member_id,policy)
 
 
 def member_ids_for_record(record):
@@ -1671,6 +1696,15 @@ async def on_ready():
  if getattr(bot, "_startup_panels_refreshed", False):return
  bot._startup_panels_refreshed=True
  logging.info("Novus Apex ready as %s (%s)",bot.user,bot.user.id)
+ # Approved prestige role art migration: exact three roles, no overwrites.
+ guild=bot.get_guild(NOVUS_GUILD_ID)
+ if guild is not None:
+  from novus_emojis import provision_prestige_rank_icons
+  try:
+   results,missing=await provision_prestige_rank_icons(guild)
+   logging.info("Prestige emoji migration results=%s missing=%s",results,",".join(missing) or "none")
+  except Exception as exc:
+   logging.warning("Prestige emoji migration unavailable: %s",type(exc).__name__)
  start_check_migration(bot)
  start_logged_task(clean_cosmetic_apex_footers(),name="apex-cosmetic-footer-cleanup")
  logging.info("Legacy Bingo retired; no registration or reporting tasks scheduled")
