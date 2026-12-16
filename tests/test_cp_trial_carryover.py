@@ -44,7 +44,13 @@ class TrialCarryoverTests(unittest.TestCase):
         self.assertEqual(preview_trial_approval("raid_trial",0,250,verified_active_trial=True,pathway_completed=True)["points_remaining"],50)
         self.award("dated","cosmetics",50,self.start+timedelta(days=3),attested=True)
         projection=self.reports.trial_notice_snapshot(self.did,trial,episode_id=55,now=self.now)
-        self.assertEqual((projection["trial_points"],projection["lifetime_points"]),(300,600))
+        self.assertEqual((projection["trial_points"],projection["lifetime_points"]),(250,600))
+        self.assertEqual(self.reports.trial_window_points(self.did,trial,started_at=self.start,deadline=self.deadline,now=self.now),250)
+        self.award("dated-ca","progression",500,self.start+timedelta(days=4),attested=True)
+        self.award("historical-ca","progression",1000,self.start+timedelta(days=4))
+        projection=self.reports.trial_notice_snapshot(self.did,trial,episode_id=55,now=self.now)
+        self.assertEqual((projection["trial_points"],projection["lifetime_points"]),(750,2100))
+        self.assertEqual(self.reports.trial_window_points(self.did,trial,started_at=self.start,deadline=self.deadline,now=self.now),750)
         self.assertEqual(preview_trial_approval("raid_trial",0,300,verified_active_trial=True,pathway_completed=False)["status"],"not_eligible")
         gate=preview_trial_approval("raid_trial",0,300,verified_active_trial=True,pathway_completed=True)
         self.assertEqual(gate["status"],"review_required")
@@ -52,7 +58,7 @@ class TrialCarryoverTests(unittest.TestCase):
         self.assertTrue(gate["carry_approved_trial_points_to_member"])
         # Membership changes only in the fixture snapshot, not Discord or ledger.
         after=self.reports.rank_profile(self.did,self.snapshot(trial=False),now=self.now)
-        self.assertEqual(after["lifetime"],600)
+        self.assertEqual(after["lifetime"],2100)
         self.assertEqual(after["current_rank"],"duellist")
     def test_reversal_removes_trial_credit(self):
         self.award("earned","drops",300,self.start+timedelta(days=1))
