@@ -47,10 +47,12 @@ def preview_manual(draft,entry,quote,*,recipient,clan,guests=(),distribution="sp
         raise PermissionError("Submitter must be an eligible participant")
     if distribution not in ("split","ffa"):
         raise ValueError("Unknown distribution")
-    if distribution=="ffa":
-        # Do not silently invent a separate FFA CP policy.
-        return {"status":"ffa_review_required","awards":{}}
-    return preview_drop(entry,quote,1,recipient,party,verified_party=party_evidence_verified)
+    # Loot ownership never changes CP allocation. FFA evidence remains a
+    # separate clan-rule review requirement, not a scoring input.
+    result=preview_drop(entry,quote,1,recipient,party,verified_party=party_evidence_verified)
+    if distribution=="ffa" and not ffa_evidence_verified:
+        result["ffa_proof_required"]=True
+    return result
 
 def preview_embed(draft,*,team_size,member_count,allocation=None):
     if not positive_int(team_size) or not positive_int(member_count) or member_count>team_size:
