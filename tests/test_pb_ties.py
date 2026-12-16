@@ -40,3 +40,13 @@ class TieTests(unittest.TestCase):
   self.assertEqual(result["cp"],60)
   self.assertEqual(result["official_podium_counts"],{"firsts":0,"seconds":1,"thirds":1})
   self.assertEqual([r["pb_id"] for r in result["items"]],[2,3])
+  overall=next(x for x in bot.pb_point_totals(rows) if x["member_id"]==1)
+  raids=next(x for x in bot.raid_pb_points(rows) if x["member_id"]==1)
+  for board in (overall,raids):
+   self.assertEqual((board["firsts"],board["seconds"],board["thirds"],board["points"]),(0,1,1,4))
+  boss_rows=[dict(r,category="Bosses",activity="Nex",variant="Trio") for r in rows]
+  boss=bot.board_cp_preview(boss_rows,1,policy)
+  self.assertEqual(boss["cp"],60)
+  overall_boss=next(x for x in bot.pb_point_totals(boss_rows) if x["member_id"]==1)
+  self.assertEqual((overall_boss["seconds"],overall_boss["thirds"],overall_boss["points"]),(1,1,4))
+
