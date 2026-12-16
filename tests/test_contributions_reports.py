@@ -136,6 +136,25 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.reports.trial_notice_snapshot(20,self.snapshot,episode_id=7,now=self.now)
 
+    def test_graduation_preserves_cosmetic_and_eligible_cp_without_reaward(self):
+        self.award("eligible",self.now,{20:300})
+        self.award("blorva",self.now,{20:200},category="cosmetics")
+        start=datetime(2026,12,10,tzinfo=timezone.utc)
+        end=datetime(2026,12,24,tzinfo=timezone.utc)
+        self.assertEqual(self.reports.trial_window_points(20,self.snapshot,started_at=start,deadline=end,now=self.now),300)
+        self.assertEqual(self.reports.profile(20,self.snapshot,now=self.now)["lifetime"],500)
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":2,"rsn":"Trial"}],
+             "links":[{"wom_id":2,"discord_id":20,"primary":True}],
+             "active_discord_ids":[20],"trial_discord_ids":[],"ineligible_wom_ids":[]}
+        full=MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        for _ in range(2):
+            profile=self.reports.profile(20,full,now=self.now,rank="duellist",completed_months=1)
+            self.assertEqual((profile["membership"],profile["lifetime"]),("member",500))
+        with self.assertRaises(PermissionError):
+            self.reports.trial_window_points(20,full,started_at=start,deadline=end,now=self.now)
+
     def test_rank_profile_uses_net_recent_recurring_cp_not_old_unlocks(self):
         from datetime import timedelta
         self.award("old",self.now-timedelta(days=21),{10:200})
