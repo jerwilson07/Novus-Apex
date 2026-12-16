@@ -25,7 +25,7 @@ from contributions_review_ledger import ReviewLedger
 log=logging.getLogger(__name__)
 
 class ContributionRuntime:
-    def __init__(self,bot,root,session,*,snapshot_provider,user_agent,pinned_message_id=None,program_started_at=None,dink_exchange=None):
+    def __init__(self,bot,root,session,*,snapshot_provider,user_agent,pinned_message_id=None,program_started_at=None,dink_exchange=None,proof_archive_thread_id=None):
         load_draft()  # fail closed if draft policy flags change
         self.bot=bot
         self.root=Path(root)
@@ -40,6 +40,11 @@ class ContributionRuntime:
         self.queue=PublicationQueue(self.review)
         self.ledger=ReviewLedger(self.root/"review.sqlite3")
         self.dink=DinkPublication(self.ledger)
+        self.proof_archive_thread_id=proof_archive_thread_id
+        self.thread_archive=None
+        if proof_archive_thread_id is not None:
+            from contributions_thread_archive import ThreadArchive
+            self.thread_archive=ThreadArchive(self.ledger,self.review)
         self.lock=asyncio.Lock()
         self.restored=False
         self.registry_error=False
@@ -138,4 +143,11 @@ class ContributionRuntime:
                 snapshot_provider=self.snapshot_provider,policy_provider=self.policies)
             await deliver_private_notifications(self.review,self.bot,proof_loader=self.proof_loader)
             result["recovery"]=await recover_decisions(self.ledger,self.bot)
+            if self.thread_archive is not None:
+                try:
+                    thread=await self.bot.fetch_channel(self.proof_archive_thread_id)
+                    result["archive"]=await self.thread_archive.run(thread,self.bot,self.proof_archive_thread_id)
+                except Exception:
+                    log.warning("CP proof archive requires reconciliation; database proof preserved")
+                    result["archive"]="reconciliation_required"
             return result
