@@ -940,6 +940,13 @@ class PB(commands.Bot):
  async def setup_hook(self):
   global TOP10_ACCENT
   await store.open()
+  if os.environ.get("CP_LEDGER_INITIALIZE_ENABLED")=="true":
+   try:
+    from cp_ledger_bootstrap import initialize_schema
+    result=await asyncio.to_thread(initialize_schema)
+    logging.info("CP schema-only initialization status=%s",result["status"])
+   except Exception:
+    logging.warning("CP schema-only initialization withheld; storage unchanged or requires reconciliation")
   if os.environ.get("CP_CONNECTIVITY_PILOT_ENABLED")=="true":
    from cp_connectivity_probe import run_probe
    self._cp_connectivity_task=start_logged_task(run_probe(self),name="cp-connectivity-probe")
