@@ -17,7 +17,7 @@ class ThreadArchiveTests(unittest.IsolatedAsyncioTestCase):
         f=self.fixture
         self.archive=ThreadArchive(f.ledger,f.review)
         self.thread=NS(id=88,guild=NS(id=GUILD_ID),parent_id=DROPS_CHANNEL_ID,
-            type=discord.ChannelType.public_thread,locked=False,archived=True,edit=AsyncMock())
+            type=discord.ChannelType.private_thread,locked=False,archived=True,edit=AsyncMock())
         self.attachment=NS(id=77,size=len(f.data),read=AsyncMock(return_value=f.data))
         self.message=NS(id=66,channel=NS(id=88),author=NS(id=55),attachments=[self.attachment])
         self.thread.send=AsyncMock(return_value=self.message)
@@ -55,3 +55,9 @@ class ThreadArchiveTests(unittest.IsolatedAsyncioTestCase):
         self.thread.parent_id=123
         with self.assertRaises(ValueError):
             await self.archive.run(self.thread,self.bot,88)
+
+    async def test_public_thread_rejected(self):
+        self.thread.type=discord.ChannelType.public_thread
+        with self.assertRaises(ValueError):
+            await self.archive.run(self.thread,self.bot,88)
+        self.thread.send.assert_not_awaited()
