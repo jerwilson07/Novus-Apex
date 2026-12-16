@@ -66,7 +66,17 @@ def stage_verified_drop(review,ledger,registry,intake_id,*,attestor_id,staff_ids
     recipient_record=next((p for p in members if normalize_rsn(p.rsn)==recipient_name),None)
     if recipient_record is None:
         raise ValueError("Verified eligible drop recipient required")
-    return stage_canonical_drop(ledger,registry,source_ref("manual",intake_id,entry.item_id),
+    source=source_ref("manual",intake_id,entry.item_id)
+    # Automatic observations routed into the shared proof review keep their
+    # original canonical Dink source identity, not a second manual event.
+    with closing(sqlite3.connect(review.intake.path,timeout=15)) as db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dink_intake_sources'").fetchone():
+            routed=db.execute("SELECT record_id,item_id FROM dink_intake_sources WHERE intake_id=? AND state='staged'",(intake_id,)).fetchall()
+            if routed:
+                if len(routed)!=1 or routed[0][1]!=entry.item_id or recipient_record.identity.discord_id!=owner:
+                    raise ValueError("Automatic source identity changed")
+                source=source_ref("dink",routed[0][0],entry.item_id)
+    return stage_canonical_drop(ledger,registry,source,
         owner=owner,entry=entry,quote=quote,recipient_record=recipient_record,recipient_name=recipient_name,
         party=party,occurred=occurred,attestor_id=attestor_id,staff_ids=staff_ids,
         evidence_ref=f"manual-drop:{intake_id}:{expected_revision}:{digest}",
