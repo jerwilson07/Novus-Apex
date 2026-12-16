@@ -6,7 +6,7 @@ from contributions_policy import GUILD_ID,DROPS_CHANNEL_ID,positive_int
 from contributions_review_ledger import ReviewLedger
 from contributions_membership import MembershipSnapshot
 from novus_brand_palette import BLUE
-from novus_emojis import NOVUS_CHECK
+from novus_emojis import emoji_parts
 from novus_roles import STAFF_IDS
 
 def render_pending(item_name,card):
@@ -31,11 +31,11 @@ def render_approved(delivery):
     for index in reversed(range(len(embed.fields))):
         if embed.fields[index].name=="Status":
             embed.remove_field(index)
-    embed.add_field(name="Status",value=f"{NOVUS_CHECK} Approved",inline=False)
     # Discord embed footers do not render clickable mentions. Use the actual
     # recorded username with an @ prefix and native localized timestamp.
     username=delivery["reviewer_name"].lstrip("@")
-    embed.set_footer(text=f"Approved by @{username}")
+    embed.set_footer(text=f"Approved by @{username}",
+                     icon_url=f"https://cdn.discordapp.com/emojis/{emoji_parts('neoncheck')[1]}.gif")
     embed.timestamp=datetime.fromisoformat(delivery["occurred_at"])
     return embed
 
