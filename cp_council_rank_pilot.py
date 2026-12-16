@@ -21,7 +21,7 @@ from cp_vecs_profile_pilot import PilotReadOnlyLedger, score_achievements
 from cp_cohort_pilot import unique
 from contributions_tenure_dates import anniversary,local_date
 from novus_brand_palette import CHAMPAGNE
-from novus_emojis import EMOJIS
+from novus_emojis import EMOJIS, rank_label
 
 log=logging.getLogger(__name__)
 PATH="/contributions/council-rank-preview"
@@ -56,13 +56,9 @@ async def fetch_profile(url,token,did):
                     raise ValueError("Profile response too large")
     return validate_document(json.loads(raw,object_pairs_hook=unique),nonce,did)
 
-def rank_label(rank):
-    key=rank or ""
-    name=key.title() if key else "Unverified"
-    icon=EMOJIS.get(key)
-    return f"{icon} {name}" if icon else name
-
 def achievement_label(key):
+    if key in ("master ca","grandmaster ca"):
+        return rank_label(key.removesuffix(" ca"),ca=True)
     return {"master ca":"Master CA","grandmaster ca":"Grandmaster CA",
             "dizana's quiver":"Dizana's Quiver","jalrek-jad":"JalRek-Jad",
             "blorva":"Blorva"}.get(key,key.title().replace(" Of "," of "))
