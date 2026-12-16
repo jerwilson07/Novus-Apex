@@ -595,6 +595,20 @@ def team_size(cat,variant,activity=None):
  if "Trio" in variant:return 3
  m=re.search(r"(\d+)-Man",variant);return int(m.group(1)) if m else None
 
+def validate_cp_pb_record(row,member_ids):
+ """Use the native PB catalog and archived proof; unresolved teams stay held."""
+ category,activity,variant=(row[k] for k in ("category","activity","variant"))
+ canonical=canonical_raid_variant(category,activity,variant)
+ if canonical not in CATS.get(category,{}).get(activity,()):
+  return None
+ expected=team_size(category,canonical,activity)
+ if expected is None or expected!=len(member_ids):
+  return None
+ proof=archive_path(DBPATH,row["proof"])
+ if proof is None or proof.is_symlink() or not proof.is_file():
+  return None
+ return canonical
+
 def review_members(r):
  return public_members(r)
 
@@ -612,6 +626,7 @@ class Store:
   reviewer INTEGER,review_channel INTEGER,review_message INTEGER,created TEXT,updated TEXT);
   CREATE INDEX IF NOT EXISTS pb_rank ON submissions(guild,category,activity,variant,status,ms);
   CREATE TABLE IF NOT EXISTS pb_submission_dedup(key TEXT PRIMARY KEY, submission_id INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS pb_cp_approval_snapshots(pb_id INTEGER NOT NULL,digest TEXT NOT NULL,record_json TEXT NOT NULL,PRIMARY KEY(pb_id,digest));
   CREATE TABLE IF NOT EXISTS pb_proof_dates(proof TEXT PRIMARY KEY,suggested_date TEXT,checked_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS pb_proof_revisions(id INTEGER PRIMARY KEY AUTOINCREMENT,pb INTEGER NOT NULL,guild INTEGER NOT NULL,reviewer INTEGER NOT NULL,old_proof TEXT,new_proof TEXT,changed_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS pb_announcement_outbox(pb INTEGER PRIMARY KEY,guild INTEGER NOT NULL,previous_ms INTEGER,created TEXT NOT NULL,message INTEGER);
@@ -711,6 +726,11 @@ class Store:
      return False
     g=record["guild"]
     previous_leader=await self.best_approved(g,record["category"],record["activity"],record["variant"]) if target=="approved" else None
+    cp_capture=target=="approved" and g==NOVUS_GUILD_ID and os.environ.get("CP_PB_OBSERVATION_ENABLED")=="true"
+    cp_prior=None
+    if cp_capture:
+     cp_prior=await self.all("""SELECT * FROM submissions WHERE guild=? AND category=? AND activity=? AND variant=? AND status='approved' AND id!=? ORDER BY ms,id LIMIT 10001""",
+        (g,record["category"],record["activity"],record["variant"],sid))
     if (prev=="approved" or target=="approved") and not await self.podium_holders(g):
      # Bootstrap before the new result can change who held the spot.
      await self.rank_and_save_pb_points(g)
@@ -726,6 +746,16 @@ class Store:
     else:
      c=await self.conn.execute("UPDATE submissions SET status=?,proof=?,updated=? WHERE id=? AND status=?",
        (target,proof,now(),sid,prev))
+    if c.rowcount==1 and cp_capture:
+     from contributions_pb_approval import approval_snapshot,encoded_snapshot
+     updated_record=await self.one("SELECT * FROM submissions WHERE id=?",(sid,))
+     try:
+      unique_fn=unique_solo_results if record["category"]=="Bosses" and solo_boss_variant(record["activity"],record["variant"]) else unique_team_results
+      captured=approval_snapshot(updated_record,cp_prior,unique_results=unique_fn,competition_ranked=competition_ranked)
+     except (ValueError,TypeError,KeyError,IndexError):
+      captured={"pb_id":sid,"status":"source_requires_review","approved_at":updated_record["updated"]}
+     digest,raw=encoded_snapshot(captured)
+     await self.conn.execute("INSERT OR IGNORE INTO pb_cp_approval_snapshots VALUES (?,?,?)",(sid,digest,raw))
     if c.rowcount==1 and (prev=="approved" or target=="approved"):
      await self.conn.execute("INSERT OR REPLACE INTO pb_refresh_pending VALUES(?,?,?)",(g,record["activity"],now()))
      if target=="approved" and (previous_leader is None or record["ms"]<previous_leader["ms"]):
@@ -947,6 +977,21 @@ class PB(commands.Bot):
     logging.info("CP schema-only initialization status=%s",result["status"])
    except Exception:
     logging.warning("CP schema-only initialization withheld; storage unchanged or requires reconciliation")
+  # Clan Points recovery is opt-in; no live awards or ingestion by default.
+  if os.environ.get("CP_REVIEW_RUNTIME_ENABLED")=="true":
+   try:
+    from contributions_review_runtime import configured_runtime
+    self._cp_review_runtime=await asyncio.to_thread(configured_runtime,self,pb_db_path=DBPATH,pb_validate=validate_cp_pb_record)
+    self._cp_review_runtime.start()
+   except Exception:
+    logging.warning("CP review runtime disabled: configuration unavailable")
+  if os.environ.get("CP_TRIAL_PROJECTION_ENABLED")=="true":
+   try:
+    from contributions_trial_projection import configured_projection
+    self._cp_trial_projection=configured_projection(self)
+    await self._cp_trial_projection.start()
+   except Exception:
+    logging.warning("CP trial projection disabled: configuration unavailable")
   if os.environ.get("CP_CONNECTIVITY_PILOT_ENABLED")=="true":
    from cp_connectivity_probe import run_probe
    self._cp_connectivity_task=start_logged_task(run_probe(self),name="cp-connectivity-probe")
@@ -983,8 +1028,17 @@ class PB(commands.Bot):
    for name in retired_commands:
     self.tree.remove_command(name,guild=guild)
    self.tree.copy_global_to(guild=guild)
-   from cp_council_rank_pilot import install as install_council_rank
-   install_council_rank(self,vecs_board_preview)
+   if os.environ.get("CP_RANK_REPORTS_ENABLED")=="true":
+    try:
+     from contributions_report_commands import configured_report_commands,install_report_commands
+     service=configured_report_commands(GUILD_ID)
+     if service is not None:
+      install_report_commands(self.tree,service)
+    except Exception:
+     logging.warning("CP rank reports disabled: configuration unavailable")
+   else:
+    from cp_council_rank_pilot import install as install_council_rank
+    install_council_rank(self,vecs_board_preview)
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
 
@@ -1001,6 +1055,12 @@ class PB(commands.Bot):
   if cp_task:
    cp_task.cancel()
    await asyncio.gather(cp_task,return_exceptions=True)
+  projection=getattr(self,"_cp_trial_projection",None)
+  if projection is not None:
+   await projection.close()
+  cp_runtime=getattr(self,"_cp_review_runtime",None)
+  if cp_runtime is not None:
+   await cp_runtime.close()
   health_task=getattr(self,"_scheduler_health_task",None)
   if health_task:
    health_task.cancel()

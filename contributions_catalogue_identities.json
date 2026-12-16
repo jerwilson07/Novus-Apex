@@ -1,0 +1,623 @@
+{
+  "schema_version": 1,
+  "approved": false,
+  "checked_on": "2026-12-14",
+  "catalogue_review_blob": "cefa7f0bd022c398582ff0bec3b9b90ea8ec22fc",
+  "notes": "Item IDs sourced from indexed Wiki item records, GE ID table and Wiki mirrors for three vestiges. This is a expanded identity audit, not an approved drop allowlist. Item IDs alone do not establish source, claim, ownership or price. Do not infer a component conversion or award eligibility. Torva uses damaged variants; Doom drops base Avernic treads; upgraded variants are not equivalent loot.",
+  "rows": [
+    {
+      "source": "cox",
+      "item": "Arcane prayer scroll",
+      "item_id": 21079,
+      "reference": "https://oldschool.runescape.wiki/w/Module:GEIDs/data.json",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Dexterous prayer scroll",
+      "item_id": 21034,
+      "reference": "https://oldschool.runescape.wiki/w/Module:GEIDs/data.json",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Twisted buckler",
+      "item_id": 21000,
+      "reference": "https://oldschool.runescape.wiki/w/Module:GEIDs/data.json",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Dragon hunter crossbow",
+      "item_id": 21012,
+      "reference": "https://oldschool.runescape.wiki/w/Dragon_hunter_crossbow",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Ancestral hat",
+      "item_id": 21018,
+      "reference": "https://oldschool.runescape.wiki/w/Ancestral_hat",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Ancestral robe top",
+      "item_id": 21021,
+      "reference": "https://oldschool.runescape.wiki/w/Ancestral_robe_top",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Ancestral robe bottom",
+      "item_id": 21024,
+      "reference": "https://oldschool.runescape.wiki/w/Ancestral_robe_bottom",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Dinh’s bulwark",
+      "item_id": 21015,
+      "reference": "https://oldschool.runescape.wiki/w/Dinh%27s_bulwark",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Dragon claws",
+      "item_id": 13652,
+      "reference": "https://oldschool.runescape.wiki/w/Dragon_claws",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Elder maul",
+      "item_id": 21003,
+      "reference": "https://oldschool.runescape.wiki/w/Elder_maul",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Kodai insignia",
+      "item_id": 21043,
+      "reference": "https://oldschool.runescape.wiki/w/Kodai_insignia",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "cox",
+      "item": "Twisted bow",
+      "item_id": 20997,
+      "reference": "https://oldschool.runescape.wiki/w/Twisted_bow",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Avernic defender hilt",
+      "item_id": 22477,
+      "reference": "https://oldschool.runescape.wiki/w/Module:GEIDs/data.json",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Justiciar faceguard",
+      "item_id": 22326,
+      "reference": "https://oldschool.runescape.wiki/w/Justiciar_faceguard",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Justiciar chestguard",
+      "item_id": 22327,
+      "reference": "https://oldschool.runescape.wiki/w/Justiciar_chestguard",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Justiciar legguards",
+      "item_id": 22328,
+      "reference": "https://oldschool.runescape.wiki/w/Justiciar_legguards",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Ghrazi rapier",
+      "item_id": 22324,
+      "reference": "https://oldschool.runescape.wiki/w/Ghrazi_rapier",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Sanguinesti staff",
+      "item_id": 22481,
+      "reference": "https://oldschool.runescape.wiki/w/Sanguinesti_staff",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tob",
+      "item": "Scythe of Vitur",
+      "item_id": 22486,
+      "reference": "https://oldschool.runescape.wiki/w/Scythe_of_Vitur_%28uncharged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Lightbearer",
+      "item_id": 25975,
+      "reference": "https://oldschool.runescape.wiki/w/Lightbearer",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Osmumten’s fang",
+      "item_id": 26219,
+      "reference": "https://oldschool.runescape.wiki/w/Osmumten%27s_fang",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Elidinis’ ward",
+      "item_id": 25985,
+      "reference": "https://oldschool.runescape.wiki/w/Elidinis%27_ward",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Masori mask",
+      "item_id": 27226,
+      "reference": "https://oldschool.runescape.wiki/w/Masori_mask",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Masori body",
+      "item_id": 27229,
+      "reference": "https://oldschool.runescape.wiki/w/Masori_body",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Masori chaps",
+      "item_id": 27232,
+      "reference": "https://oldschool.runescape.wiki/w/Masori_chaps",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "toa",
+      "item": "Tumeken’s shadow",
+      "item_id": 27277,
+      "reference": "https://oldschool.runescape.wiki/w/Tumeken%27s_shadow_%28uncharged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tfa",
+      "item": "Rondache",
+      "item_id": 34719,
+      "reference": "https://oldschool.runescape.wiki/w/Rondache",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tfa",
+      "item": "Zorya’s tome",
+      "item_id": 34727,
+      "reference": "https://oldschool.runescape.wiki/w/Zorya%27s_tome_%28uncharged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tfa",
+      "item": "Horn of Bran",
+      "item_id": 34679,
+      "reference": "https://oldschool.runescape.wiki/w/Horn_of_Bran",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tfa",
+      "item": "Ascension crossbows",
+      "item_id": 34681,
+      "reference": "https://oldschool.runescape.wiki/w/Ascension_crossbows",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "tfa",
+      "item": "Obligator",
+      "item_id": 34717,
+      "reference": "https://oldschool.runescape.wiki/w/Obligator_%28uncharged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "doom",
+      "item": "Mokhaiotl cloth",
+      "item_id": 31109,
+      "reference": "https://oldschool.runescape.wiki/w/Mokhaiotl_cloth",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "component_valuation_unresolved"
+    },
+    {
+      "source": "doom",
+      "item": "Eye of Ayak",
+      "item_id": 31115,
+      "reference": "https://oldschool.runescape.wiki/w/Eye_of_Ayak_%28uncharged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "doom",
+      "item": "Avernic treads",
+      "item_id": 31088,
+      "reference": "https://oldschool.runescape.wiki/w/Avernic_treads",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nex",
+      "item": "Ancient hilt",
+      "item_id": 26370,
+      "reference": "https://oldschool.runescape.wiki/w/Ancient_hilt",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nex",
+      "item": "Zaryte vambraces",
+      "item_id": 26235,
+      "reference": "https://oldschool.runescape.wiki/w/Zaryte_vambraces",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nex",
+      "item": "Torva full helm",
+      "item_id": 26376,
+      "reference": "https://oldschool.runescape.wiki/w/Torva_full_helm_%28damaged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nex",
+      "item": "Torva platebody",
+      "item_id": 26378,
+      "reference": "https://oldschool.runescape.wiki/w/Torva_platebody_%28damaged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nex",
+      "item": "Torva platelegs",
+      "item_id": 26380,
+      "reference": "https://oldschool.runescape.wiki/w/Torva_platelegs_%28damaged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nex",
+      "item": "Nihil horn",
+      "item_id": 26372,
+      "reference": "https://oldschool.runescape.wiki/w/Nihil_horn",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Nightmare staff",
+      "item_id": 24422,
+      "reference": "https://oldschool.runescape.wiki/w/Nightmare_staff",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Inquisitor’s great helm",
+      "item_id": 24419,
+      "reference": "https://oldschool.runescape.wiki/w/Inquisitor%27s_great_helm",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Inquisitor’s hauberk",
+      "item_id": 24420,
+      "reference": "https://oldschool.runescape.wiki/w/Inquisitor%27s_hauberk",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Inquisitor’s plateskirt",
+      "item_id": 24421,
+      "reference": "https://oldschool.runescape.wiki/w/Inquisitor%27s_plateskirt",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Inquisitor’s mace",
+      "item_id": 24417,
+      "reference": "https://oldschool.runescape.wiki/w/Inquisitor%27s_mace",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Eldritch orb",
+      "item_id": 24517,
+      "reference": "https://oldschool.runescape.wiki/w/Eldritch_orb",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Volatile orb",
+      "item_id": 24514,
+      "reference": "https://oldschool.runescape.wiki/w/Volatile_orb",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "nightmare",
+      "item": "Harmonised orb",
+      "item_id": 24511,
+      "reference": "https://oldschool.runescape.wiki/w/Harmonised_orb",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "yama",
+      "item": "Soulflame horn",
+      "item_id": 30759,
+      "reference": "https://oldschool.runescape.wiki/w/Soulflame_horn",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "yama",
+      "item": "Oathplate helm",
+      "item_id": 30750,
+      "reference": "https://oldschool.runescape.wiki/w/Oathplate_helm",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "yama",
+      "item": "Oathplate chest",
+      "item_id": 30753,
+      "reference": "https://oldschool.runescape.wiki/w/Oathplate_chest",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "yama",
+      "item": "Oathplate legs",
+      "item_id": 30756,
+      "reference": "https://oldschool.runescape.wiki/w/Oathplate_legs",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "dt2",
+      "item": "Virtus mask",
+      "item_id": 26241,
+      "reference": "https://oldschool.runescape.wiki/w/Virtus_mask",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "dt2",
+      "item": "Virtus robe top",
+      "item_id": 26243,
+      "reference": "https://oldschool.runescape.wiki/w/Virtus_robe_top",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "dt2",
+      "item": "Virtus robe bottom",
+      "item_id": 26245,
+      "reference": "https://oldschool.runescape.wiki/w/Virtus_robe_bottom",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "colosseum",
+      "item": "Tonalztics of ralos",
+      "item_id": 28919,
+      "reference": "https://oldschool.runescape.wiki/w/Tonalztics_of_Ralos_%28uncharged%29",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "dt2",
+      "item": "Vestiges (each)",
+      "variant": "Ultor vestige",
+      "item_id": 28285,
+      "reference": "https://oldschool.runescape.wiki/w/Ultor_vestige",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "component_valuation_unresolved"
+    },
+    {
+      "source": "dt2",
+      "item": "Vestiges (each)",
+      "variant": "Magus vestige",
+      "item_id": 28281,
+      "reference": "https://osrsindex.com/wiki/magus-vestige?site=osrs_wiki",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "component_valuation_unresolved"
+    },
+    {
+      "source": "dt2",
+      "item": "Vestiges (each)",
+      "variant": "Bellator vestige",
+      "item_id": 28279,
+      "reference": "https://osrsindex.com/wiki/bellator-vestige?site=osrs_wiki",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "component_valuation_unresolved"
+    },
+    {
+      "source": "dt2",
+      "item": "Vestiges (each)",
+      "variant": "Venator vestige",
+      "item_id": 28283,
+      "reference": "https://osrsindex.com/wiki/venator-vestige?site=osrs_wiki",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "component_valuation_unresolved"
+    },
+    {
+      "source": "dt2",
+      "item": "Soulreaper axe components (each)",
+      "variant": "Executioner's axe head",
+      "item_id": 28319,
+      "reference": "https://oldschool.runescape.wiki/w/Executioner%27s_axe_head",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "component_valuation_unresolved"
+    },
+    {
+      "source": "dt2",
+      "item": "Soulreaper axe components (each)",
+      "variant": "Eye of the Duke",
+      "item_id": 28321,
+      "reference": "https://oldschool.runescape.wiki/w/Eye_of_the_Duke",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "component_valuation_unresolved"
+    },
+    {
+      "source": "dt2",
+      "item": "Soulreaper axe components (each)",
+      "variant": "Siren's staff",
+      "item_id": 28323,
+      "reference": "https://oldschool.runescape.wiki/w/Siren%27s_staff",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "component_valuation_unresolved"
+    },
+    {
+      "source": "dt2",
+      "item": "Soulreaper axe components (each)",
+      "variant": "Leviathan's lure",
+      "item_id": 28325,
+      "reference": "https://oldschool.runescape.wiki/w/Leviathan%27s_lure",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "component_valuation_unresolved"
+    },
+    {
+      "source": "colosseum",
+      "item": "Sunfire fanatic pieces (each)",
+      "variant": "Sunfire fanatic helm",
+      "item_id": 28933,
+      "reference": "https://oldschool.runescape.wiki/w/Sunfire_fanatic_helm",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "colosseum",
+      "item": "Sunfire fanatic pieces (each)",
+      "variant": "Sunfire fanatic cuirass",
+      "item_id": 28936,
+      "reference": "https://oldschool.runescape.wiki/w/Sunfire_fanatic_cuirass",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    },
+    {
+      "source": "colosseum",
+      "item": "Sunfire fanatic pieces (each)",
+      "variant": "Sunfire fanatic chausses",
+      "item_id": 28939,
+      "reference": "https://oldschool.runescape.wiki/w/Sunfire_fanatic_chausses",
+      "identity_status": "wiki_item_id_documented",
+      "encounter_binding": "requires_independent_source_verification",
+      "valuation_status": "draft_floor_review_required"
+    }
+  ]
+}
