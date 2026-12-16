@@ -70,3 +70,17 @@ class VecsRankPilotTests(unittest.TestCase):
             self.assertEqual(ledger.db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
         finally:
             ledger.close()
+
+    def test_partial_radiant_log_does_not_project_full_unlock(self):
+        import json
+        from pathlib import Path
+        from cp_vecs_profile_pilot import score_achievements
+        policy=json.loads((Path(__file__).resolve().parents[1]/"contributions_ranking_draft.json").read_text())
+        evidence={"username":"Vecs","updated_at":datetime.now(timezone.utc).isoformat(),
+                  "collection_obtained":123,"items":[{"id":10,"name":"purifying sigil"},
+                  {"id":10,"name":"purifying sigil"}],"completed_tasks":[],"ca_tier":"Master","ca_points":1000}
+        result=score_achievements(evidence,policy)
+        self.assertEqual(result["cp"],500)
+        self.assertEqual(result["partial_evidence"],["radiant oathplate"])
+        self.assertIn("radiant oathplate",result["unverified_unlocks"])
+        self.assertNotIn("radiant oathplate",{row["achievement"] for row in result["items"]})
