@@ -10,6 +10,8 @@ class DropGuidanceTests(unittest.IsolatedAsyncioTestCase):
         embed,view=rules_panel()
         self.assertEqual(embed.colour.value,0xD2AA7A)
         self.assertIn("250 CP",embed.description)
+        self.assertIn("Guests count toward the CP split",embed.description)
+        self.assertIn("Only Novus participants are displayed",embed.description)
         self.assertTrue(view.is_persistent())
         self.assertEqual(len(view.children),1)
         private=discord.ui.View(timeout=300)
@@ -30,6 +32,8 @@ class DropGuidanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("end-of-raid scoreboard",checklist("tfa"))
         self.assertIn("scaling accounts",checklist("cox"))
         self.assertIn("verified RSN",checklist("all"))
+        self.assertIn("Guests count toward the CP split",checklist("drop"))
+        self.assertIn("Only Novus participants are displayed",checklist("cox"))
         self.assertLess(len(checklist("all")),4000)
         with self.assertRaises(ValueError):
             checklist("invalid")
