@@ -100,7 +100,7 @@ class InteractiveRosterView(discord.ui.View):
             embed.add_field(name="Additional guests",value=str(candidate.guest_count),inline=False)
             embed.add_field(name="Proof",value="Staff must verify the actual roster and drop recipient.",inline=False)
             await interaction.edit_original_response(embed=embed,view=self,allowed_mentions=discord.AllowedMentions.none())
-    @discord.ui.user_select(placeholder="Select other Novus participants",min_values=0,max_values=24,custom_id="novus:drop:roster")
+    @discord.ui.select(cls=discord.ui.UserSelect,placeholder="Select other Novus participants",min_values=0,max_values=24,custom_id="novus:drop:roster")
     async def members(self,interaction,select):
         await self.change(interaction,member_ids=tuple(u.id for u in select.values if u.id!=self.draft.owner_id))
     @discord.ui.button(label="Guests",style=discord.ButtonStyle.secondary,custom_id="novus:drop:guests")
@@ -108,6 +108,7 @@ class InteractiveRosterView(discord.ui.View):
         await interaction.response.send_modal(GuestModal(self))
     @discord.ui.button(label="Cancel",style=discord.ButtonStyle.secondary,custom_id="novus:drop:cancel")
     async def cancel(self,interaction,button):
+        await interaction.response.defer(ephemeral=True)
         async with self.lock:
             self.stop()
-            await interaction.response.edit_message(content="Submission cancelled.",embed=None,view=None)
+            await interaction.edit_original_response(content="Submission cancelled.",embed=None,view=None)
