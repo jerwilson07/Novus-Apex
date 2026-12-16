@@ -24,6 +24,8 @@ class StaffStaging:
         self.start=utc(program_started_at)
         self.registry=EventRegistry(runtime.ledger.path)
         self.pets=PetLedger(runtime.ledger)
+        from contributions_duplicate_cleanup import DuplicateCleanup
+        self.duplicates=DuplicateCleanup(runtime.review,runtime.ledger)
         self.lock=asyncio.Lock()
 
     async def stage(self,channel,intake_id,revision,actor_id,*,recipient=None,guests=(),
@@ -80,7 +82,7 @@ class StaffStaging:
                 result=await asyncio.to_thread(stage_verified_achievement,self.runtime.review,self.runtime.ledger,intake_id,
                     **common,proof_kind=proof_kind,historical=historical,acquired_at=acquired_at)
             key=result.get("event_key")
-            if not key or result.get("state")!="pending":
+            if not key:
                 return result
             # Duplicate reports may point at another card. Do not rebind them.
             try:
@@ -88,8 +90,12 @@ class StaffStaging:
                 await asyncio.to_thread(proposal_for_intake,self.runtime.queue,self.runtime.ledger,intake_id,revision,key)
             except ValueError:
                 if result.get("status")=="existing_review":
-                    return dict(result,handoff="linked_existing")
+                    await asyncio.to_thread(self.duplicates.record,intake_id,revision,key,actor_id)
+                    cleanup=await self.duplicates.recover(channel,self.runtime.bot)
+                    return dict(result,handoff="linked_existing",cleanup=cleanup)
                 raise
+            if result.get("state")!="pending":
+                return result
             publication=await handoff(self.runtime.queue,self.runtime.ledger,channel,self.runtime.bot,intake_id,revision,key,
                 snapshot_provider=self.runtime.snapshot_provider,policy_provider=self.runtime.policies)
             return dict(result,handoff=publication)
