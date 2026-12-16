@@ -62,7 +62,7 @@ class CouncilRankTests(unittest.TestCase):
         req["points"]["remaining"]=600
         self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=True,today=today),"Feb 6, 2027")
         self.assertEqual(estimated_rank_up(req,{"weekly_pace":50},row,complete=True,today=today),"Mar 10, 2027")
-        self.assertEqual(estimated_rank_up(req,{},row,complete=True,today=today),"Insufficient recent CP history")
+        self.assertEqual(estimated_rank_up(req,{},row,complete=True,today=today),"Pending")
         self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=False,today=today),"Awaiting complete CP evidence")
         req["ca"]={"required":"master","current":None,"met":None}
         self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=True,today=today),"Pending CA / raid KC requirements")
