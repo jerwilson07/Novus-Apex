@@ -1,3 +1,4 @@
+import discord
 import unittest
 from unittest.mock import AsyncMock,Mock
 from types import SimpleNamespace as NS
@@ -43,3 +44,18 @@ class DuplicateCleanupTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             self.cleanup.record(duplicate,1,f.key,3)
         self.assertEqual(self.cleanup.pending(),[])
+
+    async def test_unknown_channel_does_not_complete_duplicate_cleanup(self):
+        f=self.fixture
+        duplicate=f.make_intake(103,screenshot("yellow"),47,903)
+        stage_verified_drop(f.review,f.ledger,f.registry,duplicate,
+            **(f.stage_args|{"distinct_reviewed":False,"same_event_key":f.key}))
+        self.cleanup.record(duplicate,1,f.key,3)
+        response=NS(status=404,reason="Not Found")
+        f.channel.fetch_message.side_effect=discord.NotFound(response,{"code":10003,"message":"Unknown Channel"})
+        self.assertEqual(await self.cleanup.recover(f.channel,f.bot),{"removed":[],"unresolved":[47]})
+        self.assertEqual(len(self.cleanup.pending()),1)
+        f.channel.fetch_message.side_effect=discord.NotFound(response,{"code":10008,"message":"Unknown Message"})
+        self.assertEqual(await self.cleanup.recover(f.channel,f.bot),{"removed":[47],"unresolved":[]})
+        self.assertEqual(self.cleanup.pending(),[])
+        self.assertEqual(f.review.evidence_revision(duplicate)["screenshot"],screenshot("yellow"))
