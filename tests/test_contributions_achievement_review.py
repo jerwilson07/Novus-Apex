@@ -45,3 +45,41 @@ class AchievementReviewTests(unittest.TestCase):
                     active_recipient_ids={123},approved_policy_versions={p["policy_version"]})
             with ledger.transaction() as db:
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
+
+    def test_manual_radiant_proof_stages_without_awarding_or_duplicate(self):
+        from contributions_achievement_review import stage_manual_proof
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger=ReviewLedger(Path(tmp)/"fixture.sqlite3")
+            now=datetime.now(timezone.utc)
+            kwargs=dict(attestor_id=456,staff_ids={456},archived_evidence_ref="achievement-proof:fixture",
+                        proof_kind="radiant_armour",historical=True,observed_at=now)
+            with self.assertRaises(ValueError):
+                stage_manual_proof(ledger,self.identity,"radiant oathplate",**{**kwargs,"proof_kind":"single_sigil"})
+            with self.assertRaises(PermissionError):
+                stage_manual_proof(ledger,self.identity,"radiant oathplate",**{**kwargs,"attestor_id":123,"staff_ids":{123}})
+            p=stage_manual_proof(ledger,self.identity,"radiant oathplate",**kwargs)
+            self.assertEqual((p["status"],p["points"],p["newly_earned"]),("review_staged",200,False))
+            p2=stage_manual_proof(ledger,self.identity,"purifying sigil",**{**kwargs,"proof_kind":"all_five_sigils"})
+            self.assertEqual((p2["status"],p2["points"]),("existing_review",0))
+            with ledger.transaction() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],1)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_unlock_acquisitions").fetchone()[0],0)
+    def test_new_unlock_requires_verified_active_program_date(self):
+        from datetime import timedelta
+        from contributions_achievement_review import stage_manual_proof
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger=ReviewLedger(Path(tmp)/"fixture.sqlite3")
+            now=datetime.now(timezone.utc)
+            start=now-timedelta(days=2)
+            kwargs=dict(attestor_id=456,staff_ids={456},archived_evidence_ref="achievement-proof:fixture",
+                        proof_kind="radiant_armour",historical=False,observed_at=now,program_started_at=start)
+            with self.assertRaises(ValueError):
+                stage_manual_proof(ledger,self.identity,"radiant oathplate",**kwargs)
+            with self.assertRaises(ValueError):
+                stage_manual_proof(ledger,self.identity,"radiant oathplate",**kwargs,acquired_at=start-timedelta(days=1))
+            p=stage_manual_proof(ledger,self.identity,"radiant oathplate",**kwargs,acquired_at=start)
+            self.assertTrue(p["newly_earned"])
+            with ledger.transaction() as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_unlock_acquisitions").fetchone()[0],1)
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)
