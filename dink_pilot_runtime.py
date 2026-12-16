@@ -52,6 +52,12 @@ def build(env):
     from dink_enrollment_protocol import REDEEM_PATH
     route=next(r for r in enrollment.router.routes() if r.method=="POST")
     app.router.add_post(REDEEM_PATH,route.handler)
+    if env.get("DINK_OBSERVATION_EXCHANGE_ENABLED")=="true":
+        exchange_key=secret(env,"DINK_OBSERVATION_EXCHANGE_KEY")
+        if exchange_key in keys:
+            raise ValueError("Independent observation exchange key required")
+        from dink_observation_exchange import mount_observation_route
+        mount_observation_route(app,queue,exchange_key)
     async def health(request):
         return web.Response(text="observation-only pilot")
     app.router.add_get("/health",health)
