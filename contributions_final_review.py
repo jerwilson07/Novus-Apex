@@ -5,24 +5,12 @@ import discord
 from contributions_policy import GUILD_ID,DROPS_CHANNEL_ID,positive_int
 from contributions_review_ledger import ReviewLedger
 from contributions_membership import MembershipSnapshot
-from novus_brand_palette import CHAMPAGNE
+from contributions_public_card import pending_card
 from novus_emojis import emoji_parts
 from novus_roles import STAFF_IDS
 
-def render_pending(item_name,card):
-    if not isinstance(item_name,str) or not item_name.strip() or len(item_name)>200:
-        raise ValueError("Verified item name required")
-    allocation=card["allocation"]
-    if not isinstance(allocation,dict) or not 1<=len(allocation)<=25 or any(not positive_int(k) or not positive_int(v) for k,v in allocation.items()):
-        raise ValueError("Invalid allocation")
-    embed=discord.Embed(title="NOVUS | Drop Submission",description="**"+discord.utils.escape_markdown(item_name)+"**",
-                        colour=discord.Colour(CHAMPAGNE))
-    if card.get("drop_value_gp") is not None:
-        embed.add_field(name="Drop value",value=f"{card['drop_value_gp']:,} GP",inline=True)
-    embed.add_field(name="Total CP",value=f"{sum(allocation.values()):,}",inline=True)
-    embed.add_field(name="CP allocation",value="\n".join(f"<@{did}> • {points:,} CP" for did,points in allocation.items()),inline=False)
-    embed.add_field(name="Status",value="Pending CP approval",inline=False)
-    return embed
+def render_pending(item_name,card,**appearance):
+    return pending_card(item_name,card,**appearance)
 
 def render_approved(delivery):
     if delivery["kind"]!="approve" or delivery["state"]!="approved":
