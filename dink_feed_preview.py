@@ -12,6 +12,7 @@ LABELS = {
     "COMBAT_ACHIEVEMENT": "Combat Achievement",
     "CLUE": "Clue Scroll",
     "PLAYER_KILL": "Player Kill",
+    "CHAT": "Radiant Oathplate",
 }
 
 def safe(value, limit=120):
@@ -56,6 +57,8 @@ def preview(observation, snapshot, *, now=None):
                 lines.append(f"• {item_name} × {amount}")
         if len(items) > 8:
             lines.append(f"*+ {len(items)-8} additional reported items*")
+    elif kind == "CHAT":
+        lines.append("Radiant Oathplate creation evidence (review required).")
     else:
         keys = {
             "PET": ("petName", "source"),
