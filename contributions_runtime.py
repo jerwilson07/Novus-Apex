@@ -16,7 +16,7 @@ from contributions_drop_command import build_command
 from contributions_drop_intake import ManualIntake,archive_and_stage
 from contributions_drop_intake_review import IntakeReview
 from contributions_drop_proof_upload import read_upload,restore_proof_views
-from contributions_drop_review_card import deliver_private_notifications
+from contributions_drop_review_card import deliver_private_notifications,recover_denied_cards
 from contributions_drop_publisher import PublicationQueue,publish_pending,restore_bound,check_channel
 from contributions_dink_publication import DinkPublication,publish_pending as publish_dink
 from contributions_review_recovery import restore_final_cards,recover_decisions
@@ -142,6 +142,8 @@ class ContributionRuntime:
             result["dink"]=await publish_dink(self.dink,channel,self.bot,self.catalogue.current,
                 snapshot_provider=self.snapshot_provider,policy_provider=self.policies)
             await deliver_private_notifications(self.review,self.bot,proof_loader=self.proof_loader)
+            result["denial_cleanup"]=await recover_denied_cards(self.review,self.bot,channel)
+            result["unresolved_notifications"]=await asyncio.to_thread(self.review.unresolved_notifications)
             result["recovery"]=await recover_decisions(self.ledger,self.bot)
             if self.thread_archive is not None:
                 try:
