@@ -21,7 +21,7 @@ from cp_vecs_profile_pilot import PilotReadOnlyLedger, score_achievements
 from cp_cohort_pilot import unique
 from contributions_tenure_dates import anniversary,local_date
 from novus_brand_palette import CHAMPAGNE
-from novus_emojis import EMOJIS, rank_label
+from novus_emojis import EMOJIS, rank_label, refresh_prestige_rank_icons
 
 log=logging.getLogger(__name__)
 PATH="/contributions/council-rank-preview"
@@ -247,6 +247,8 @@ def install(bot,pb_preview):
                 member=await interaction.guild.fetch_member(did)
                 if not ({r.id for r in member.roles}&COUNCIL_IDS):
                     raise PermissionError("Council role changed")
+                missing_icons=refresh_prestige_rank_icons(interaction.guild.emojis)
+                log.info("Council rank prestige icons resolved=%s missing=%s",3-len(missing_icons),",".join(missing_icons) or "none")
                 def renderer(section):
                     return render(profile,board,achievement,snapshot.rank_evidence[did],str(member.display_avatar.url),section)
                 await interaction.followup.send(embed=renderer("overview"),view=RankView(did,renderer),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
