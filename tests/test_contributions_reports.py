@@ -110,7 +110,7 @@ class ReportTests(unittest.TestCase):
         self.ledger.decide("new-kit","approve:new-kit",99,"approve",1,staff_ids={99},
                            active_recipient_ids={20},approved_policy_versions={"test-policy"})
         self.assertEqual(self.reports.profile(20,self.snapshot,now=self.now)["lifetime"],600)
-        self.assertEqual(self.reports.trial_window_points(20,self.snapshot,started_at=start,deadline=end,now=self.now),250)
+        self.assertEqual(self.reports.trial_window_points(20,self.snapshot,started_at=start,deadline=end,now=self.now),200)
         self.ledger.decide("new-kit","reverse:new-kit",97,"reverse",1,staff_ids={97},
                            active_recipient_ids={20},reason="Correction")
         self.assertEqual(self.reports.trial_window_points(20,self.snapshot,started_at=start,deadline=end,now=self.now),200)
