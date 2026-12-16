@@ -75,9 +75,8 @@ class ValuationRegistry:
         return self.entries.get(item_id)
     async def estimate(self,item,cache):
         """Trusted catalogue valuation provider for private estimates."""
-        from contributions_valuation import value_entry
         entry=self.resolve(item.item_id)
         if entry is None:
             return None
         quote=await cache.quote(entry.completed_item_id or entry.item_id)
-        return value_entry(entry,quote)
+        return entry,quote
