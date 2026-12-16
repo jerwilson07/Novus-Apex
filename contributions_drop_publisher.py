@@ -12,6 +12,7 @@ import discord
 from contributions_policy import GUILD_ID,DROPS_CHANNEL_ID,positive_int
 from contributions_drop_intake_review import IntakeReview
 from contributions_drop_review_card import IntakeReviewView,render_card,card_identity
+from contributions_public_card import member_appearance
 
 class PublicationQueue:
     def __init__(self,review):
@@ -86,7 +87,9 @@ async def publish_one(queue,channel,bot_id,intake_id,revision):
         return "stale"
     if not await asyncio.to_thread(queue.reserve,intake_id,revision):
         return "reserved"
-    embed=render_card(intake_id,evidence)
+    claim=evidence["claim"]
+    appearance=await member_appearance(channel.guild,claim["participants"][0]["discord_id"],item_name=claim["item_name"],item_key=claim["item_key"])
+    embed=render_card(intake_id,evidence,**appearance)
     file=screenshot_file(evidence["screenshot"],"proof")
     files=[file]
     if evidence["additional_proof"]:
