@@ -65,11 +65,12 @@ def preview_embed(draft,*,team_size,member_count,allocation=None):
         if team_size>1 and member_count<2:
             embed.add_field(name="Eligibility",value="At least two Novus members are required for team drops.",inline=False)
         elif allocation and allocation.get("status")=="preview":
+            embed.add_field(name="Estimated drop value",value=f"{allocation['effective_gp']:,} GP" if "effective_gp" in allocation else "Unavailable",inline=False)
             awards=allocation["awards"]
             embed.add_field(name="Estimated CP",value="\n".join(f"<@{did}>: {points} CP" for did,points in awards.items()) or "No qualifying CP",inline=False)
         else:
             embed.add_field(name="Estimated CP",value="Pending roster, item and valuation verification",inline=False)
-    embed.set_footer(text="Private draft • No CP awarded")
+    embed.set_footer(text="Private draft • Estimates assume submitter received the drop • No CP awarded")
     return embed
 
 class ManualDraftView(discord.ui.View):
