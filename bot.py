@@ -1156,35 +1156,26 @@ async def calculate_pb_points(g):
    raise
 
 
+def board_cp_preview(rows,member_id,policy):
+ """Match the official PB board: each distinct team per activity/bracket counts."""
+ profile=build_member_profile(rows,member_id)
+ points=policy["pb"]["placement_points"]
+ items=[{"activity":r["activity"],"bracket":r["variant"],"place":pos,"time_ms":r["ms"],
+         "pb_id":r["id"],"cp":points[str(pos)]}
+        for pos,r in profile["placements"] if str(pos) in points]
+ items.sort(key=lambda r:(r["place"],r["activity"],r["bracket"],r["pb_id"]))
+ return {"source":"official_current_top_five","policy_version":policy["version"],
+         "official_podium_counts":{"firsts":profile["firsts"],"seconds":profile["seconds"],"thirds":profile["thirds"]},
+         "items":items,"cp":sum(r["cp"] for r in items),
+         "historical_award_eligible":policy["pb"]["historical"]}
+
+
 async def vecs_board_preview(guild_id,member_id):
- """Read current official board placements; never score history or mutate CP."""
+ """Read official leaderboard placements without CP ledger mutations."""
  async with store.lock:
   rows=await store.approved_for_points(guild_id)
- official=build_member_profile(rows,member_id)
- rows=[r for r in rows if r["category"] in CATS and r["variant"] in CATS[r["category"]].get(r["activity"],())]
- profile=build_member_profile(rows,member_id)
  policy=json.loads(Path(__file__).with_name("contributions_ranking_draft.json").read_text())
- points=policy["pb"]["placement_points"]
- best={}
- for pos,r in profile["placements"]:
-  if str(pos) not in points:
-   continue
-  key=(r["category"],r["activity"],r["variant"])
-  if key not in best or (pos,r["ms"],r["id"])<(best[key][0],best[key][1]["ms"],best[key][1]["id"]):
-   best[key]=(pos,r)
- items=[{"activity":r["activity"],"bracket":r["variant"],"place":pos,"time_ms":r["ms"],
-         "pb_id":r["id"],"cp":points[str(pos)]} for pos,r in best.values()]
- items.sort(key=lambda r:(r["place"],r["activity"],r["bracket"]))
- selected={row["pb_id"] for row in items}
- current_ids={r["id"] for _,r in profile["placements"]}
- omitted=[{"activity":r["activity"],"bracket":r["variant"],"place":pos,"pb_id":r["id"],
-           "reason":"additional_team_placement_in_bracket" if r["id"] in current_ids else "not_current_directory_bracket"}
-          for pos,r in official["placements"] if str(pos) in points and r["id"] not in selected]
- return {"source":"official_current_top_five","policy_version":policy["version"],
-         "official_podium_counts":{"firsts":official["firsts"],"seconds":official["seconds"],"thirds":official["thirds"]},
-         "official_all_placements_cp":sum(points.get(str(pos),0) for pos,_ in official["placements"]),
-         "omitted_placements":omitted,"items":items,"cp":sum(r["cp"] for r in items),
-         "historical_award_eligible":policy["pb"]["historical"]}
+ return board_cp_preview(rows,member_id,policy)
 
 
 def member_ids_for_record(record):
