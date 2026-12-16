@@ -42,6 +42,7 @@ class ContributionRuntime:
         self.dink=DinkPublication(self.ledger)
         self.lock=asyncio.Lock()
         self.restored=False
+        self.registry_error=False
 
     async def policies(self):
         # No draft is ever allowed to award CP.
@@ -64,7 +65,13 @@ class ContributionRuntime:
         if await self.catalogue.refresh():
             rows=[{"id":item.item_id,"name":item.name} for item in self.catalogue.current.items.values()
                   if item.item_id is not None]
-            self.registry=ValuationRegistry(rows)
+            try:
+                self.registry=ValuationRegistry(rows)
+                self.registry_error=False
+            except ValueError:
+                self.registry=None
+                self.registry_error=True
+                log.warning("CP valuation catalogue requires reconciliation")
 
     def command(self):
         return build_command(catalogue_provider=lambda:self.catalogue.current,
@@ -79,7 +86,7 @@ class ContributionRuntime:
         async with self.lock:
             load_draft()
             await self.refresh_catalogue()
-            result={}
+            result={"valuation_ready":self.registry is not None}
             if not self.restored:
                 result["intake_restored"]=[]
                 after=0
@@ -91,7 +98,7 @@ class ContributionRuntime:
                     after=rows[-1][3]
                 result["final_restored"]=await restore_final_cards(self.ledger,channel,self.bot,
                     snapshot_provider=self.snapshot_provider,policy_provider=self.policies)
-                await asyncio.to_thread(restore_proof_views,self.review,self.bot,self.proof_loader)
+                restore_proof_views(self.review,self.bot,self.proof_loader)
                 self.restored=True
             result["manual"]=await publish_pending(self.queue,channel,self.bot.user.id)
             result["dink"]=await publish_dink(self.dink,channel,self.bot,self.catalogue.current,
