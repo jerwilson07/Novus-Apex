@@ -1007,10 +1007,21 @@ class PB(commands.Bot):
      self._cp_review_handle=await install_cp_review(self)
     except Exception as exc:
      logging.warning("CP draft review startup withheld: %s",type(exc).__name__)
+   if os.environ.get("CP_TRIAL_PROJECTION_ENABLED")=="true":
+    try:
+     from contributions_trial_projection import configured_projection
+     self._cp_trial_projection=configured_projection(self)
+     if self._cp_trial_projection is not None:
+      await self._cp_trial_projection.start()
+    except Exception as exc:
+     logging.warning("CP trial projection withheld: %s",type(exc).__name__)
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
 
  async def close(self):
+  projection=getattr(self,"_cp_trial_projection",None)
+  if projection is not None:
+   await projection.close()
   cp_review_handle=getattr(self,"_cp_review_handle",None)
   if cp_review_handle is not None:
    from contributions_runtime_startup import close as close_cp_review
