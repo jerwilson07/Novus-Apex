@@ -5,6 +5,7 @@ import discord
 from contributions_report_commands import profile_embed,standings_embed,rank_embed,ReportCommands,install_report_commands
 from contributions_reports import ContributionReports
 from contributions_policy import GUILD_ID
+from novus_emojis import rank_label
 
 class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
     def test_profile_card_uses_approved_totals_and_proposed_progress(self):
@@ -58,13 +59,14 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         card=rank_embed(profile)
         fields={f.name:f.value for f in card.fields}
         self.assertIn("Vecs",card.description)
-        self.assertEqual(fields["Current Rank"],"Duellist")
-        self.assertIn("650/1,000",fields["Next Rank • Inquisitor"])
+        self.assertEqual(fields["Current Rank"],rank_label("duellist"))
+        self.assertIn("650/1,000",fields["Next Rank • "+rank_label("inquisitor")])
         self.assertIn("5 weeks",fields["Estimated Promotion"])
         trial=dict(profile,membership="trial",current_rank="trial member",trial_days=8,
             trial_pathway="raid_trial",trial_pathway_completed=True,
             trial_progress={"trial_points":250,"required_trial_points":300})
         fields={f.name:f.value for f in rank_embed(trial).fields}
+        self.assertIn(rank_label("duellist"),fields["Next Rank • Full Membership"])
         self.assertIn("250/300",fields["Next Rank • Full Membership"])
         self.assertIn("50 CP remaining",fields["Next Rank • Full Membership"])
         self.assertIn("650 CP",fields["Clan Points"])
@@ -87,7 +89,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
                       "toa_expert":{"current":None,"required":25,"remaining":None}},
              "approval_required":True}
         result="\n".join(outstanding_rank_requirements(req))
-        self.assertIn("Master Combat Achievements",result)
+        self.assertIn(rank_label("master",ca=True),result)
         self.assertIn("7 remaining",result)
         self.assertIn("unverified",result)
         self.assertIn("Staff approval",result)
