@@ -86,7 +86,7 @@ async def fetch_profile(url,token):
 
 # Explicit aliases only; no fuzzy matching or inferred ownership from similar names.
 COSMETIC_ALIASES={"cursed phalanx":"fang ornament kit","dizana's quiver (uncharged)":"dizana's quiver",
-                  "ancient blood ornament kit":"blorva","purifying sigil":"radiant oathplate",
+                  "ancient blood ornament kit":"blorva",
                   "twisted ancestral colour kit":"twisted ancestral kit"}
 AWAKENED_TASKS=frozenset(("vardorvis sleeper","duke sucellus sleeper","leviathan sleeper","whispered"))
 def score_achievements(evidence,policy,*,expected_name="Vecs"):
@@ -110,10 +110,17 @@ def score_achievements(evidence,policy,*,expected_name="Vecs"):
     fixed=policy["fixed_points"]
     retro=set(policy["transition"]["retroactive_achievement_keys"])
     matched={}
+    partial=[]
     for row in evidence["items"]:
         if type(row["id"]) is not int or row["id"]<=0 or not isinstance(row["name"],str):
             raise ValueError("Invalid cosmetic evidence")
-        key=COSMETIC_ALIASES.get(row["name"],row["name"])
+        name=row["name"].casefold().replace("’","\'")
+        # The scoped provider returns an item ID/name, not the verified count
+        # or full armour proof. A single log slot cannot establish five sigils.
+        if name=="purifying sigil":
+            partial.append("radiant oathplate")
+            continue
+        key=COSMETIC_ALIASES.get(name,name)
         if key in fixed:
             matched.setdefault(key,{"source":"collection_log","item_id":row["id"]})
     tasks=set(evidence["completed_tasks"])
@@ -133,6 +140,7 @@ def score_achievements(evidence,policy,*,expected_name="Vecs"):
     return {"items":items,"cp":sum(row["cp"] for row in items),"historical_rng_excluded":excluded,
             "updated_at":evidence["updated_at"],"timestamp_kind":timestamp_kind,"diagnostic_only":True,"ca_tier":tier,"ca_points":evidence["ca_points"],
             "collection_obtained":evidence["collection_obtained"],"unverified_unlocks":sorted(retro-set(matched)),
+            "partial_evidence":sorted(set(partial)-set(matched)),
             "policy_version":policy["version"]}
 
 async def fetch_achievements(url,token,did):
