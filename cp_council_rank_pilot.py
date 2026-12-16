@@ -93,7 +93,11 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
             cp=req["points"]; ten=req["tenure"]
             cp_status=(f"{EMOJIS['neoncheck']} CP requirement met" if cp["remaining"]==0 and complete else
                        f"{cp['remaining']:,} CP remaining" if complete else "Partial evidence")
+            filled=min(10,max(0,int(cp["fraction"]*10)))
+            pct=min(100,max(0,int(cp["fraction"]*100)))
+            bar="▰"*filled+"▱"*(10-filled)
             lines=[f"**{cp['current']:,} / {cp['required']:,} CP**",
+                   f"{bar}  {pct}%"+(" (partial)" if not complete else ""),
                    cp_status,
                    f"Tenure: **{ten['current']} / {ten['required']} months**"]
             start=snapshot_row.get("effective_tenure_date")
