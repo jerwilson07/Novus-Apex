@@ -28,10 +28,16 @@ PERSONAL = (
     "4. Submit as an individual; no team split."
 )
 RADIANT = "Radiant Oathplate: show radiant armour or all five sigils. One reward per member."
+PETS = ("1. Select the named pet and verified RSN.\n"
+        "2. Show the new pet acquisition in chat with full-client screenshot and date.\n"
+        "3. Repeat acquisitions after CP launch count in full. Historical ownership, reclaims and metamorphoses do not count.\n"
+        "4. Each acquisition may be credited only once; no team split.")
 
 def checklist(kind="all"):
-    if kind not in ("all","drop","personal","radiant",*RAIDS):
+    if kind not in ("all","drop","personal","radiant","pet",*RAIDS):
         raise ValueError("Unknown submission guidance")
+    if kind=="pet":
+        return PETS
     if kind in ("personal","radiant"):
         return PERSONAL + ("\n\n"+RADIANT if kind=="radiant" else "")
     if kind in RAIDS:
@@ -39,7 +45,7 @@ def checklist(kind="all"):
     if kind=="drop":
         return BASE+"\n\nFor raids, capture the drop inside the raid with proof of team size."
     return ("**Drops**\n"+BASE+"\n\n**Raid proof**\n"+
-            "\n".join(RAIDS.values())+"\n\n**Personal unlocks**\n"+PERSONAL+"\n"+RADIANT)
+            "\n".join(RAIDS.values())+"\n\n**Personal unlocks**\n"+PERSONAL+"\n"+RADIANT+"\n\n**Pets**\n"+PETS)
 
 class DropRulesModal(discord.ui.Modal,title="Submission Rules"):
     def __init__(self,kind="all"):
