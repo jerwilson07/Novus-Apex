@@ -82,10 +82,11 @@ class ThreadArchive:
         match=re.fullmatch(r"dink-drop:([1-9][0-9]*):([a-f0-9]{64})",ref)
         if match:
             with self.ledger.transaction() as db:
-                stored=db.execute("SELECT digest,screenshot FROM dink_review_archive WHERE record_id=?",(int(match[1]),)).fetchone()
-            if not stored or stored[0]!=match[2]:
+                stored=db.execute("SELECT digest,metadata,received,screenshot FROM dink_review_archive WHERE record_id=?",(int(match[1]),)).fetchone()
+            if not stored:
                 raise ValueError("Dink archive identity changed")
-            return [("proof",stored[1])]
+            from contributions_dink_bridge import verify_archived_observation
+            return [("proof",verify_archived_observation(stored,match[2]))]
         raise ValueError("Unsupported evidence archive")
 
     def reserve(self,row,digest,thread_id):
