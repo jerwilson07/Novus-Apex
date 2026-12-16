@@ -354,6 +354,8 @@
     "placement_at": "approval",
     "ties": "existing_pb_competition_rank",
     "full_reward_per_eligible_participant": true,
+    "placement_identity": "activity_bracket_unique_team_or_solo_member",
+    "allow_multiple_distinct_teams_per_member_per_bracket": true,
     "stack": false,
     "require_personal_improvement": true,
     "retain_when_overtaken": true,
