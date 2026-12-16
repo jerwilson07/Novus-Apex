@@ -28,7 +28,11 @@ class ManualDropTests(unittest.IsolatedAsyncioTestCase):
         result=preview_manual(self.draft,self.entry,self.quote,**args,party_evidence_verified=True)
         self.assertEqual(result["awards"],{1:100,2:100})
         self.assertEqual(preview_manual(self.draft,self.entry,self.quote,**args)["status"],"needs_review")
-        self.assertEqual(preview_manual(self.draft,self.entry,self.quote,**args,distribution="ffa")["awards"],{})
+        ffa=preview_manual(self.draft,self.entry,self.quote,**args,distribution="ffa",party_evidence_verified=True)
+        self.assertEqual(ffa["awards"],result["awards"])
+        self.assertTrue(ffa["ffa_proof_required"])
+        verified_ffa=preview_manual(self.draft,self.entry,self.quote,**args,distribution="ffa",party_evidence_verified=True,ffa_evidence_verified=True)
+        self.assertEqual(verified_ffa,result)
         with self.assertRaises(ValueError):
             preview_manual(self.draft,CatalogueEntry(999,"fixture"),self.quote,**args)
         self.assertIn("100 CP",preview_embed(self.draft,team_size=3,member_count=2,allocation=result).fields[-1].value)
