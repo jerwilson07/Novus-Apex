@@ -111,7 +111,17 @@ def stage_manual_pet(review,pet_ledger,intake_id,*,snapshot,attestor_id,staff_id
     if wid is None or participant["discord_id"]!=owner or participant["wom_id"]!=wid:
         raise PermissionError("Verified primary identity changed")
     identity=snapshot.identity(wid)
-    return pet_ledger.stage(identity,claim["item_key"],source=f"manual:{intake_id}",
+    source=f"manual:{intake_id}"
+    from contextlib import closing
+    import sqlite3
+    with closing(sqlite3.connect(review.intake.path,timeout=15)) as db:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dink_personal_sources'").fetchone():
+            row=db.execute("SELECT record_id,reward_key FROM dink_personal_sources WHERE intake_id=? AND state='staged'",(intake_id,)).fetchall()
+            if row:
+                if len(row)!=1 or row[0][1]!=claim["item_key"]:
+                    raise ValueError("Conflicting automatic pet source")
+                source=f"dink:{row[0][0]}"
+    return pet_ledger.stage(identity,claim["item_key"],source=source,
         attestor_id=attestor_id,staff_ids=staff_ids,evidence_ref=f"pet-proof:manual:{intake_id}:{expected_revision}:{digest}",
         acquired_at=acquired_at,observed_at=received,program_started_at=program_started_at,
         proof_kind=proof_kind,distinct_reviewed=distinct_reviewed,same_event_key=same_event_key)
