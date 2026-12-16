@@ -142,6 +142,8 @@ class ContributionRuntime:
             result["dink"]=await publish_dink(self.dink,channel,self.bot,self.catalogue.current,
                 snapshot_provider=self.snapshot_provider,policy_provider=self.policies)
             await deliver_private_notifications(self.review,self.bot,proof_loader=self.proof_loader)
+            if self.staging is not None:
+                result["duplicate_cleanup"]=await self.staging.duplicates.recover(channel,self.bot)
             result["denial_cleanup"]=await recover_denied_cards(self.review,self.bot,channel)
             result["unresolved_notifications"]=await asyncio.to_thread(self.review.unresolved_notifications)
             result["recovery"]=await recover_decisions(self.ledger,self.bot)
