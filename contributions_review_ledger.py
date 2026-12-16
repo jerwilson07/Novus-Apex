@@ -315,6 +315,8 @@ class ReviewLedger:
 
     def correct(self,event_key,submitter,expected_revision,awards,policy_version,evidence_ref):
         """Retain every prior revision; only the original submitter may resubmit."""
+        if isinstance(event_key,str) and event_key.startswith("achievement:"):
+            raise ValueError("Permanent achievements require dedicated proof correction")
         proposal=(allocation(awards),identifier(policy_version,80,"policy version"),text(evidence_ref,500,"evidence reference"))
         with self.transaction() as db:
             row=db.execute("SELECT * FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
@@ -329,6 +331,50 @@ class ReviewLedger:
                 raise ValueError("Staff-attested evidence requires a dedicated correction workflow")
             revision=expected_revision+1
             db.execute("INSERT INTO reviewed_proposals VALUES (?,?,?,?,?)",(event_key,revision,*proposal))
+            db.execute("UPDATE reviewed_submissions SET state='pending',revision=? WHERE event_key=?",(revision,event_key))
+            return revision
+
+    def correct_attested_achievement(self,event_key,actor,expected_revision,*,staff_ids,
+                                     expected_evidence_ref,new_evidence_ref):
+        """Replace independently verified proof only; preserve permanent award identity.
+
+        Trusted staff adapter must inspect archived replacement evidence and verify
+        that it supports the same recipient, achievement and acquisition date.
+        No bound Discord card or award is changed here.
+        """
+        if not positive_int(actor) or actor not in staff_ids or not positive_int(expected_revision):
+            raise PermissionError("Current source attestor required")
+        new_ref=text(new_evidence_ref,500,"new evidence")
+        if not new_ref.startswith("achievement-proof:") or not new_ref.removeprefix("achievement-proof:").strip() or new_ref==expected_evidence_ref:
+            raise ValueError("New archived achievement proof required")
+        match=re.fullmatch(r"achievement:([1-9][0-9]*):[a-z0-9-]+",event_key)
+        if not match:
+            raise ValueError("Permanent achievement key required")
+        with self.transaction() as db:
+            row=db.execute("SELECT * FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
+            attestor=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
+            if not row or row["category"] not in ("cosmetics","progression") or not attestor or attestor[0]!=actor or actor==row["submitter"]:
+                raise PermissionError("Original independent source attestor required")
+            if row["state"]!="correction" or row["revision"]!=expected_revision:
+                raise ValueError("Stale correction request")
+            prior=db.execute("SELECT * FROM reviewed_proposals WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
+            if not prior or prior["evidence_ref"]!=expected_evidence_ref or not expected_evidence_ref.startswith("achievement-proof:"):
+                raise ValueError("Correction evidence changed")
+            if set(dict(json.loads(prior["allocation"])))!={int(match[1])} or row["submitter"]!=int(match[1]):
+                raise ValueError("Achievement recipient mismatch")
+            if db.execute("SELECT 1 FROM reviewed_message_bindings WHERE event_key=?",(event_key,)).fetchone():
+                raise ValueError("Bound cards require a dedicated delivery workflow")
+            if db.execute("SELECT 1 FROM reviewed_points WHERE event_key=?",(event_key,)).fetchone():
+                raise ValueError("Previously awarded achievement cannot be resubmitted")
+            if not db.execute("SELECT 1 FROM reviewed_actions WHERE event_key=? AND revision=? AND action='correction'",(event_key,expected_revision)).fetchone():
+                raise ValueError("Independent correction request required")
+            acquisition=db.execute("SELECT * FROM reviewed_unlock_acquisitions WHERE event_key=?",(event_key,)).fetchone()
+            if acquisition and (acquisition["revision"]!=expected_revision or acquisition["acquired_at"]!=row["occurred_at"] or acquisition["evidence_ref"]!=expected_evidence_ref):
+                raise ValueError("Acquisition evidence changed")
+            revision=expected_revision+1
+            db.execute("INSERT INTO reviewed_proposals VALUES (?,?,?,?,?)",(event_key,revision,prior["allocation"],prior["policy_version"],new_ref))
+            if acquisition:
+                db.execute("UPDATE reviewed_unlock_acquisitions SET revision=?,evidence_ref=? WHERE event_key=?",(revision,new_ref,event_key))
             db.execute("UPDATE reviewed_submissions SET state='pending',revision=? WHERE event_key=?",(revision,event_key))
             return revision
 
