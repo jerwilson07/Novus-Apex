@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 from contributions_review_ledger import ReviewLedger
 from contributions_final_review import render_pending,render_approved,deliver_decision,FinalReviewView
 from contributions_policy import DROPS_CHANNEL_ID
-from novus_emojis import NOVUS_CHECK
+from novus_emojis import emoji_parts
 
 class FinalReviewTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -39,7 +39,8 @@ class FinalReviewTests(unittest.IsolatedAsyncioTestCase):
         embed=render_approved(row)
         self.assertEqual(embed.footer.text,"Approved by @vecs")
         self.assertEqual(embed.timestamp,datetime.fromisoformat(row["occurred_at"]))
-        self.assertEqual(embed.fields[-1].value,f"{NOVUS_CHECK} Approved")
+        self.assertFalse(any(field.name=="Status" for field in embed.fields))
+        self.assertEqual(embed.footer.icon_url,f"https://cdn.discordapp.com/emojis/{emoji_parts('neoncheck')[1]}.gif")
         self.assertTrue(await deliver_decision(self.ledger,self.bot,"discord:100",message=self.message))
         self.assertIsNone(self.message.edit.await_args.kwargs["view"])
         self.assertEqual(self.message.edit.await_args.kwargs["embed"].footer.text,"Approved by @vecs")
