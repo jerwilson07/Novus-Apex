@@ -6,7 +6,7 @@ import sqlite3
 import discord
 from contributions_policy import positive_int,DROPS_CHANNEL_ID
 from contributions_drop_publisher import check_channel
-from contributions_final_review import identity
+from contributions_final_review import identity,missing_message
 
 class DuplicateCleanup:
     def __init__(self,review,ledger):
@@ -88,8 +88,10 @@ class DuplicateCleanup:
                 if identity(message)!=(cid,mid,bid):
                     raise ValueError("Unexpected duplicate card")
                 await message.delete()
-            except discord.NotFound:
-                pass
+            except discord.NotFound as exc:
+                if not missing_message(exc):
+                    unresolved.append(mid)
+                    continue
             except Exception:
                 unresolved.append(mid)
                 continue
