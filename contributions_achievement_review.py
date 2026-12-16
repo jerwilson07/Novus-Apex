@@ -59,3 +59,64 @@ def existing_reward(ledger,identity,achievement):
     with ledger.transaction() as db:
         row=db.execute("SELECT state,revision FROM reviewed_submissions WHERE event_key=?",(key,)).fetchone()
     return {"event_key":key,"state":row["state"] if row else None,"revision":row["revision"] if row else None}
+
+
+def stage_manual_proof(ledger,identity,achievement,*,attestor_id,staff_ids,
+                       archived_evidence_ref,proof_kind,historical,observed_at,
+                       acquired_at=None,program_started_at=None):
+    """Stage a verified manual proof for independent review; never award CP.
+
+    The caller must be a trusted staff adapter that has actually inspected
+    retained evidence and verified the member's primary account. The draft
+    policy cannot be approved by the review ledger. Historical ownership
+    evidence must never create a newly-earned acquisition marker.
+    """
+    from contributions_policy import utc
+    if not isinstance(ledger,ReviewLedger):
+        raise TypeError("Review ledger required")
+    if not isinstance(identity,VerifiedIdentity) or not identity.eligible_for_cp():
+        raise PermissionError("Verified member or trial required")
+    if not positive_int(attestor_id) or attestor_id not in staff_ids or attestor_id==identity.discord_id:
+        raise PermissionError("Independent staff attestor required")
+    if type(historical) is not bool:
+        raise ValueError("Explicit historical classification required")
+    name=canonical_achievement(achievement)
+    if name=="radiant oathplate":
+        if proof_kind not in ("radiant_armour","all_five_sigils"):
+            raise ValueError("Radiant armour or all five sigils must be verified")
+    elif proof_kind!="verified_unlock":
+        raise ValueError("Verified unlock evidence required")
+    if not isinstance(archived_evidence_ref,str) or not archived_evidence_ref.startswith("achievement-proof:") or len(archived_evidence_ref)>500 or not archived_evidence_ref.removeprefix("achievement-proof:").strip():
+        raise ValueError("Archived achievement proof required")
+    observed=utc(observed_at)
+    if historical:
+        if acquired_at is not None and utc(acquired_at)>observed:
+            raise ValueError("Acquisition cannot follow observation")
+        occurred=observed
+    else:
+        if acquired_at is None or program_started_at is None:
+            raise ValueError("Verified acquisition and CP program start required")
+        occurred=utc(acquired_at)
+        if not utc(program_started_at)<=occurred<=observed:
+            raise ValueError("Acquisition must be during the active CP program")
+    prior=existing_reward(ledger,identity,name)
+    if prior["state"] is not None:
+        return {**prior,"status":"existing_review","points":0}
+    proposal=preview_proposal(identity,name,source="manual_review",verified_evidence=True,
+                              historical=historical,evidence_ref=archived_evidence_ref)
+    if proposal["status"]!="preview" or not positive_int(proposal["points"]):
+        return proposal
+    key=proposal["event_key"]
+    try:
+        state=ledger.submit(key,identity.discord_id,proposal["category"],occurred,
+                            {identity.discord_id:proposal["points"]},
+                            proposal["policy_version"],proposal["evidence_ref"],
+                            attestor_id=attestor_id,verified_unlock_acquisition=not historical)
+    except ValueError:
+        # Concurrent proof from a second source cannot open a second award.
+        prior=existing_reward(ledger,identity,name)
+        if prior["state"] is not None:
+            return {**prior,"status":"existing_review","points":0}
+        raise
+    return {**proposal,"status":"review_staged","state":state,
+            "newly_earned":not historical}
