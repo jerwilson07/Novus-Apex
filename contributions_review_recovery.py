@@ -29,9 +29,38 @@ async def restore_final_cards(ledger,channel,bot,*,snapshot_provider,policy_prov
                 card=await asyncio.to_thread(ledger.pending_card,after)
                 if card is None or card["event_key"]!=binding["event_key"] or card["revision"]!=binding["revision"]:
                     continue
-                # Register a persistent view rather than editing a visible
-                # pending card at startup; this avoids racing terminal edits.
-                bot.add_view(FinalReviewView(ledger,card,snapshot_provider,policy_provider),message_id=after)
+                view=FinalReviewView(ledger,card,snapshot_provider,policy_provider)
+                expected={item.custom_id for item in view.children}
+                visible={getattr(item,"custom_id",None)
+                         for row in getattr(message,"components",())
+                         for item in getattr(row,"children",())}
+                # A crash after binding but before editing may leave no
+                # buttons, or the previous proof-stage buttons.
+                if expected!=visible:
+                    current=await asyncio.to_thread(ledger.pending_card,after)
+                    if not current or (current["event_key"],current["revision"])!=(card["event_key"],card["revision"]):
+                        continue
+                    await message.edit(embed=discord.Embed.from_dict(card["original_embed"]),view=view,
+                                       allowed_mentions=discord.AllowedMentions.none())
+                    if not await asyncio.to_thread(ledger.pending_card,after):
+                        # A decision raced the edit. Restore the committed
+                        # terminal display, even if delivery already completed.
+                        with ledger.transaction() as db:
+                            action=db.execute("SELECT action_id FROM reviewed_delivery WHERE event_key=? AND revision=?",
+                                (card["event_key"],card["revision"])).fetchone()
+                        if action:
+                            delivery=await asyncio.to_thread(ledger.delivery,action[0])
+                            if delivery["kind"]=="approve":
+                                from contributions_final_review import render_approved
+                                await message.edit(embed=render_approved(delivery),view=None,
+                                                   allowed_mentions=discord.AllowedMentions.none())
+                            else:
+                                try:
+                                    await message.delete()
+                                except discord.NotFound:
+                                    pass
+                        continue
+                bot.add_view(view,message_id=after)
                 restored.append(after)
             except Exception:
                 unresolved.append(after)
