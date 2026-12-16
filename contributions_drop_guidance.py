@@ -12,7 +12,7 @@ BASE = (
     "1. Select the correct item and verified RSN.\n"
     "2. Attach a full-client screenshot showing your RSN, the drop in chat and the date.\n"
     "3. List all active participants, including guests. Team drops require at least 2 verified Novus members (duo: both; trio: at most 1 guest).\n"
-    "4. CP is shared by eligible participants regardless of loot distribution. If FFA, include proof of unanimous agreement.\n"
+    "4. Guests count toward the CP split but receive no CP. Only Novus participants are displayed on public cards. CP allocation is independent of loot distribution; if FFA, include proof of unanimous agreement.\n"
     "5. Review your submission before sending."
 )
 RAIDS = {
@@ -76,6 +76,7 @@ def rules_panel():
         description="Submit eligible drops, pets and unlocks through Dink or manually using `/drop`.\n\n"
         f"**1 CP per {policy['gp_per_point']//1000000}M GP**\n"
         f"**{policy['maximum_points_per_person_per_drop']} CP maximum per person, per drop**\n\n"
+        "Guests count toward the CP split but receive no CP. Only Novus participants are displayed on public cards.\n\n"
         "Check the proof requirements before submitting.")
     view=discord.ui.View(timeout=None)
     view.add_item(DropRulesButton())
