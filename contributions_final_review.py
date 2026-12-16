@@ -5,7 +5,7 @@ import discord
 from contributions_policy import GUILD_ID,DROPS_CHANNEL_ID,positive_int
 from contributions_review_ledger import ReviewLedger
 from contributions_membership import MembershipSnapshot
-from novus_brand_palette import BLUE
+from novus_brand_palette import CHAMPAGNE
 from novus_emojis import emoji_parts
 from novus_roles import STAFF_IDS
 
@@ -16,7 +16,7 @@ def render_pending(item_name,card):
     if not isinstance(allocation,dict) or not 1<=len(allocation)<=25 or any(not positive_int(k) or not positive_int(v) for k,v in allocation.items()):
         raise ValueError("Invalid allocation")
     embed=discord.Embed(title="NOVUS | Drop Submission",description="**"+discord.utils.escape_markdown(item_name)+"**",
-                        colour=discord.Colour(BLUE))
+                        colour=discord.Colour(CHAMPAGNE))
     if card.get("drop_value_gp") is not None:
         embed.add_field(name="Drop value",value=f"{card['drop_value_gp']:,} GP",inline=True)
     embed.add_field(name="Total CP",value=f"{sum(allocation.values()):,}",inline=True)
