@@ -9,7 +9,7 @@ from datetime import datetime,timezone
 from pathlib import Path
 import sqlite3
 from contributions_policy import positive_int,normalize_rsn,utc
-from contributions_drop_correlation import EventRegistry,source_ref,pixel_digest
+from contributions_drop_correlation import EventRegistry,source_ref
 from contributions_drop_ledger_bridge import stage_canonical_drop
 from contributions_membership import MembershipSnapshot
 from contributions_manual_drop import verified_roster
@@ -30,6 +30,23 @@ def read_observation(queue,record_id):
     digest=hashlib.sha256(row[1].encode()+b"\\0"+str(row[0]).encode()+b"\\0"+row[2]).hexdigest()
     return {"received":datetime.fromtimestamp(row[0],timezone.utc),"metadata":metadata,
             "screenshot":row[2],"digest":digest}
+
+def archive_observation(ledger,record_id,observation):
+    """Preserve exact reviewed evidence beyond the pilot queue retention window.
+    Local observation IDs are never silently reused for different evidence.
+    """
+    with ledger.transaction() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS dink_review_archive (
+            record_id INTEGER PRIMARY KEY,digest TEXT NOT NULL UNIQUE,
+            metadata TEXT NOT NULL,received TEXT NOT NULL,screenshot BLOB NOT NULL)""")
+        old=db.execute("SELECT digest FROM dink_review_archive WHERE record_id=?",(record_id,)).fetchone()
+        if old and old[0]!=observation["digest"]:
+            raise ValueError("Conflicting Dink observation identity")
+        if not old:
+            db.execute("INSERT INTO dink_review_archive VALUES (?,?,?,?,?)",
+                (record_id,observation["digest"],json.dumps(observation["metadata"],sort_keys=True),
+                 observation["received"].isoformat(),observation["screenshot"]))
+    return f"dink-drop:{record_id}:{observation['digest']}"
 
 def stage_verified_dink_drop(queue,ledger,registry,record_id,*,snapshot,entry,quote,clan,guests=(),
                              attestor_id,staff_ids,occurred_at,program_started_at,expected_digest,
@@ -68,8 +85,9 @@ def stage_verified_dink_drop(queue,ledger,registry,record_id,*,snapshot,entry,qu
         raise ValueError("Actual recipient missing from verified party")
     # A client roster is advisory only. Staff must resolve the actual active party.
     # Retain the complete evidence digest, not the reported price or CP.
+    evidence_ref=archive_observation(ledger,record_id,observation)
     return stage_canonical_drop(ledger,registry,source_ref("dink",record_id,entry.item_id),
         owner=identity.discord_id,entry=entry,quote=quote,recipient_record=recipient,
         recipient_name=recipient_name,party=party,occurred=occurred,attestor_id=attestor_id,
-        staff_ids=staff_ids,evidence_ref=f"dink-drop:{record_id}:{observation['digest']}",
+        staff_ids=staff_ids,evidence_ref=evidence_ref,
         distinct_reviewed=distinct_reviewed,same_event_key=same_event_key)
