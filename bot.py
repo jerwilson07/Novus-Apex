@@ -998,6 +998,9 @@ class PB(commands.Bot):
   if os.environ.get("CP_COHORT_PILOT_ENABLED")=="true":
    from cp_cohort_pilot import run_cohort
    self._cp_cohort_task=start_logged_task(run_cohort(self),name="cp-cohort-pilot")
+  if os.environ.get("CP_VECS_PROFILE_PILOT_ENABLED")=="true":
+   from cp_vecs_profile_pilot import run_vecs
+   self._cp_vecs_task=start_logged_task(run_vecs(self),name="cp-vecs-profile-pilot")
   # Back up only the existing database on the persistent volume.
   if Path(DBPATH).is_absolute() and Path(DBPATH).resolve().is_relative_to(Path('/data')) and os.path.ismount('/data'):
    from novus_db_backup import run_backups
@@ -1037,6 +1040,10 @@ class PB(commands.Bot):
   else:await self.tree.sync()
 
  async def close(self):
+  vecs_task=getattr(self,"_cp_vecs_task",None)
+  if vecs_task:
+   vecs_task.cancel()
+   await asyncio.gather(vecs_task,return_exceptions=True)
   cohort_task=getattr(self,"_cp_cohort_task",None)
   if cohort_task:
    cohort_task.cancel()
