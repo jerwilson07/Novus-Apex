@@ -8,7 +8,7 @@ import discord
 from contributions_policy import GUILD_ID,DROPS_CHANNEL_ID,positive_int
 from contributions_drop_intake_review import IntakeReview
 from novus_roles import STAFF_IDS
-from novus_brand_palette import BLUE
+from novus_brand_palette import CHAMPAGNE
 
 def render_card(intake_id,evidence,*,reviewer_id=None,state=None):
     claim=evidence["claim"]
@@ -19,7 +19,7 @@ def render_card(intake_id,evidence,*,reviewer_id=None,state=None):
     if state not in labels:
         raise ValueError("Invalid intake state")
     e=discord.Embed(title="NOVUS | Drop Submission",description=f"**{discord.utils.escape_markdown(claim['item_name'])}**",
-                    colour=discord.Colour(BLUE))
+                    colour=discord.Colour(CHAMPAGNE))
     e.add_field(name="Source",value="Manual submission",inline=True)
     e.add_field(name="Party size",value=str(claim["party_size"]),inline=True)
     e.add_field(name="Novus participants",value="\n".join(f"<@{p['discord_id']}>" for p in claim["participants"]),inline=False)
