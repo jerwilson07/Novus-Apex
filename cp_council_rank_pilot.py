@@ -20,6 +20,7 @@ from cp_vecs_profile_pilot import PilotReadOnlyLedger, score_achievements
 from cp_cohort_pilot import unique
 from contributions_tenure_dates import anniversary
 from novus_brand_palette import CHAMPAGNE
+from novus_emojis import EMOJIS
 
 log=logging.getLogger(__name__)
 PATH="/contributions/council-rank-preview"
@@ -54,6 +55,17 @@ async def fetch_profile(url,token,did):
                     raise ValueError("Profile response too large")
     return validate_document(json.loads(raw,object_pairs_hook=unique),nonce,did)
 
+def rank_label(rank):
+    key=rank or ""
+    name=key.title() if key else "Unverified"
+    icon=EMOJIS.get(key)
+    return f"{icon} {name}" if icon else name
+
+def achievement_label(key):
+    return {"master ca":"Master CA","grandmaster ca":"Grandmaster CA",
+            "dizana's quiver":"Dizana's Quiver","jalrek-jad":"JalRek-Jad",
+            "blorva":"Blorva"}.get(key,key.title().replace(" Of "," of "))
+
 def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
     name=discord.utils.escape_markdown(profile["username"])
     pb=board["cp"] if board is not None else None
@@ -68,10 +80,10 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
     def field(label,value,inline=False):
         e.add_field(name=label,value=value,inline=inline)
     if section=="overview":
-        field("Current Rank",(profile.get("current_rank") or "Unverified").title(),True)
+        field("Current Rank",rank_label(profile.get("current_rank")),True)
         months=profile.get("completed_months")
         days=profile.get("tenure_extra_days")
-        tenure=f"{months} months"+(f", {days} days" if days is not None else "") if months is not None else "Unverified"
+        tenure=(f"{months} month"+("s" if months!=1 else "")+(f", {days} day"+("s" if days!=1 else "") if days is not None else "")) if months is not None else "Unverified"
         field("Clan Tenure",tenure,True)
         field("Simulated Clan Points",f"**{total_label}**")
         field("Approved CP",f"{profile['lifetime']:,} CP")
@@ -80,15 +92,18 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         if progress.get("next_rank"):
             req=progress["next_requirements"]
             cp=req["points"]; ten=req["tenure"]
-            filled=min(10,int(cp["fraction"]*10))
-            lines=[f"{'■'*filled}{'□'*(10-filled)}  **{cp['current']:,} / {cp['required']:,} CP**"+(" (partial)" if not complete else ""),
-                f"Tenure: {ten['current']} / {ten['required']} months"]
+            cp_status=(f"{EMOJIS['neoncheck']} CP requirement met" if cp["remaining"]==0 and complete else
+                       f"{cp['remaining']:,} CP remaining" if complete else "Partial evidence")
+            lines=[f"**{cp['current']:,} / {cp['required']:,} CP**",
+                   cp_status,
+                   "",
+                   f"Tenure: **{ten['current']} / {ten['required']} months**"]
             start=snapshot_row.get("effective_tenure_date")
             if start and ten["remaining"]:
                 if isinstance(start,str): start=date.fromisoformat(start)
                 lines.append("Tenure eligible: "+anniversary(start,ten["required"]).strftime("%b %d, %Y"))
             lines.extend(outstanding_rank_requirements(req))
-            field("Next Rank • "+progress["next_rank"].title(),"\n".join(lines))
+            field("Next Rank",rank_label(progress["next_rank"])+"\n\n"+"\n".join(lines))
         if not complete:
             field("Evidence status","Some sources are unavailable. Missing evidence is not zero.")
     elif section=="breakdown":
@@ -102,23 +117,34 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         if achievement is None:
             field("RuneProfile","Evidence unavailable. Try /rank again later.")
         else:
-            field("Verified preview",f"{ach:,} CP")
-            lines=[f"{x['achievement'].title()} • **{x['cp']:,} CP**" for x in achievement["items"]]
-            field("Unlocks", "\n".join(lines) or "No qualifying unlocks observed.")
+            field("Verified Preview",f"**{ach:,} CP**")
+            ca_keys=("master ca","grandmaster ca")
+            ca=[x for key in ca_keys for x in achievement["items"] if x["achievement"]==key]
+            cosmetics=[x for x in achievement["items"] if x["achievement"] not in ca_keys]
+            for label,rows in (("Combat Achievements",ca),("Cosmetics & Unlocks",cosmetics)):
+                if rows:
+                    field(label+" • "+f"{sum(x['cp'] for x in rows):,} CP","\n".join(
+                        f"{achievement_label(x['achievement'])} • **{x['cp']:,} CP**" for x in rows))
+            if not ca and not cosmetics:
+                field("Unlocks","No qualifying unlocks observed.")
             missing=achievement["unverified_unlocks"]
             if missing:
-                field("Not verified",", ".join(x.title() for x in missing))
+                field("Not verified",", ".join(achievement_label(x) for x in missing))
     else:
         if board is None:
             field("PB board","Evidence unavailable.")
         else:
-            field("Simulated PB CP",f"{pb:,} CP")
+            field("Simulated PB CP",f"**{pb:,} CP**")
             items=board["items"]
-            lines=[f"{n}{suffix} • {sum(x['place']==n for x in items)} placements • {sum(x['cp'] for x in items if x['place']==n):,} CP" for n,suffix in ((1,"st"),(2,"nd"),(3,"rd"),(4,"th"),(5,"th"))]
+            lines=[]
+            for n,suffix in ((1,"st"),(2,"nd"),(3,"rd"),(4,"th"),(5,"th")):
+                count=sum(x["place"]==n for x in items)
+                points=sum(x["cp"] for x in items if x["place"]==n)
+                icon=EMOJIS.get(f"pb{n}","")
+                label=f"{icon} {n}{suffix}".strip()
+                lines.append(f"{label} • {count} placement"+("s" if count!=1 else "")+f" • **{points:,} CP**")
             field("Placements","\n".join(lines))
-            p=board["official_podium_counts"]
-            field("Leaderboard points",str(p["firsts"]*5+p["seconds"]*3+p["thirds"]))
-    e.set_footer(text="Council pilot • Simulation only • No live awards or promotions")
+    e.set_footer(text="Council Pilot • Simulation only")
     return e
 
 class RankView(discord.ui.View):
