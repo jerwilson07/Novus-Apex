@@ -165,6 +165,12 @@ class ObservationQueue:
     def record(self, event, extra, screenshot, *, now=None):
         now = int(time.time()) if now is None else now
         metadata = dict(event, extra=clean_extra(extra))
+        if event.get("type")=="CHAT":
+            from dink_feed_gate import radiant_chat
+            if not radiant_chat(extra):
+                raise ValueError("Unsupported chat evidence")
+            # Never persist arbitrary chat text, sender names or clan chat.
+            metadata["extra"]={"achievement":"radiant oathplate","evidence":"creation_game_message"}
         identity = json.dumps(metadata, sort_keys=True, separators=(",", ":"))
         # A bounded retry correlation, not a unique in-game event identifier.
         # Include screenshot digest so distinct same-item drops are less likely to collapse.
