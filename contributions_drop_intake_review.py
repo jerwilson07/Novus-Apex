@@ -30,6 +30,12 @@ class IntakeReview:
                 intake_id INTEGER NOT NULL REFERENCES manual_intake(id),revision INTEGER NOT NULL,
                 channel_id INTEGER NOT NULL,message_id INTEGER NOT NULL UNIQUE,bot_id INTEGER NOT NULL,
                 PRIMARY KEY(intake_id,revision))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS manual_intake_delivery_claims (
+                action_id INTEGER PRIMARY KEY REFERENCES manual_intake_review_actions(action_id),
+                state TEXT NOT NULL CHECK(state IN ('sending','unknown')))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS manual_intake_denial_cleanup (
+                action_id INTEGER PRIMARY KEY REFERENCES manual_intake_review_actions(action_id),
+                state TEXT NOT NULL CHECK(state IN ('done')))""")
             db.execute("""CREATE TABLE IF NOT EXISTS manual_intake_private_delivery (
                 action_id INTEGER PRIMARY KEY REFERENCES manual_intake_review_actions(action_id),
                 state TEXT NOT NULL CHECK(state IN ('pending','sent','unavailable')))""")
@@ -153,7 +159,7 @@ class IntakeReview:
             db.row_factory=sqlite3.Row
             rows=db.execute("""SELECT a.action_id,a.intake_id,a.decision,a.reason,i.owner_id
                 FROM manual_intake_private_delivery d JOIN manual_intake_review_actions a USING(action_id)
-                JOIN manual_intake i ON i.id=a.intake_id WHERE d.state='pending'
+                JOIN manual_intake i ON i.id=a.intake_id WHERE d.state='pending' AND NOT EXISTS (SELECT 1 FROM manual_intake_delivery_claims c WHERE c.action_id=d.action_id)
                 ORDER BY a.action_id LIMIT ?""",(limit,)).fetchall()
             return [dict(row) for row in rows]
 
@@ -163,3 +169,40 @@ class IntakeReview:
         with closing(sqlite3.connect(self.intake.path,timeout=15)) as db, db:
             cur=db.execute("UPDATE manual_intake_private_delivery SET state=? WHERE action_id=? AND state='pending'",(state,action_id))
             return cur.rowcount==1
+
+    def claim_notification(self,action_id):
+        if not positive_int(action_id):
+            raise ValueError("Invalid notification identity")
+        with closing(sqlite3.connect(self.intake.path,timeout=15)) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT state FROM manual_intake_private_delivery WHERE action_id=?",(action_id,)).fetchone()
+            if row!=("pending",):
+                return False
+            return db.execute("INSERT OR IGNORE INTO manual_intake_delivery_claims VALUES (?,'sending')",(action_id,)).rowcount==1
+
+    def uncertain_notification(self,action_id):
+        with closing(sqlite3.connect(self.intake.path,timeout=15)) as db,db:
+            return db.execute("UPDATE manual_intake_delivery_claims SET state='unknown' WHERE action_id=? AND state='sending'",(action_id,)).rowcount==1
+
+    def unresolved_notifications(self,limit=50):
+        if not positive_int(limit) or limit>100:
+            raise ValueError("Invalid limit")
+        with closing(sqlite3.connect(self.intake.path,timeout=15)) as db:
+            return db.execute("""SELECT c.action_id,c.state FROM manual_intake_delivery_claims c
+                JOIN manual_intake_private_delivery d USING(action_id)
+                WHERE d.state='pending' ORDER BY c.action_id LIMIT ?""",(limit,)).fetchall()
+
+    def denial_cards(self,limit=50):
+        if not positive_int(limit) or limit>100:
+            raise ValueError("Invalid limit")
+        with closing(sqlite3.connect(self.intake.path,timeout=15)) as db:
+            return db.execute("""SELECT a.action_id,c.channel_id,c.message_id,c.bot_id
+                FROM manual_intake_review_actions a JOIN manual_intake i ON i.id=a.intake_id
+                JOIN manual_intake_cards c ON c.intake_id=a.intake_id AND c.revision=a.evidence_revision
+                WHERE a.decision='deny' AND i.state='denied'
+                AND NOT EXISTS(SELECT 1 FROM manual_intake_denial_cleanup x WHERE x.action_id=a.action_id)
+                ORDER BY a.action_id LIMIT ?""",(limit,)).fetchall()
+
+    def mark_denial_removed(self,action_id):
+        with closing(sqlite3.connect(self.intake.path,timeout=15)) as db,db:
+            return db.execute("INSERT OR IGNORE INTO manual_intake_denial_cleanup VALUES (?,'done')",(action_id,)).rowcount==1
