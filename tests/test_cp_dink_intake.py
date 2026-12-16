@@ -61,3 +61,21 @@ class DinkIntakeTests(unittest.TestCase):
     def test_unknown_guest_held(self):
         self.record(["alice","bob","unknown"])
         self.assertEqual(self.route()["state"],"held")
+
+    def test_resolve_held_with_verified_guest(self):
+        self.record(["alice","bob","unknown"])
+        self.assertEqual(self.route()["state"],"held")
+        args=dict(actor_id=3,staff_ids={3},member_ids=(1,2),guest_names=("unknown",))
+        with self.assertRaises(ValueError):
+            self.router.resolve_held(self.queue,1,20997,self.snapshot,self.catalogue,**(args|{"guest_names":("bob",)}))
+        with self.assertRaises(PermissionError):
+            self.router.resolve_held(self.queue,1,20997,self.snapshot,self.catalogue,**(args|{"staff_ids":set()}))
+        result=self.router.resolve_held(self.queue,1,20997,self.snapshot,self.catalogue,**args)
+        self.assertEqual(result["state"],"staged")
+        claim=self.intake.evidence(result["intake_id"])["claim"]
+        self.assertEqual(claim["party_size"],3)
+        self.assertEqual(claim["guest_count"],1)
+        self.assertEqual(self.route(),result)
+        import sqlite3
+        with sqlite3.connect(self.intake.path) as db:
+            self.assertEqual(db.execute("SELECT actor_id,guests_json FROM dink_party_resolutions").fetchone(),(3,'["unknown"]'))
