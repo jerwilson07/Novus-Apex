@@ -89,9 +89,11 @@ class IntakeReview:
                 db.execute("INSERT INTO manual_intake_private_delivery VALUES (?,'pending')",(action_id,))
             return {"status":"recorded","state":state}
 
-    def add_proof(self,intake_id,*,owner_id,attachment_id,data):
+    def add_proof(self,intake_id,*,owner_id,attachment_id,data,request_action_id=None):
         if not all(positive_int(x) for x in (intake_id,owner_id,attachment_id)):
             raise ValueError("Invalid proof identity")
+        if request_action_id is not None and not positive_int(request_action_id):
+            raise ValueError("Invalid proof request")
         digest=image_digest(data)
         with closing(sqlite3.connect(self.intake.path,timeout=15)) as db, db:
             db.execute("PRAGMA foreign_keys=ON")
@@ -106,6 +108,11 @@ class IntakeReview:
                 return {"status":"already_received","revision":existing[1]}
             if row[1]!="proof_requested":
                 raise ValueError("Additional proof was not requested")
+            if request_action_id is not None:
+                latest=db.execute("""SELECT action_id,decision FROM manual_intake_review_actions
+                    WHERE intake_id=? ORDER BY evidence_revision DESC,created_at DESC LIMIT 1""",(intake_id,)).fetchone()
+                if latest!=(request_action_id,"request_proof"):
+                    raise ValueError("This proof request is no longer current")
             if row[2]==digest or db.execute("SELECT 1 FROM manual_intake_additional_proof WHERE intake_id=? AND digest=?",(intake_id,digest)).fetchone():
                 raise ValueError("Submit new evidence rather than the same screenshot")
             rev=db.execute("SELECT COALESCE(MAX(revision),1)+1 FROM manual_intake_additional_proof WHERE intake_id=?",(intake_id,)).fetchone()[0]
@@ -125,6 +132,19 @@ class IntakeReview:
                 raise ValueError("Additional proof integrity mismatch")
         return {**original,"revision":rows[-1][0] if rows else 1,
                 "additional_proof":[{"revision":rev,"screenshot":data} for rev,_,data in rows]}
+
+    def current_proof_requests(self,*,after=0,limit=100):
+        if type(after) is not int or after<0 or not positive_int(limit) or limit>100:
+            raise ValueError("Invalid cursor")
+        with closing(sqlite3.connect(self.intake.path,timeout=15)) as db:
+            db.row_factory=sqlite3.Row
+            rows=db.execute("""SELECT a.action_id,a.intake_id,i.owner_id
+                FROM manual_intake i JOIN manual_intake_review_actions a ON a.intake_id=i.id
+                WHERE i.state='proof_requested' AND a.decision='request_proof' AND a.action_id>?
+                AND a.evidence_revision=(SELECT COALESCE(MAX(p.revision),1)
+                    FROM manual_intake_additional_proof p WHERE p.intake_id=i.id)
+                ORDER BY a.action_id LIMIT ?""",(after,limit)).fetchall()
+            return [dict(row) for row in rows]
 
     def pending_notifications(self,limit=50):
         if not positive_int(limit) or limit>100:
