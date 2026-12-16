@@ -100,6 +100,9 @@ class ContributionRuntime:
                         break
                     result["intake_restored"].extend(await restore_bound(self.queue,channel,self.bot,after=after,limit=100,staging=self.staging))
                     after=rows[-1][3]
+                if self.staging is not None:
+                    from contributions_staff_controls import restore_staging_views
+                    result["staging_restored"]=await restore_staging_views(self.staging,channel,self.bot)
                 result["final_restored"]=await restore_final_cards(self.ledger,channel,self.bot,
                     snapshot_provider=self.snapshot_provider,policy_provider=self.policies)
                 restore_proof_views(self.review,self.bot,self.proof_loader)
