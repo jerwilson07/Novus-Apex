@@ -83,3 +83,19 @@ class HandoffTests(unittest.IsolatedAsyncioTestCase):
             await self.run_handoff(second)
         self.message.edit.assert_not_awaited()
         self.channel.send.assert_not_awaited()
+
+    async def test_manual_teammate_report_displays_actual_recipient(self):
+        data=screenshot("blue")
+        ident=self.make_intake(109,data,45,129)
+        result=stage_verified_drop(self.review,self.ledger,self.registry,ident,
+            **(self.stage_args|{"recipient":"bob"}))
+        self.key=result["event_key"]
+        self.message.id=45
+        self.attachment.size=len(data)
+        self.attachment.read.return_value=data
+        self.assertEqual(await self.run_handoff(ident),"ready_for_final_review")
+        card=self.ledger.pending_card(45)
+        self.assertEqual(card["allocation"],{1:100,2:100})
+        self.assertEqual(card["original_embed"]["description"],"<@2> received **Twisted bow**")
+        self.assertEqual(self.ledger.drop_valuation(self.key)["recipient_wom_id"],22)
+        self.channel.send.assert_not_awaited()
