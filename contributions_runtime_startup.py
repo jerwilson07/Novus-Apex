@@ -19,6 +19,24 @@ from cp_ledger_preflight import inspect_ledger
 log=logging.getLogger(__name__)
 FLAG="CP_REVIEW_RUNTIME_ENABLED"
 
+class RuntimeLease:
+    """Single draft worker per persistent ledger, including deploy overlap."""
+    def __init__(self,path):
+        import fcntl
+        self.fd=None
+        fd=os.open(path,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BaseException:
+            os.close(fd)
+            raise
+        self.fd=fd
+
+    def close(self):
+        if self.fd is not None:
+            fd,self.fd=self.fd,None
+            os.close(fd)
+
 def config(env,*,root=Path("/data"),require_mount=True):
     if env.get(FLAG)!="true":
         return None
@@ -89,9 +107,12 @@ async def install(bot,environ=None,*,root=Path("/data"),require_mount=True):
     names=["drop"]+(["drop-review"] if settings["exchange"] is not None else [])
     if any(bot.tree.get_command(name,guild=guild) or bot.tree.get_command(name) for name in names):
         raise ValueError("Existing command conflict")
-    session=aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=45),trust_env=False)
+    # Acquire before initializing runtime storage or registering commands.
+    lease=RuntimeLease(settings["root"]/"review-runtime.lock")
+    session=None
     added=[]
     try:
+        session=aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=45),trust_env=False)
         async def snapshot():
             host=settings["host"]
             return await asyncio.to_thread(fetch_membership_https,"https://"+host+"/contributions/membership",
@@ -104,17 +125,28 @@ async def install(bot,environ=None,*,root=Path("/data"),require_mount=True):
             bot.tree.add_command(command,guild=guild)
             added.append(command.name)
         task=asyncio.create_task(run_worker(bot,runtime),name="cp-draft-review")
-        return session,task
+        return session,task,lease
     except BaseException:
-        for name in added:
-            bot.tree.remove_command(name,guild=guild)
-        await session.close()
+        try:
+            for name in added:
+                bot.tree.remove_command(name,guild=guild)
+        finally:
+            try:
+                if session is not None:
+                    await session.close()
+            finally:
+                lease.close()
         raise
 
 async def close(handle):
     if handle is None:
         return
-    session,task=handle
+    session,task,lease=handle
     task.cancel()
-    await asyncio.gather(task,return_exceptions=True)
-    await session.close()
+    try:
+        await asyncio.gather(task,return_exceptions=True)
+    finally:
+        try:
+            await session.close()
+        finally:
+            lease.close()
