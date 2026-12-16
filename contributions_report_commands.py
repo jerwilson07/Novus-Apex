@@ -5,6 +5,7 @@ from discord import app_commands
 from contributions_policy import GUILD_ID
 from contributions_reports import ContributionReports
 from novus_brand_palette import BLUE, CHAMPAGNE
+from novus_emojis import rank_label
 
 def profile_embed(profile):
     embed=discord.Embed(title="NOVUS | Clan Points",colour=discord.Colour(BLUE),
@@ -18,13 +19,13 @@ def profile_embed(profile):
     progress=profile.get("rank_progress")
     if progress and progress.get("status")=="preview" and progress.get("next_rank"):
         req=progress["next_requirements"]
-        lines=[progress["next_rank"].title(),
+        lines=[rank_label(progress["next_rank"]),
                f"CP: {req['points']['current']:,} / {req['points']['required']:,}",
                f"Tenure: {req['tenure']['current']} / {req['tenure']['required']} months"]
         ca=req.get("ca")
         if ca:
-            current=ca["current"].title() if ca["current"] else "Unverified"
-            lines.append(f"CA: {current} / {ca['required'].title()}")
+            current=rank_label(ca["current"])
+            lines.append(f"CA: {current} / {rank_label(ca['required'])}")
         names={"cox_cm":"CoX CM","tob_hm":"ToB HM","toa_expert":"ToA Expert","tfa":"TFA"}
         for key,raid in req.get("raids",{}).items():
             current=raid["current"] if raid["current"] is not None else "?"
@@ -43,7 +44,7 @@ def outstanding_rank_requirements(req):
     ca=req.get("ca")
     if ca and ca.get("met") is not True:
         current=ca.get("current")
-        lines.append(f"• {ca['required'].title()} Combat Achievements ({current.title() if current else 'unverified'})")
+        lines.append(f"• {rank_label(ca['required'],ca=True)} ({rank_label(current,fallback='unverified',ca=True)})")
     names={"cox_cm":"CoX CM","tob_hm":"ToB HM","toa_expert":"ToA Expert","tfa":"TFA"}
     for key,raid in req.get("raids",{}).items():
         if raid.get("remaining")==0:
@@ -61,7 +62,7 @@ def outstanding_rank_requirements(req):
 def rank_embed(profile,*,avatar_url=None):
     """One concise private dashboard. Never present a projected date as guaranteed."""
     def rank_name(value):
-        return value.title() if value else "Awaiting verification"
+        return rank_label(value,fallback="Awaiting verification")
     embed=discord.Embed(title="NOVUS | Rank Progress",colour=discord.Colour(CHAMPAGNE),
         description=f"**{discord.utils.escape_markdown(profile['username'])}**")
     if avatar_url:
@@ -94,7 +95,7 @@ def rank_embed(profile,*,avatar_url=None):
         else:
             lines.append("Pathway awaiting verification")
         lines.append("-# Retroactive credit is lifetime CP only.")
-        embed.add_field(name="Next Rank • Full Membership",value="\n".join(lines),inline=False)
+        embed.add_field(name="Next Rank • Full Membership",value=rank_label("duellist")+"\n"+"\n".join(lines),inline=False)
         outstanding=[]
         if not profile.get("trial_pathway_completed"):
             outstanding.append("• Assigned trial pathway completion" if pathway else "• Trial pathway verification")
