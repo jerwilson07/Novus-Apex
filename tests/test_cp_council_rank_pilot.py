@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace as NS
 from datetime import date
-from cp_council_rank_pilot import allowed,render,validate_document
+from cp_council_rank_pilot import allowed,render,validate_document,estimated_rank_up
 from contributions_policy import GUILD_ID
 from novus_roles import COUNCIL_IDS
 
@@ -27,7 +27,7 @@ class CouncilRankTests(unittest.TestCase):
             self.assertIn("Simulation only",embed.footer.text)
             self.assertTrue(len(embed.fields)>0)
         e=render(p,board,ach,row,None)
-        self.assertIn("3,565 CP",e.fields[2].value)
+        self.assertIn("3,565 CP",e.fields[1].value)
         e=render(p,board,None,row,None)
         self.assertIn("partial",e.fields[2].value)
         self.assertIn("Missing evidence is not zero",e.fields[-1].value)
@@ -46,10 +46,23 @@ class CouncilRankTests(unittest.TestCase):
         self.assertIn("Dizana's Quiver",unlocks.fields[2].value)
         overview=render(p,board,ach,row,None)
         self.assertIn("Inquisitor",overview.fields[0].value)
-        self.assertNotIn("■",overview.fields[-1].value)
+        self.assertNotIn("■",overview.fields[-2].value)
         self.assertIn("▰",overview.fields[-1].value)
         self.assertNotIn("Approved CP",[f.name for f in overview.fields])
         self.assertNotIn("Awarded CP",[f.name for f in overview.fields])
         self.assertIn("Awarded CP",[f.name for f in render(p,board,ach,row,None,"breakdown").fields])
         full=render({**p}, {**board,"cp":2000},ach,row,None)
-        self.assertIn("▰"*10+"  100%",full.fields[-1].value)
+        self.assertIn("▰"*10+"  100%",full.fields[-2].value)
+
+    def test_estimated_rank_up_later_of_pace_and_tenure(self):
+        today=date(2026,12,16)
+        row={"effective_tenure_date":date(2026,8,6)}
+        req={"points":{"remaining":0},"tenure":{"remaining":2,"required":6},"approval_required":False}
+        self.assertEqual(estimated_rank_up(req,{},row,complete=True,today=today),"Feb 6, 2027")
+        req["points"]["remaining"]=600
+        self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=True,today=today),"Feb 6, 2027")
+        self.assertEqual(estimated_rank_up(req,{"weekly_pace":50},row,complete=True,today=today),"Mar 10, 2027")
+        self.assertEqual(estimated_rank_up(req,{},row,complete=True,today=today),"Insufficient recent CP history")
+        self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=False,today=today),"Awaiting complete CP evidence")
+        req["ca"]={"required":"master","current":None,"met":None}
+        self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=True,today=today),"Pending CA / raid KC requirements")
