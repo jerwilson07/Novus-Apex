@@ -66,7 +66,20 @@ def stage_verified_drop(review,ledger,registry,intake_id,*,attestor_id,staff_ids
     recipient_record=next((p for p in members if normalize_rsn(p.rsn)==recipient_name),None)
     if recipient_record is None:
         raise ValueError("Verified eligible drop recipient required")
-    source=source_ref("manual",intake_id,entry.item_id)
+    return stage_canonical_drop(ledger,registry,source_ref("manual",intake_id,entry.item_id),
+        owner=owner,entry=entry,quote=quote,recipient_record=recipient_record,recipient_name=recipient_name,
+        party=party,occurred=occurred,attestor_id=attestor_id,staff_ids=staff_ids,
+        evidence_ref=f"manual-drop:{intake_id}:{expected_revision}:{digest}",
+        distinct_reviewed=distinct_reviewed,same_event_key=same_event_key)
+
+def stage_canonical_drop(ledger,registry,source,*,owner,entry,quote,recipient_record,recipient_name,
+                         party,occurred,attestor_id,staff_ids,evidence_ref,
+                         distinct_reviewed=False,same_event_key=None,quantity=1):
+    """Common scoring implementation; callers MUST independently verify source,
+    membership, actual participants, acquisition time and canonical item first.
+    """
+    if not positive_int(quantity) or quantity!=1:
+        raise ValueError("One independently verified drop per canonical event")
     with ledger.transaction() as db:
         prior=db.execute("SELECT event_key FROM canonical_drop_sources WHERE source_ref=?",(source,)).fetchone()
         existing=db.execute("SELECT state FROM reviewed_submissions WHERE event_key=?",(prior[0],)).fetchone() if prior else None
@@ -76,7 +89,7 @@ def stage_verified_drop(review,ledger,registry,intake_id,*,attestor_id,staff_ids
         now=int(datetime.now(timezone.utc).timestamp())
         if not isinstance(quote,Quote) or any(not positive_int(t) or not 0<=now-t<=86400 for t in (quote.high_time,quote.low_time)):
             raise ValueError("Fresh independent Wiki quote required")
-        allocation=preview_drop(entry,quote,1,recipient_name,party,verified_party=True)
+        allocation=preview_drop(entry,quote,quantity,recipient_name,party,verified_party=True)
         if allocation["status"]!="preview" or not allocation["awards"]:
             raise ValueError("Drop has no eligible CP allocation")
     reservation=registry.reserve(source,item_id=entry.item_id,recipient_wom_id=recipient_record.identity.wom_id,
@@ -92,7 +105,6 @@ def stage_verified_drop(review,ledger,registry,intake_id,*,attestor_id,staff_ids
         return {"event_key":key,"status":"awaiting_original_proposal","awards":{}}
     config=load_draft()
     policy=config["version"]
-    evidence_ref=f"manual-drop:{intake_id}:{expected_revision}:{digest}"
     awards=allocation["awards"]
     record={"policy_version":policy,"evidence_ref":evidence_ref,"item_id":entry.item_id,
             "effective_gp":allocation["effective_gp"],"point_pool":allocation["point_pool"],
