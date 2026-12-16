@@ -36,3 +36,16 @@ class FeedGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             decode_notification(b'{"type":"LOOT","type":"PET"}')
         self.assertEqual(decode_notification(json.dumps(payload()).encode()),payload())
+
+    def test_radiant_game_message_only(self):
+        from dink_feed_gate import RADIANT_MESSAGE
+        p=payload(kind="CHAT")
+        p["extra"]={"type":"GAMEMESSAGE","message":RADIANT_MESSAGE}
+        event=admit(p,snapshot(),hash_key=KEY,now=1000)
+        self.assertEqual(event["type"],"CHAT")
+        self.assertEqual(event["status"],"membership_matched_unverified_origin")
+        for kind in ("PUBLICCHAT","CLAN_CHAT","PRIVATECHAT","UNKNOWN"):
+            p["extra"]["type"]=kind
+            self.assertIsNone(admit(p,snapshot(),hash_key=KEY,now=1000))
+        p["extra"]={"type":"GAMEMESSAGE","message":"Unrelated game message"}
+        self.assertIsNone(admit(p,snapshot(),hash_key=KEY,now=1000))
