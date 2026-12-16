@@ -8,8 +8,14 @@ from novus_config import GUILD_ID
 
 GROUP_ID = 25802
 DROPS_CHANNEL_ID = 1532827868155871342
-ALLOWED_TYPES = frozenset(("LOOT", "PET", "COLLECTION", "COMBAT_ACHIEVEMENT", "CLUE", "PLAYER_KILL"))
+ALLOWED_TYPES = frozenset(("LOOT", "PET", "COLLECTION", "COMBAT_ACHIEVEMENT", "CLUE", "PLAYER_KILL", "CHAT"))
 MAX_JSON = 256 * 1024
+RADIANT_MESSAGE = "The sigil violently draws power from the runes, sending a burst of blue flame out and peeling back the old darkened metal."
+
+def radiant_chat(extra):
+    return (isinstance(extra,dict) and extra.get("type") in ("GAMEMESSAGE","ENGINE","SPAM")
+            and extra.get("message")==RADIANT_MESSAGE)
+
 
 def rsn(value):
     if not isinstance(value, str):
@@ -68,6 +74,8 @@ def admit(payload, snapshot, *, hash_key, now=None):
         raise ValueError("Invalid notification")
     kind = payload.get("type")
     if kind not in ALLOWED_TYPES or payload.get("seasonalWorld") is not False:
+        return None
+    if kind=="CHAT" and not radiant_chat(payload.get("extra")):
         return None
     name = rsn(payload.get("playerName"))
     index = membership_index(snapshot, now=now)
