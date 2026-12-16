@@ -43,12 +43,10 @@ class RosterSelection:
             people.append(Participant(snapshot.account_names[wid],identity))
         return tuple(people)
 
-async def estimate_selection(draft,selection,people,valuation_provider,*,distribution="split"):
+async def estimate_selection(draft,selection,people,valuation_provider):
     """A hypothetical CP estimate; selected names/counts are not drop proof."""
     if not selection.eligible_size:
         return {"status":"insufficient_clan_participants","awards":{}}
-    if distribution=="ffa":
-        return {"status":"ffa_review_required","awards":{}}
     if valuation_provider is None:
         return None
     try:
@@ -91,7 +89,6 @@ class InteractiveRosterView(discord.ui.View):
         self.draft=draft
         self.snapshot_provider=snapshot_provider
         self.valuation_provider=valuation_provider
-        self.distribution="split"
         self.selection=RosterSelection(draft.owner_id)
         self.lock=asyncio.Lock()
         attach_submission_guidance(self,owner_id=draft.owner_id,kind=kind,pinned_message_id=pinned_message_id)
@@ -102,7 +99,7 @@ class InteractiveRosterView(discord.ui.View):
             return True
         await interaction.response.send_message("This submission is not available to you.",ephemeral=True)
         return False
-    async def change(self,interaction,*,member_ids=None,guest_count=None,distribution=None):
+    async def change(self,interaction,*,member_ids=None,guest_count=None):
         if not await self.interaction_check(interaction):
             return
         await interaction.response.defer(ephemeral=True)
@@ -116,20 +113,12 @@ class InteractiveRosterView(discord.ui.View):
                     self.selection.guest_count if guest_count is None else guest_count)
                 snapshot=await asyncio.wait_for(self.snapshot_provider(),timeout=10)
                 people=candidate.resolve(snapshot)
-                mode=self.distribution if distribution is None else distribution
-                if mode not in ("split","ffa"):
-                    raise ValueError("Invalid distribution")
-                if candidate.size==1:
-                    mode="split"
-                allocation=await estimate_selection(self.draft,candidate,people,self.valuation_provider,distribution=mode)
+                allocation=await estimate_selection(self.draft,candidate,people,self.valuation_provider)
             except Exception:
                 await interaction.followup.send("Unable to verify this party. Select eligible Novus members and check the guest count.",ephemeral=True)
                 return
             self.selection=candidate
-            self.distribution=mode
-            self.distribution_button.label="Distribution: "+mode.upper()
             embed=preview_embed(self.draft,team_size=candidate.size,member_count=len(people),allocation=allocation)
-            embed.add_field(name="Distribution",value="Split" if mode=="split" else "FFA • unanimous agreement proof required; CP pending review",inline=False)
             embed.add_field(name="Selected Novus participants",value=", ".join(p.rsn for p in people),inline=False)
             embed.add_field(name="Additional guests",value=str(candidate.guest_count),inline=False)
             embed.add_field(name="Proof",value="Staff must verify the actual roster and drop recipient.",inline=False)
@@ -140,9 +129,6 @@ class InteractiveRosterView(discord.ui.View):
     @discord.ui.button(label="Guests",style=discord.ButtonStyle.secondary,custom_id="novus:drop:guests")
     async def guests(self,interaction,button):
         await interaction.response.send_modal(GuestModal(self))
-    @discord.ui.button(label="Distribution: SPLIT",style=discord.ButtonStyle.secondary,custom_id="novus:drop:distribution")
-    async def distribution_button(self,interaction,button):
-        await self.change(interaction,distribution="ffa" if self.distribution=="split" else "split")
     @discord.ui.button(label="Cancel",style=discord.ButtonStyle.secondary,custom_id="novus:drop:cancel")
     async def cancel(self,interaction,button):
         await interaction.response.defer(ephemeral=True)
