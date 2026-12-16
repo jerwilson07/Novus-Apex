@@ -18,6 +18,30 @@ def check_thread(thread,thread_id):
         thread.type!=discord.ChannelType.private_thread):
         raise ValueError("Configured private proof archive thread under drops required")
 
+async def check_access(thread,bot,thread_id):
+    """Refuse evidence delivery unless explicit private-thread membership is staff-only.
+
+    Discord administrators and users with Manage Threads may still have platform
+    access; their parent-channel permissions require a separate live audit.
+    """
+    from novus_roles import STAFF_IDS
+    check_thread(thread,thread_id)
+    if bot.user is None or thread.locked or thread.invitable is not False:
+        raise ValueError("Proof archive must be non-invitable and unlocked")
+    members=await thread.fetch_members()
+    # Reject potentially truncated lists rather than guessing who has access.
+    if len(members)>=100:
+        raise ValueError("Archive thread membership requires reconciliation")
+    for entry in members:
+        did=entry.id
+        if not positive_int(did):
+            raise ValueError("Unverified archive member")
+        if did==bot.user.id:
+            continue
+        member=await thread.guild.fetch_member(did)
+        if member.id!=did or member.bot or not any(r.id in STAFF_IDS for r in member.roles):
+            raise ValueError("Non-staff archive member")
+
 class ThreadArchive:
     def __init__(self,ledger,review):
         self.ledger=ledger
@@ -124,7 +148,7 @@ class ThreadArchive:
         return statuses
 
     async def run(self,thread,bot,thread_id,limit=50):
-        check_thread(thread,thread_id)
+        await check_access(thread,bot,thread_id)
         after=""
         results=[]
         while True:
