@@ -150,7 +150,7 @@ def dink_claim(snapshot,metadata,*,item_id,now):
 
 
 def queue_verified_claim(ledger,claim,evidence,snapshot,*,verified_encounter,attestor_id,
-                         staff_ids,latest_prices,now,launch_at):
+                         staff_ids,latest_prices,now,launch_at,before_submit=None):
     """Both transports enter the identical pending-review queue and event key.
 
     The trusted caller separately verifies the claimed event, party and proof,
@@ -178,7 +178,7 @@ def queue_verified_claim(ledger,claim,evidence,snapshot,*,verified_encounter,att
         return queue_catalogued_drop(ledger,claim.observation(),evidence,snapshot,
             source_group=claim.item.source_group,verified_encounter=verified_encounter,
             attestor_id=attestor_id,staff_ids=staff_ids,latest_prices=latest_prices,now=now,
-            launch_at=launch_at)
+            launch_at=launch_at,before_submit=before_submit)
     except ValueError as exc:
         if str(exc) in ("Conflicting duplicate evidence","Conflicting source attestor",
                         "Conflicting drop valuation evidence"):
