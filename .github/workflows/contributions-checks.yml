@@ -8,6 +8,12 @@ on:
       - 'contributions_ranking_draft.json'
       - 'tests/test_contributions*.py'
       - 'dink_feed_*.py'
+      - 'dink_observation_*.py'
+      - 'dink_pilot_runtime.py'
+      - 'tests/test_dink_observation_export.py'
+      - 'tests/test_dink_pilot_runtime.py'
+      - 'Dockerfile'
+      - 'Dockerfile.dink'
       - 'tests/test_dink_feed_ingress.py'
       - '.github/workflows/contributions-checks.yml'
 permissions:
@@ -24,3 +30,5 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_contributions*.py'
 
       - run: python -m unittest discover -s tests -p 'test_dink_feed_ingress.py'
+      - run: python -m unittest discover -s tests -p 'test_dink_observation_export.py'
+      - run: python -m unittest discover -s tests -p 'test_dink_pilot_runtime.py'
