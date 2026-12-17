@@ -34,7 +34,7 @@ class LaunchBoundaries(unittest.TestCase):
         for party in ([self.owner,self.guest], [self.owner,self.member,self.guest,self.guest2]):
             self.assertEqual(self.drop(100_000_000, party=party)["status"], "ineligible_party")
             self.assertEqual(self.drop(100_000_000, party=party)["awards"], {})
-        self.assertEqual(self.drop(5_000_000, party=[self.owner,self.member])["awards"], {10: 3,20: 2})
+        self.assertEqual(self.drop(5_000_000, party=[self.owner,self.member])["awards"], {10: 3,20: 3})
 
     def test_trial_boundary_and_no_cp_cost(self):
         for points, completed, status in [(299,True,"not_eligible"), (300,False,"not_eligible"),

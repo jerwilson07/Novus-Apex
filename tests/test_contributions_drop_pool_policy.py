@@ -21,10 +21,14 @@ class DropPoolPolicyTests(unittest.TestCase):
         result=self.preview(300000000,3,2)
         self.assertEqual(result['team_size'],2)
         self.assertEqual(result['awards'],{100:150,101:150})
-    def test_round_once_and_recipient_remainder(self):
-        self.assertEqual(self.preview(5000000,2,2)["awards"],{100:3,101:2})
-        self.assertEqual(self.preview(3000000,2,2)["awards"],{100:2})
+    def test_round_per_person_after_split(self):
+        self.assertEqual(self.preview(5000000,2,2)["awards"],{100:3,101:3})
+        self.assertEqual(self.preview(3000000,2,2)["awards"],{100:2,101:2})
         self.assertEqual(self.preview(990000,1,1)["awards"],{})
+        self.assertEqual(self.preview(37_100_000,1,1)["awards"],{100:37})
+        self.assertEqual(self.preview(500_000,1,1)["awards"],{})
+        self.assertEqual(self.preview(37_100_000,2,2)["awards"],{100:19,101:19})
+        self.assertEqual(self.preview(1_000_000,3,3)["awards"],{})
     def test_reject_conflicting_cap_semantics(self):
         config=load_draft()
         config["drop"]["cap_scope"]="whole_drop_before_split"

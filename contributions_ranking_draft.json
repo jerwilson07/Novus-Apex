@@ -36,8 +36,7 @@
       "denial_award_points": 0
     },
     "cap_scope": "per_eligible_person_after_split",
-    "rounding": "half_up_total_pool_once",
-    "remainder_order": "recipient_then_eligible_discord_id",
+    "rounding": "half_up_per_person_after_split",
     "minimum_effective_gp": 1000000,
     "minimum_award_scope": "individual_after_split",
     "maximum_points_per_person_per_drop": 250

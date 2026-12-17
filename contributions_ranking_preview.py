@@ -39,8 +39,7 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     rules=config["drop"]
     unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_person_per_drop"))
     if (rules.get("cap_scope")!="per_eligible_person_after_split"
-            or rules.get("rounding")!="half_up_total_pool_once"
-            or rules.get("remainder_order")!="recipient_then_eligible_discord_id"
+            or rules.get("rounding")!="half_up_per_person_after_split"
             or rules.get("minimum_award_scope")!="individual_after_split"
             or not positive_int(rules.get("minimum_effective_gp"))):
         raise ValueError("Unsupported drop allocation policy")
@@ -84,19 +83,16 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     gp=value_entry(entry,quote)
     if gp is None:
         return {"status":"missing_valuation","awards":{}}
-    # Round the total GP-derived pool once, split, then cap each eligible owner.
-    # Guests are excluded from the CP denominator. Whole-point
-    # remainders go first to the recipient, then stable Discord IDs.
-    # The individual item's effective valuation must clear the threshold;
-    # a stack of individually ineligible items cannot qualify by aggregation.
-    pool=(2*gp*quantity+unit)//(2*unit) if gp>=rules["minimum_effective_gp"] else 0
-    base,remainder=divmod(pool,len(ids))
-    ordered=[owner.identity.discord_id]+sorted(ids-{owner.identity.discord_id})
-    awards={}
-    for index,did in enumerate(ordered):
-        points=min(cap,base+int(index<remainder))
-        if points>=minimum:
-            awards[did]=points
+    # Each item's unit valuation must clear the threshold independently.
+    # Split the exact eligible GP value among clan members (guests excluded),
+    # round each share half up with integer arithmetic, then cap per person.
+    # The diagnostic point_pool is the rounded unsplit value, not the sum of
+    # awarded CP: independently rounded shares may not sum to that value.
+    eligible_gp=gp*quantity if gp>=rules["minimum_effective_gp"] else 0
+    pool=(2*eligible_gp+unit)//(2*unit)
+    denominator=unit*len(ids)
+    points=min(cap,(2*eligible_gp+denominator)//(2*denominator))
+    awards={did:points for did in sorted(ids) if points>=minimum}
     return {"status":"preview","effective_gp":gp*quantity,"team_size":len(ids),
             "point_pool":pool,"per_person_cap":cap,"awards":awards}
 

@@ -56,12 +56,25 @@ class IngressTests(AioHTTPTestCase):
             for _ in range(2):
                 response = await self.client.post("/dink?token="+TOKEN, json=payload())
                 self.assertEqual(response.status, 204)
-        self.assertEqual([r.getMessage() for r in captured.records], [
-            "Dink pilot observation stored screenshot=False",
-            "Dink pilot duplicate suppressed",
-        ])
-        for secret in (TOKEN, "fixture-account-hash", "Elysian sigil", "Active", "@everyone"):
+        lines = [r.getMessage() for r in captured.records]
+        self.assertEqual(lines[0], "Dink pilot observation stored screenshot=False")
+        self.assertEqual(lines[2], "Dink pilot duplicate suppressed")
+        diagnostic = json.loads(lines[1].removeprefix("Dink loot diagnostic "))
+        self.assertEqual(diagnostic, {"rsn":"active","item_id":12817,"item":"Elysian sigil",
+            "quantity":1,"reported_unit_gp":12345,"reported_1m_threshold":False,
+            "outcome":"observed","cp_status":"observation_only"})
+        for secret in (TOKEN, "fixture-account-hash", "@everyone", "private"):
             self.assertNotIn(secret, " ".join(captured.output))
+
+    async def test_loot_diagnostics_do_not_leak_token_in_item_name(self):
+        p = payload()
+        p["extra"]["items"][0]["name"] = TOKEN
+        with self.assertLogs("novus.dink.pilot", level="INFO") as captured:
+            response = await self.client.post("/dink?token="+TOKEN, json=p)
+            self.assertEqual(response.status,204)
+        diagnostic = json.loads(captured.records[1].getMessage().removeprefix("Dink loot diagnostic "))
+        self.assertIsNone(diagnostic["item"])
+        self.assertNotIn(TOKEN, " ".join(captured.output))
 
     async def test_token_cannot_impersonate_another_active_account(self):
         self.snapshot["accounts"].append({"rsn":"other","wom_id":2})

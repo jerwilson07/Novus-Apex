@@ -2,6 +2,7 @@
 import logging
 import os
 import re
+import sys
 from pathlib import Path
 from aiohttp import web
 from dink_membership_client import registry_loader
@@ -73,7 +74,7 @@ if __name__=="__main__":
     # Emit only explicitly sanitized pilot outcome records; keep HTTP access logs off.
     logger = logging.getLogger("novus.dink.pilot")
     logger.setLevel(logging.INFO)
-    logger.addHandler(logging.StreamHandler())
+    logger.addHandler(logging.StreamHandler(sys.stdout))
     logger.propagate = False
     backup_logger = logging.getLogger("novus.backup")
     backup_logger.setLevel(logging.INFO)

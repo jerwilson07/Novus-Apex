@@ -208,7 +208,7 @@ class RankingSystemTests(unittest.TestCase):
         self.assertEqual(preview_drop(entry,quote,1,"Vecs",team)["status"],"needs_review")
         self.assertEqual(preview_drop(entry,quote,1,"Vecs",team+[Participant("Unknown",None)],verified_party=True)["status"],"needs_review")
 
-    def test_individual_drop_cap_and_remainder(self):
+    def test_individual_drop_cap_and_rounding(self):
         from contributions_ranking_preview import Participant,preview_drop
         from contributions_valuation import CatalogueEntry,Quote
         entry=CatalogueEntry(123,"fixture")
@@ -228,9 +228,9 @@ class RankingSystemTests(unittest.TestCase):
         from contributions_valuation import CatalogueEntry,Quote
         team=[Participant("Vecs",IDENTITY),Participant("Member2",VerifiedIdentity(MEMBER+1,457,True))]
         result=preview_drop(CatalogueEntry(123,"fixture",minimum_gp=15000000),Quote(123,1000000,1000,1000),1,"Vecs",team,verified_party=True)
-        self.assertEqual(result["awards"],{MEMBER:8,MEMBER+1:7})
+        self.assertEqual(result["awards"],{MEMBER:8,MEMBER+1:8})
         self.assertEqual(preview_drop(CatalogueEntry(123,"fixture",fixed_points=100),None,1,"Vecs",team,verified_party=True)["awards"],{MEMBER:100})
-        self.assertEqual(preview_drop(CatalogueEntry(123,"fixture"),Quote(123,2000000,1000,1000),1,"Vecs",team,verified_party=True)["awards"],{})
+        self.assertEqual(preview_drop(CatalogueEntry(123,"fixture"),Quote(123,2000000,1000,1000),1,"Vecs",team,verified_party=True)["awards"],{MEMBER:1,MEMBER+1:1})
 
     def test_prestige_requires_review(self):
         from contributions_ranking_preview import load_draft,preview_rank
