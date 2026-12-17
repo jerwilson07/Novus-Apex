@@ -51,9 +51,17 @@ async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,ra
             or event.end_time is None or utc(event.end_time)>now or utc(event.start_time)>=utc(event.end_time)):
         raise ValueError("Completed Novus scheduled event required")
     description=(event.description or "").splitlines()
-    geotw=bool(description and re.fullmatch(r"GEOTW week \d{4}-\d{2}-\d{2}",description[0]))
-    if geotw and (event.creator_id!=raider_bot_id or not event.name.startswith("Novus | ")
-                  or event.location!="OSRS | W346"):
+    legacy_geotw=bool(description and re.fullmatch(r"GEOTW week \d{4}-\d{2}-\d{2}",description[0]))
+    titled_geotw=event.name=="Group Event of the Week"
+    geotw=legacy_geotw or titled_geotw
+    # Raider's new display removes the machine-readable week line; its exact
+    # title, activity heading, host and trusted creator still distinguish it.
+    # A malformed reserved title must not fall through to ordinary event credit.
+    valid_new=(titled_geotw and bool(description)
+               and bool(re.fullmatch(r"(?:<a?:[A-Za-z0-9_]+:\d+> )?\*\*[^*\n]{1,100}\*\*",description[0]))
+               and any(re.fullmatch(r"\*\*Host:\*\* <@!?\d{1,20}>",line) for line in description[1:]))
+    if geotw and (event.creator_id!=raider_bot_id or event.location!="OSRS | W346"
+                  or not (valid_new or (legacy_geotw and event.name.startswith("Novus | ")))):
         raise ValueError("GEOTW marker does not match existing Raider workflow")
     if not geotw:
         # A standard event needs an authorized staff or trusted bot creator.
@@ -101,3 +109,4 @@ async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,ra
             proof_ref,True,True,attestor_id=reviewer.id),snapshot,now=epoch,launch_at=launch_at)
         queued.append(result)
     return {"status":"preview","queued":queued,"held":held}
+
