@@ -39,7 +39,10 @@ class CataloguedDropTests(unittest.TestCase):
         value=self.ledger.drop_valuation(key)
         self.assertEqual(value["effective_gp"],1000000000)
         self.assertEqual(value["point_pool"],1000)
-        self.assertEqual(value["team_size"],3)
+        self.assertEqual(value["team_size"],2)
+        self.assertEqual(value["encounter_team_size"],3)
+        self.assertEqual(value["clan_party"],[["main",11,1],["trial",12,2]])
+        self.assertEqual(len(value["party"]),3)
         self.assertEqual(value["awards"],[[11,250],[12,250]])
         self.assertEqual(self.queue(),first)
         self.assertEqual(self.ledger.totals(11)["points"],0)
@@ -69,12 +72,15 @@ class CataloguedDropTests(unittest.TestCase):
 
     def test_dt2_components_use_actual_completed_item_quotes(self):
         from contributions_component_preview import VESTIGES,AXE_COMPONENTS,AXE_ID
+        from contributions_catalogue_review import DT2_COMPONENTS
         for item,completed,price,expected in [
                 *[(v,r,120000000,115000000) for v,r in VESTIGES.items()],
                 *[(v,AXE_ID,400000000,100000000) for v in AXE_COMPONENTS],
                 (28285,VESTIGES[28285],20000000,50000000)]:
             with self.subTest(item=item,price=price):
-                source="Verified DT2 encounter"
+                source=DT2_COMPONENTS[item][0]
+                if source.startswith("The "):
+                    source=source.removeprefix("The ")
                 e=replace(self.evidence,event_id=f"component-{item}-{price}",source=source,item_id=item,
                           party=(("main",1),))
                 obs=dict(self.obs,source=source,items=[{"id":item,"quantity":1}],party=["main"],reported_team_size=1)
@@ -90,4 +96,17 @@ class CataloguedDropTests(unittest.TestCase):
                 self.assertEqual(self.queue(observation=obs,evidence=e,source_group="dt2",latest_prices=prices),result)
                 self.assertEqual(self.queue(observation=obs,evidence=e,source_group="dt2",latest_prices={})["status"],"needs_review")
                 self.assertEqual(self.queue(observation=obs,evidence=e,source_group="cox",latest_prices=prices)["status"],"needs_review")
+                wrong=replace(e,source="Wintertodt")
+                self.assertEqual(self.queue(observation=dict(obs,source=wrong.source),evidence=wrong,
+                                            source_group="dt2",latest_prices=prices)["status"],"needs_review")
         self.assertEqual(self.ledger.totals(11)["points"],0)
+
+    def test_eligible_clan_share_and_private_guest_count(self):
+        prices={"data":{"20997":{"high":300000000,"low":300000000,"highTime":999,"lowTime":998}}}
+        result=self.queue(latest_prices=prices)
+        self.assertEqual(result["awards"],{11:150,12:150})
+        record=self.ledger.drop_valuation(result["event_key"])
+        self.assertEqual(record["team_size"],2)
+        self.assertEqual(record["encounter_team_size"],3)
+        self.assertNotIn("guest",[row[0] for row in record["clan_party"]])
+
