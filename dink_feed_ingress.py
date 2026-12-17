@@ -7,6 +7,7 @@ import logging
 import re
 import sqlite3
 import time
+import uuid
 from contextlib import closing
 from collections import deque
 from email import policy
@@ -211,6 +212,16 @@ class ObservationQueue:
                 metadata TEXT NOT NULL, screenshot BLOB, status TEXT NOT NULL
                 CHECK(status='observation_only'))""")
             db.execute("CREATE INDEX IF NOT EXISTS observations_replay ON observations(fingerprint,received)")
+            # SQLite INTEGER PRIMARY KEY may reuse a deleted highest value.
+            # Persist a stream identity and monotonic high-water mark before
+            # enabling any cross-volume cursor. Existing observations remain.
+            db.execute("""CREATE TABLE IF NOT EXISTS observation_stream (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), stream_id TEXT NOT NULL,
+                last_id INTEGER NOT NULL CHECK(last_id>=0))""")
+            db.execute("""INSERT OR IGNORE INTO observation_stream(singleton,stream_id,last_id)
+                SELECT 1,?,COALESCE(MAX(id),0) FROM observations""",(uuid.uuid4().hex,))
+            db.execute("""UPDATE observation_stream SET last_id=MAX(last_id,
+                (SELECT COALESCE(MAX(id),0) FROM observations)) WHERE singleton=1""")
 
     def record(self, event, extra, screenshot, *, now=None):
         now = int(time.time()) if now is None else now
@@ -235,8 +246,13 @@ class ObservationQueue:
             count, size = db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(metadata)+COALESCE(LENGTH(screenshot),0)),0) FROM observations").fetchone()
             if count >= MAX_QUEUE_ROWS or size+len(identity.encode())+len(screenshot or b"") > MAX_QUEUE_BYTES:
                 raise OverflowError("Observation queue full")
-            db.execute("INSERT INTO observations(fingerprint,received,metadata,screenshot,status) VALUES (?,?,?,?,'observation_only')",
-                       (fingerprint, now, identity, screenshot))
+            last_id=db.execute("SELECT last_id FROM observation_stream WHERE singleton=1").fetchone()[0]
+            if type(last_id) is not int or not 0<=last_id<2**63-1:
+                raise OverflowError("Observation sequence unavailable")
+            next_id=last_id+1
+            db.execute("INSERT INTO observations(id,fingerprint,received,metadata,screenshot,status) VALUES (?,?,?,?,?,'observation_only')",
+                       (next_id,fingerprint, now, identity, screenshot))
+            db.execute("UPDATE observation_stream SET last_id=? WHERE singleton=1",(next_id,))
             return "observed"
 
 def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
