@@ -36,8 +36,15 @@ class VerifiedDropEvidence:
     claimed_reward: bool
     membership_at_event_verified: bool
 
+def canonical_drop_key(event_id,item_id):
+    event_id=identifier(event_id,120,"canonical event")
+    if not positive_int(item_id):
+        raise ValueError("Invalid item")
+    return "drop:"+hashlib.sha256(event_id.encode()).hexdigest()+":"+str(item_id)
+
+
 def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
-                     now, launch_at, category="drops", _catalogue_attestor=None, _catalogue_group=None):
+                     now, launch_at, category="drops", _catalogue_attestor=None, _catalogue_group=None, _before_submit=None):
     """Queue one verified item for offline staff review; never credit points."""
     if not isinstance(ledger, ReviewLedger):
         raise TypeError("Review ledger required")
@@ -124,7 +131,7 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
     if not preview["awards"]:
         return {"status": "below_minimum", "awards": {}}
     # Stable across transport and name changes; item ID separates distinct loot.
-    key = "drop:" + hashlib.sha256(event_id.encode()).hexdigest() + ":" + str(entry.item_id)
+    key = canonical_drop_key(event_id,entry.item_id)
     record=None
     if _catalogue_attestor is not None:
         if _catalogue_attestor==recipient.discord_id or _catalogue_attestor in preview["awards"] or any(
@@ -150,6 +157,10 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
                 "party":[[p.rsn,p.identity.discord_id if p.identity else None,
                           p.identity.wom_id if p.identity else None] for p in sorted(participants,key=lambda p:p.rsn)],
                 "awards":[list(row) for row in sorted(preview["awards"].items())]}
+    if _before_submit is not None:
+        if record is None or not callable(_before_submit):
+            raise ValueError("Independent catalogue attestation retention required")
+        _before_submit(key,record)
     state = ledger.submit(key, recipient.discord_id, category, occurred, preview["awards"],
                           config["version"], proof,attestor_id=_catalogue_attestor,drop_valuation=record)
     return {"status": state, "event_key": key, "awards": preview["awards"],
@@ -157,7 +168,7 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
 
 
 def queue_catalogued_drop(ledger,observation,evidence,snapshot,*,source_group,verified_encounter,
-                           attestor_id,staff_ids,latest_prices,now,launch_at):
+                           attestor_id,staff_ids,latest_prices,now,launch_at,before_submit=None):
     """Trusted offline adapter: exact catalogue lookup, independent staff, Wiki quote.
 
     The caller authenticates the attestor and actual encounter. This function
@@ -183,7 +194,7 @@ def queue_catalogued_drop(ledger,observation,evidence,snapshot,*,source_group,ve
         return {"status":"needs_review","reason":"valuation unavailable or stale","awards":{}}
     return queue_draft_drop(ledger,observation,evidence,snapshot,resolved["entry"],quote,
                             now=now,launch_at=launch_at,_catalogue_attestor=attestor_id,
-                            _catalogue_group=source_group)
+                            _catalogue_group=source_group,_before_submit=before_submit)
 
 
 async def queue_catalogued_drop_cached(ledger,observation,evidence,snapshot,*,price_cache,
