@@ -162,7 +162,7 @@ def preview_catalogue_entry(source_group,item_id,*,verified_encounter=False,enco
         if rule["bot_floor_m"]*1_000_000 != component["minimum_gp"]:
             return {"status":"floor_unresolved","entry":None}
         return {"status":"draft_preview","entry":CatalogueEntry(
-            item_id,component["encounter"],minimum_gp=component["minimum_gp"],
+            item_id,encounter_name,minimum_gp=component["minimum_gp"],
             completed_item_id=component["completed_item_id"],
             component_share=Fraction(component["component_share_numerator"],component["component_share_denominator"]),
             component_deduction_gp=component["deduction_gp"]),

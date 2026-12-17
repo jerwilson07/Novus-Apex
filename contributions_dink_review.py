@@ -13,16 +13,12 @@ from contributions_ranking_preview import Participant, load_draft, preview_drop
 from contributions_review_ledger import ReviewLedger, identifier, text
 from contributions_valuation import CatalogueEntry, Quote, quote_from_latest, WIKI_BASE
 from contributions_catalogue_review import preview_catalogue_entry
-from contributions_component_preview import dt2_component_entry
 
 def resolve_drop_entry(source_group,item_id,*,verified_encounter,encounter_name):
-    resolved=preview_catalogue_entry(source_group,item_id,verified_encounter=verified_encounter,
-        encounter_name=encounter_name)
-    if resolved["status"]=="component_valuation_unresolved" and source_group=="dt2":
-        entry=dt2_component_entry(item_id,encounter_name)
-        if entry is not None:
-            return {"status":"draft_component_preview","entry":entry}
-    return resolved
+    # A held or mismatched catalogue entry must never fall back to another
+    # draft conversion. This is the single item/encounter valuation authority.
+    return preview_catalogue_entry(source_group,item_id,verified_encounter=verified_encounter,
+                                   encounter_name=encounter_name)
 
 @dataclass(frozen=True)
 class VerifiedDropEvidence:
@@ -72,7 +68,9 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
     if not isinstance(items, list):
         return hold("missing items")
     matches = [row for row in items if isinstance(row, dict) and row.get("id") == evidence.item_id]
-    if len(matches) != 1 or matches[0].get("quantity") != evidence.quantity:
+    if (len(matches) != 1 or not positive_int(matches[0].get("id"))
+            or not positive_int(matches[0].get("quantity"))
+            or matches[0]["quantity"] != evidence.quantity):
         return hold("item evidence mismatch")
     recipient = snapshot.identity(evidence.recipient_wom_id, now=now)
     if recipient is None or not recipient.eligible_for_cp():
@@ -144,7 +142,10 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
                      "deduction_gp":entry.component_deduction_gp}
                     if entry.completed_item_id is not None else None),"quote":{"source":WIKI_BASE+"/latest","item_id":quote.item_id,
                 "gp":quote.gp,"high_time":quote.high_time,"low_time":quote.low_time},
-                "effective_gp":preview["effective_gp"],"team_size":len(participants),
+                "effective_gp":preview["effective_gp"],"team_size":preview["team_size"],
+                "encounter_team_size":len(participants),
+                "clan_party":[[p.rsn,p.identity.discord_id,p.identity.wom_id]
+                              for p in sorted(participants,key=lambda p:p.rsn) if p.identity is not None],
                 "point_pool":preview["point_pool"],"per_person_cap":preview["per_person_cap"],
                 "party":[[p.rsn,p.identity.discord_id if p.identity else None,
                           p.identity.wom_id if p.identity else None] for p in sorted(participants,key=lambda p:p.rsn)],
@@ -216,3 +217,4 @@ async def queue_catalogued_drop_cached(ledger,observation,evidence,snapshot,*,pr
     return await asyncio.to_thread(queue_catalogued_drop,ledger,observation,evidence,snapshot,
         source_group=source_group,verified_encounter=verified_encounter,attestor_id=attestor_id,
         staff_ids=staff_ids,latest_prices=prices,now=int(clock()),launch_at=launch_at)
+

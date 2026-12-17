@@ -123,13 +123,21 @@ def clean_extra(extra):
     if type(extra.get("duplicate")) is bool:
         result["duplicate"] = extra["duplicate"]
     if isinstance(extra.get("items"), list):
+        if not 1 <= len(extra["items"]) <= 100:
+            result["loot_evidence_invalid"] = True
         items = []
+        seen_ids = set()
         for item in extra["items"][:100]:
             if not isinstance(item, dict):
+                result["loot_evidence_invalid"] = True
                 continue
             ident, quantity = item.get("id"), item.get("quantity")
             if type(ident) is not int or type(quantity) is not int or not (0 < ident <= 2**31-1 and 0 < quantity <= 2**31-1):
+                result["loot_evidence_invalid"] = True
                 continue
+            if ident in seen_ids:
+                result["loot_evidence_invalid"] = True
+            seen_ids.add(ident)
             row = {"id": ident, "quantity": quantity}
             name = clean_text(item.get("name"))
             if name:
@@ -139,15 +147,33 @@ def clean_extra(extra):
                 row["reported_price"] = price
             items.append(row)
         result["items"] = sorted(items, key=lambda row: (row["id"], row["quantity"]))
+    elif "items" in extra:
+        result["loot_evidence_invalid"] = True
     # Preserve the client-reported raid roster only as unverified evidence.
-    if isinstance(extra.get("party"), list) and len(extra["party"]) <= 100:
+    if isinstance(extra.get("party"), list) and 1 <= len(extra["party"]) <= 100:
         from dink_feed_gate import rsn
         try:
             names = sorted(rsn(name) for name in extra["party"])
             if len(names) == len(set(names)):
                 result["reported_party"] = names
+            else:
+                result["loot_evidence_invalid"] = True
         except ValueError:
-            pass
+            result["loot_evidence_invalid"] = True
+    elif extra.get("party") is not None:
+        result["loot_evidence_invalid"] = True
+    raid = extra.get("amascutMetadata")
+    if raid is not None:
+        if not isinstance(raid, dict):
+            result["loot_evidence_invalid"] = True
+        elif raid.get("teamSize") is not None:
+            size = raid["teamSize"]
+            if type(size) is int and 1 <= size <= 100:
+                result["reported_team_size"] = size
+                if "reported_party" in result and len(result["reported_party"]) != size:
+                    result["loot_evidence_invalid"] = True
+            else:
+                result["loot_evidence_invalid"] = True
     return result
 
 def log_loot_diagnostics(event, extra, result, *, private_values=()):

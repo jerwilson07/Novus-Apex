@@ -112,6 +112,22 @@ class IngressTests(AioHTTPTestCase):
         form.add_field("file",b"not an image",filename="bad.png",content_type="image/png")
         self.assertEqual((await self.client.post("/dink?token="+TOKEN,data=form)).status,400)
 
+    async def test_persisted_party_size_and_conflict_are_unverified_evidence(self):
+        p=payload()
+        p["extra"]["party"]=["active","other","guest"]
+        p["extra"]["amascutMetadata"]={"teamSize":3,"private":"not retained"}
+        self.assertEqual((await self.client.post("/dink?token="+TOKEN,json=p)).status,204)
+        p["extra"]["amascutMetadata"]["teamSize"]=2
+        self.assertEqual((await self.client.post("/dink?token="+TOKEN,json=p)).status,204)
+        with sqlite3.connect(self.path) as db:
+            rows=[json.loads(row[0])["extra"] for row in db.execute("SELECT metadata FROM observations ORDER BY id")]
+        self.assertEqual(rows[0]["reported_party"],["active","guest","other"])
+        self.assertEqual(rows[0]["reported_team_size"],3)
+        self.assertNotIn("loot_evidence_invalid",rows[0])
+        self.assertEqual(rows[1]["reported_team_size"],2)
+        self.assertTrue(rows[1]["loot_evidence_invalid"])
+        self.assertNotIn("private",str(rows))
+
 class ImageTests(unittest.TestCase):
     def test_invalid_screenshot(self):
         with self.assertRaises(ValueError):
