@@ -53,6 +53,15 @@ def build(env):
     from dink_enrollment_protocol import REDEEM_PATH
     route=next(r for r in enrollment.router.routes() if r.method=="POST")
     app.router.add_post(REDEEM_PATH,route.handler)
+    # Disabled by default. A separate readback key and exact WOM account
+    # are required; this never exports the token database or raw payload.
+    if env.get("DINK_OBSERVATION_EXPORT_ENABLED")=="true":
+        from dink_observation_export import attach_export
+        export_key=secret(env,"DINK_OBSERVATION_EXPORT_KEY")
+        scope=env.get("DINK_OBSERVATION_EXPORT_WOM_ID","")
+        if export_key in keys or not re.fullmatch(r"[1-9][0-9]{0,18}",scope):
+            raise ValueError("Independent observation export key and pilot WOM account required")
+        attach_export(app,queue,key=export_key,scope_wom_id=int(scope))
     async def health(request):
         return web.Response(text="observation-only pilot")
     app.router.add_get("/health",health)
