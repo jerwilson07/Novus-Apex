@@ -101,6 +101,26 @@ class ReviewController:
                     raise ValueError("Unapproved policy")
                 if not row["fixed_reward"] and not positive_int(row["drop_value_gp"]):
                     raise ValueError("Missing valuation")
+                valuation=await asyncio.to_thread(self.ledger.drop_valuation,row["event_key"])
+                if valuation is not None:
+                    clan=valuation.get("clan_party")
+                    if (not isinstance(clan,list) or not clan
+                            or any(not isinstance(p,list) or len(p)!=3 for p in clan)
+                            or {p[1] for p in clan}!=set(row["allocation"])):
+                        raise ValueError("Verified clan party unavailable")
+                    now=int(time.time())
+                    for _,did,wid in clan:
+                        identity=snapshot.identity(wid,now=now)
+                        if identity is None or identity.discord_id!=did or not identity.eligible_for_cp():
+                            raise ValueError("Verified linked account ownership changed")
+                    expected=review_card(discord.Embed.from_dict(row["original_embed"]),row["allocation"],
+                                         drop_value_gp=row["drop_value_gp"],fixed_reward=row["fixed_reward"])
+                    visible=getattr(interaction.message,"embeds",())
+                    if (len(visible)!=1 or visible[0].title!=expected.title
+                            or visible[0].description!=expected.description
+                            or visible[0].footer.text!=expected.footer.text
+                            or visible[0].colour!=expected.colour):
+                        raise ValueError("Displayed review card no longer matches the verified allocation")
             # Fetch current role membership rather than trusting a cached interaction.
             actor = await interaction.guild.fetch_member(interaction.user.id)
             if actor.id != interaction.user.id or actor.bot or not any(r.id in STAFF_IDS for r in actor.roles):
@@ -119,3 +139,4 @@ class ReviewController:
                 reason=reason,approved_policy_versions=self.approved,
                 bound_message=(DROPS_CHANNEL_ID,mid,bot_id),reviewer_name=actor.display_name)
             return action_id,state
+
