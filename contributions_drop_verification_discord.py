@@ -1,6 +1,7 @@
 """Opt-in, guild-scoped /dropreview command for staff evidence inspection.
 
-No automatic registration, public sends, review approval, or scoring. All
+No automatic registration, approval, or scoring. Optional explicit public
+publication requires the shared publisher and approved policy. All
 receipt inspection, staff forms and results are ephemeral.
 """
 import asyncio
@@ -14,7 +15,8 @@ from discord import app_commands
 
 from contributions_drop_intake import item_choices
 from contributions_drop_verification import DropVerification, transport
-from contributions_policy import GUILD_ID, positive_int, utc
+from contributions_drop_publication import DropCardPublisher, drop_card_plan, cards
+from contributions_policy import GUILD_ID, DROPS_CHANNEL_ID, positive_int, utc
 from contributions_valuation import WikiPriceCache
 from novus_roles import STAFF_IDS
 from novus_brand_palette import CHAMPAGNE
@@ -71,8 +73,32 @@ class DropAttestationView(discord.ui.View):
             self.service,self.actor_id,self.key,self.item_id))
 
 
+class DropCardPreviewView(discord.ui.View):
+    def __init__(self,service,actor_id,event_key):
+        super().__init__(timeout=300)
+        self.service,self.actor_id,self.event_key=service,actor_id,event_key
+
+    @discord.ui.button(label="Preview drop card",style=discord.ButtonStyle.secondary)
+    async def preview(self,interaction,button):
+        await self.service.preview_card(interaction,self.actor_id,self.event_key)
+
+
+class DropPublishView(discord.ui.View):
+    def __init__(self,service,actor_id,event_key):
+        super().__init__(timeout=300)
+        self.service,self.actor_id,self.event_key=service,actor_id,event_key
+
+    @discord.ui.button(label="Publish card",style=discord.ButtonStyle.primary)
+    async def publish(self,interaction,button):
+        await self.service.publish_card(interaction,self.actor_id,self.event_key,include_proof=False)
+
+    @discord.ui.button(label="Publish with proof",style=discord.ButtonStyle.secondary)
+    async def publish_proof(self,interaction,button):
+        await self.service.publish_card(interaction,self.actor_id,self.event_key,include_proof=True)
+
+
 class DropVerificationCommands:
-    def __init__(self,verification,load_membership,price_cache,*,launch_at,staff_pilot_ids,clock=time.time):
+    def __init__(self,verification,load_membership,price_cache,*,launch_at,staff_pilot_ids,clock=time.time,publisher=None):
         if (not isinstance(verification,DropVerification) or not callable(load_membership)
                 or not isinstance(price_cache,WikiPriceCache)):
             raise TypeError("Trusted verification, membership and Wiki cache required")
@@ -83,6 +109,10 @@ class DropVerificationCommands:
         self.launch_at=utc(launch_at)
         self.staff_pilot_ids=frozenset(staff_pilot_ids)
         self.clock=clock
+        if publisher is not None and (not isinstance(publisher,DropCardPublisher)
+                or publisher.verification is not verification):
+            raise TypeError("Shared drop publication service required")
+        self.publisher=publisher
         self.lock=asyncio.Lock()
 
     async def staff(self,interaction,actor_id=None):
@@ -163,11 +193,53 @@ class DropVerificationCommands:
             kwargs={"embed":embed,"files":files,"ephemeral":True,"allowed_mentions":discord.AllowedMentions.none()}
             if can_verify:
                 kwargs["view"]=DropAttestationView(self,staff.id,receipt,selected)
+            elif self.publisher is not None and state is not None and state["state"]=="pending":
+                kwargs["view"]=DropCardPreviewView(self,staff.id,state["event_key"])
             await self.staff(interaction,staff.id)
             await interaction.followup.send(**kwargs)
         except Exception as exc:
             log.info("Drop private inspection withheld reason=%s",type(exc).__name__)
             await interaction.followup.send("Receipt unavailable or current staff authorization could not be confirmed.",ephemeral=True)
+
+    async def preview_card(self,interaction,actor_id,event_key):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            await self.staff(interaction,actor_id)
+            if self.publisher is None:
+                raise ValueError("Publication not configured")
+            plan,_=await asyncio.to_thread(drop_card_plan,self.verification,event_key,
+                    bot_id=self.publisher.controller._bot_id(),include_proof=False)
+            embed=cards(plan)
+            await self.staff(interaction,actor_id)
+            try:
+                self.publisher._approved(plan)
+            except ValueError:
+                embed.set_footer(text="Draft preview · no CP awarded")
+                await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+                return
+            await interaction.followup.send(
+                "Publish to #drops. Screenshots stay private unless you select Publish with proof.",
+                embed=embed,view=DropPublishView(self,actor_id,event_key),ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none())
+        except Exception as exc:
+            log.info("Drop card preview withheld reason=%s",type(exc).__name__)
+            await interaction.followup.send("Drop card preview unavailable.",ephemeral=True)
+
+    async def publish_card(self,interaction,actor_id,event_key,*,include_proof):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            if self.publisher is None:
+                raise ValueError("Publication not configured")
+            async def authorize():
+                await self.staff(interaction,actor_id)
+            result=await self.publisher.publish(event_key,include_proof=include_proof,authorize=authorize)
+        except Exception as exc:
+            log.info("Drop card publication withheld reason=%s",type(exc).__name__)
+            await interaction.followup.send("Publication not confirmed. Check #drops and retry the same option to reconcile the existing delivery. No new post is attempted after an ambiguous send.",ephemeral=True)
+            return
+        await interaction.followup.send(
+            f"Drop card available: https://discord.com/channels/{GUILD_ID}/{DROPS_CHANNEL_ID}/{result['message_id']}",
+            ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
     async def submit(self,interaction,*,actor_id,key,item_id,event,occurred,party,source_ref,confirmed):
         await interaction.response.defer(ephemeral=True,thinking=True)
@@ -197,7 +269,10 @@ class DropVerificationCommands:
             message=f"Verification retained. Review: {result.get('state',result['status'])}.\n`{result['event_key']}`\nNo CP awarded by verification."
         else:
             message=f"Verification held: {clean(result.get('reason',result['status']),200)}. No CP awarded."
-        await interaction.followup.send(message,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+        kwargs={"ephemeral":True,"allowed_mentions":discord.AllowedMentions.none()}
+        if self.publisher is not None and result.get("state",result["status"])=="pending":
+            kwargs["view"]=DropCardPreviewView(self,actor_id,result["event_key"])
+        await interaction.followup.send(message,**kwargs)
 
 
 def install_drop_verification(tree,service):
