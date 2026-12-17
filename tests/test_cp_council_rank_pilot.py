@@ -1,7 +1,9 @@
 import unittest
+from unittest.mock import AsyncMock
+import discord
 from types import SimpleNamespace as NS
 from datetime import date
-from cp_council_rank_pilot import allowed,render,validate_document,estimated_rank_up
+from cp_council_rank_pilot import allowed,render,validate_document,estimated_rank_up,validate_audit_document,audit_embed,audit_page_count,RankView,EvidenceAuditView,fresh_council
 from contributions_policy import GUILD_ID
 from novus_roles import COUNCIL_IDS
 
@@ -67,3 +69,57 @@ class CouncilRankTests(unittest.TestCase):
         self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=False,today=today),"Awaiting complete CP evidence")
         req["ca"]={"required":"master","current":None,"met":None}
         self.assertEqual(estimated_rank_up(req,{"weekly_pace":300},row,complete=True,today=today),"Pending CA / raid KC requirements")
+    def test_evidence_audit_validation_and_privacy(self):
+        issue={"discord_id":123456789012345678,"membership":"member","issue":"primary_outside_roster"}
+        stamp=1800000000
+        payload={"schema_version":1,"nonce":"abc","generated_at":stamp,"issues":[issue]}
+        rows=validate_audit_document(payload,"abc",stamp+2)
+        self.assertEqual(rows,[issue])
+        e=audit_embed(rows)
+        self.assertIn("1 unresolved evidence record",e.description)
+        self.assertIn("not in the current WOM clan roster",e.fields[0].value)
+        self.assertIn("Council only",e.footer.text)
+        self.assertIn("No unresolved",audit_embed([]).description)
+        for malformed in (
+            dict(payload,nonce="bad"),
+            dict(payload,generated_at=stamp-31),
+            dict(payload,issues=[issue,issue]),
+            dict(payload,issues=[dict(issue,issue="unknown")]),
+            dict(payload,issues=[dict(issue,issue="trial_start_unverified")]),
+            dict(payload,issues=[dict(issue,rsn="private")]),
+            dict(payload,issues=[dict(issue,discord_id=True)]),
+        ):
+            with self.assertRaises(ValueError):
+                validate_audit_document(malformed,"abc",stamp)
+        many=[dict(issue,discord_id=issue["discord_id"]+i) for i in range(40)]
+        card=audit_embed(many)
+        self.assertLessEqual(len(card.fields[0].value),1024)
+        self.assertEqual(audit_page_count(many),5)
+        ids=[f"<@{x['discord_id']}>" for x in many]
+        rendered="\n".join(field.value for page in range(5) for field in audit_embed(many,page).fields)
+        self.assertTrue(all(uid in rendered for uid in ids))
+
+class EvidenceAuditViewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_fallback_and_pages_require_current_council(self):
+        did=123456789012345678
+        roles=[NS(id=next(iter(COUNCIL_IDS)))]
+        member=NS(id=did,bot=False,roles=roles)
+        guild=NS(fetch_member=AsyncMock(return_value=member))
+        interaction=NS(guild_id=GUILD_ID,user=member,guild=guild,
+            response=NS(send_message=AsyncMock(),edit_message=AsyncMock(),defer=AsyncMock()),
+            edit_original_response=AsyncMock(),followup=NS(send=AsyncMock()))
+        issues=[{"discord_id":did+i,"membership":"member","issue":"tenure_unverified"} for i in range(12)]
+        loader=AsyncMock(return_value=issues)
+        fallback=RankView(did,None,audit_loader=loader)
+        self.assertEqual([child.label for child in fallback.children],["Evidence Audit"])
+        self.assertTrue(await fresh_council(interaction,did))
+        await fallback.show(interaction,"audit")
+        loader.assert_awaited_once_with(interaction)
+        view=interaction.edit_original_response.await_args.kwargs["view"]
+        self.assertIsInstance(view,EvidenceAuditView)
+        self.assertTrue(await view.interaction_check(interaction))
+        await view.show_page(interaction,1)
+        self.assertIn("Page 2/2",interaction.response.edit_message.await_args.kwargs["embed"].footer.text)
+        guild.fetch_member.return_value=NS(id=did,bot=False,roles=[])
+        self.assertFalse(await view.interaction_check(interaction))
+        interaction.response.send_message.assert_awaited_once()
