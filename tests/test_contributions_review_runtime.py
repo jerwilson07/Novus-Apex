@@ -132,3 +132,36 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await runtime.tick()
         await runtime.tick()
         runtime.ca_observation.assert_awaited_once()
+
+    def test_dink_import_requires_explicit_independent_scope(self):
+        from contributions_review_runtime import configured_dink_loader
+        self.assertIsNone(configured_dink_loader({}))
+        config={"CP_DINK_OBSERVATION_IMPORT_ENABLED":"true",
+                "CP_DINK_OBSERVATION_WOM_ID":"12345",
+                "CP_DINK_OBSERVATION_HTTPS_ORIGIN":"https://dink-pilot.up.railway.app",
+                "CP_DINK_OBSERVATION_HTTPS_HOST":"dink-pilot.up.railway.app",
+                "DINK_OBSERVATION_EXPORT_KEY":"ab"*32}
+        loader,scope,cursor=configured_dink_loader(config)
+        self.assertTrue(callable(loader))
+        self.assertEqual((scope,cursor),(12345,0))
+        for change in ({"DINK_REGISTRY_KEY":"ab"*32},{"CP_DINK_OBSERVATION_WOM_ID":""},
+                       {"CP_DINK_OBSERVATION_INITIAL_CURSOR":"-1"},
+                       {"CP_DINK_OBSERVATION_HTTPS_ORIGIN":"https://wrong.up.railway.app"}):
+            with self.assertRaises(ValueError):
+                configured_dink_loader(dict(config,**change))
+
+    async def test_dink_capture_runs_only_when_configured_and_is_throttled(self):
+        runtime=ReviewRuntime.__new__(ReviewRuntime)
+        runtime.bot=Obj(is_ready=Mock(return_value=True))
+        runtime.controller=Obj(register_page=AsyncMock(return_value=None))
+        runtime.worker=Obj(recover_page=AsyncMock(return_value={"results":[],"next_after":None}))
+        runtime.register_after=0
+        runtime.delivery_after=None
+        runtime.dink_observation=None
+        await runtime.tick()
+        runtime.dink_observation=AsyncMock(return_value={"status":"retained"})
+        runtime.dink_next=0
+        runtime.dink_last_block=None
+        await runtime.tick()
+        await runtime.tick()
+        runtime.dink_observation.assert_awaited_once()
