@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from collections import Counter
-from contributions_catalogue_review import load_review, website_alignment_proposal
+from contributions_catalogue_review import load_review, website_alignment_proposal, preview_catalogue_entry, dt2_component_rule
 from contributions_ranking_preview import load_draft
 
 class CatalogueReconciliationTests(unittest.TestCase):
@@ -62,3 +62,49 @@ class CatalogueReconciliationTests(unittest.TestCase):
         # The original comparison and inactive runtime draft are unchanged.
         self.assertIsNone(load_review()["unique_rows"][0]["resolved_floor_m"])
         self.assertEqual(load_draft()["minimum_gp_millions"]["cox"]["prayer scrolls"],20)
+
+    def test_dt2_vestiges_use_correct_ring_quote_and_confirmed_floor(self):
+        from contributions_valuation import Quote,value_entry
+        cases=((28285,"Vardorvis",28307),(28281,"Duke Sucellus",28313),
+               (28279,"Whisperer",28316),(28283,"The Leviathan",28310))
+        for item,boss,ring in cases:
+            with self.subTest(item=item):
+                result=preview_catalogue_entry("dt2",item,verified_encounter=True,encounter_name=boss)
+                self.assertEqual(result["status"],"draft_preview")
+                entry=result["entry"]
+                self.assertEqual(entry.completed_item_id,ring)
+                self.assertEqual(value_entry(entry,Quote(ring,95_000_000,1,1)),90_000_000)
+                self.assertEqual(value_entry(entry,Quote(ring,25_000_000,1,1)),50_000_000)
+                self.assertIsNone(value_entry(entry,Quote(item,95_000_000,1,1)))
+                self.assertIsNone(value_entry(entry,None))
+                self.assertEqual(result["component_rule"]["floor_status"],"owner_confirmed")
+                self.assertFalse(result["component_rule"]["approved_for_live_awards"])
+
+    def test_axe_share_floor_stays_draft_and_requires_correct_encounter(self):
+        from contributions_valuation import Quote,value_entry
+        cases=((28319,"Vardorvis"),(28321,"Duke Sucellus"),(28323,"The Whisperer"),(28325,"Leviathan"))
+        for item,boss in cases:
+            with self.subTest(item=item):
+                result=preview_catalogue_entry("dt2",item,verified_encounter=True,encounter_name=boss)
+                self.assertEqual(result["status"],"draft_preview")
+                entry=result["entry"]
+                self.assertEqual(entry.completed_item_id,28338)
+                self.assertEqual(value_entry(entry,Quote(28338,420_000_000,1,1)),105_000_000)
+                self.assertEqual(value_entry(entry,Quote(28338,200_000_000,1,1)),75_000_000)
+                self.assertEqual(result["component_rule"]["floor_status"],"draft_council_review")
+                self.assertFalse(result["component_rule"]["approved_for_live_awards"])
+                self.assertIsNone(preview_catalogue_entry("dt2",item,verified_encounter=True,
+                                                        encounter_name="Wintertodt")["entry"])
+
+    def test_component_rules_never_bypass_independent_source_verification(self):
+        self.assertEqual(preview_catalogue_entry("dt2",28285,encounter_name="Vardorvis")["status"],"encounter_unverified")
+        self.assertIsNone(preview_catalogue_entry("dt2",28285,verified_encounter=True,
+                                                encounter_name="Duke Sucellus")["entry"])
+        self.assertIsNone(preview_catalogue_entry("doom",28285,verified_encounter=True,
+                                                encounter_name="Doom")["entry"])
+        self.assertEqual(preview_catalogue_entry("doom",31109,verified_encounter=True,
+                                               encounter_name="Doom")["status"],"component_valuation_unresolved")
+        rows={r["research_item_id"]:r for r in website_alignment_proposal()["items"]}
+        self.assertEqual(rows[28285]["component_rule"],dt2_component_rule(28285))
+        self.assertIsNone(rows[31109]["component_rule"])
+        self.assertFalse(rows[28285]["approved"])
