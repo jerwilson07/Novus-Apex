@@ -72,6 +72,11 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     owner=names[recipient]
     if owner.confirmed_guest:
         return {"status":"ineligible_recipient","awards":{}}
+    # A duo must consist of two eligible clan members. Larger teams may
+    # contain at most one confirmed guest, who never receives CP.
+    guests=len(party)-len(ids)
+    if (len(party)<=2 and guests) or guests>1:
+        return {"status":"ineligible_party","awards":{}}
     if entry.fixed_points is not None:
         if quantity!=1:
             return {"status":"needs_review","awards":{}}
@@ -82,7 +87,9 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     # Round the total GP-derived pool once, split, then cap each eligible owner.
     # Guests are excluded from the CP denominator. Whole-point
     # remainders go first to the recipient, then stable Discord IDs.
-    pool=(2*gp*quantity+unit)//(2*unit) if gp*quantity>=rules["minimum_effective_gp"] else 0
+    # The individual item's effective valuation must clear the threshold;
+    # a stack of individually ineligible items cannot qualify by aggregation.
+    pool=(2*gp*quantity+unit)//(2*unit) if gp>=rules["minimum_effective_gp"] else 0
     base,remainder=divmod(pool,len(ids))
     ordered=[owner.identity.discord_id]+sorted(ids-{owner.identity.discord_id})
     awards={}
