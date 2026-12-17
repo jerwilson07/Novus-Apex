@@ -15,7 +15,7 @@ COPY dink_observation_protocol.py dink_observation_client.py dink_feed_gate.py .
 COPY cp_connectivity_probe.py cp_cohort_pilot.py cp_ledger_preflight.py cp_ledger_bootstrap.py cp_vecs_profile_pilot.py cp_council_rank_pilot.py ./
 COPY assets/ ./assets/
 
-RUN python -c "import novus_task_health, novus_db_backup, apex_branding, cp_council_rank_pilot, contributions_dink_archive, dink_observation_client, contributions_drop_verification_discord, contributions_drop_publication; apex_branding.parse_manifest('apex_branding.json')"
+RUN python -c "import novus_task_health, novus_db_backup, apex_branding, cp_council_rank_pilot, contributions_dink_archive, dink_observation_client, contributions_drop_verification_discord, contributions_drop_publication, contributions_drop_pilot; apex_branding.parse_manifest('apex_branding.json')"
 
 CMD ["python", "bot.py"]
 
