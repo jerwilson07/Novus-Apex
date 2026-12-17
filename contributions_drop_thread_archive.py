@@ -18,6 +18,16 @@ log=logging.getLogger(__name__)
 EXTENSIONS={"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}
 
 
+async def durable_write(fn,*args):
+    """Do not detach an archive journal mutation when its callback is canceled."""
+    pending=asyncio.create_task(asyncio.to_thread(fn,*args))
+    try:
+        return await asyncio.shield(pending)
+    except asyncio.CancelledError:
+        await asyncio.gather(pending,return_exceptions=True)
+        raise
+
+
 class DropThreadArchive:
     def __init__(self,bot,archive,*,thread_id):
         if not isinstance(archive,ManualDropArchive) or not positive_int(thread_id) or thread_id==DROPS_CHANNEL_ID:
@@ -109,7 +119,7 @@ class DropThreadArchive:
             digest=receipt.proof_digests[index-1]
             filename=f"drop-{receipt.receipt_key.removeprefix('manual-drop:')}-{index}.{EXTENSIONS[image.media_type]}"
             content=f"Proof | {receipt.receipt_key} | {index}"
-            action,message_id=await asyncio.to_thread(self._reserve,receipt,index,digest)
+            action,message_id=await durable_write(self._reserve,receipt,index,digest)
             if action=="hold":
                 results.append({"index":index,"status":"needs_reconciliation","message_id":None})
                 continue
@@ -124,12 +134,12 @@ class DropThreadArchive:
                     if not self._message_matches(message,message.id):
                         raise ValueError("Unexpected archive message")
                     message_id=message.id
-                    await asyncio.to_thread(self._bind_message,receipt,index,message_id)
+                    await durable_write(self._bind_message,receipt,index,message_id)
                 await self._verify(thread,message_id,digest,filename,content)
-                await asyncio.to_thread(self._outcome,receipt,index,"verified")
+                await durable_write(self._outcome,receipt,index,"verified")
             except Exception as exc:
                 log.warning("Manual proof thread copy withheld reason=%s",type(exc).__name__)
-                await asyncio.to_thread(self._outcome,receipt,index,"unknown")
+                await durable_write(self._outcome,receipt,index,"unknown")
                 results.append({"index":index,"status":"needs_reconciliation","message_id":message_id})
                 continue
             results.append({"index":index,"status":"verified","message_id":message_id})

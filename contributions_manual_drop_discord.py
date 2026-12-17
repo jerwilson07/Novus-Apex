@@ -173,8 +173,14 @@ class ManualDropPilot:
             await reply("Could not verify your membership or full party. Check your linked RSN and try again.")
             return
         try:
-            receipt=await asyncio.to_thread(self.archive.retain,interaction.id,claim,images,
-                                            received_at=int(interaction.created_at.timestamp()))
+            pending=asyncio.create_task(asyncio.to_thread(self.archive.retain,interaction.id,claim,images,
+                                            received_at=int(interaction.created_at.timestamp())))
+            try:
+                receipt=await asyncio.shield(pending)
+            except asyncio.CancelledError:
+                # A canceled Discord callback must not detach its durable write.
+                await asyncio.gather(pending,return_exceptions=True)
+                raise
         except Exception as exc:
             log.warning("Manual drop receipt withheld reason=%s",type(exc).__name__)
             await reply("Proof could not be saved. No submission was confirmed. Please try again or contact staff.")

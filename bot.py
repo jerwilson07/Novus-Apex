@@ -1028,6 +1028,16 @@ class PB(commands.Bot):
    for name in retired_commands:
     self.tree.remove_command(name,guild=guild)
    self.tree.copy_global_to(guild=guild)
+   if os.environ.get("CP_DROP_PILOT_ENABLED")=="true":
+    try:
+     from contributions_policy import GUILD_ID as DROP_GUILD_ID
+     runtime=getattr(self,"_cp_review_runtime",None)
+     if runtime is None or GUILD_ID!=DROP_GUILD_ID:
+      raise ValueError("Exact guild and configured CP recovery runtime required")
+     await runtime.install_drop_pilot(self.tree)
+     logging.info("Scoped private drop pilot commands installed; no approved CP policy")
+    except Exception:
+     logging.warning("CP drop pilot disabled: configuration unavailable")
    if os.environ.get("CP_RANK_REPORTS_ENABLED")=="true":
     try:
      from contributions_report_commands import configured_report_commands,install_report_commands

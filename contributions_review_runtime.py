@@ -62,6 +62,8 @@ class ReviewRuntime:
         self.interval = interval
         self.task = None
         self.lease = None
+        self.drop_pilot = None
+        self.dink_importer = None
         self.register_after = 0
         self.delivery_after = None
 
@@ -139,7 +141,18 @@ class ReviewRuntime:
         if self.task is None or self.task.done():
             self.task = asyncio.create_task(self.run(),name="cp-review-recovery")
 
+    async def install_drop_pilot(self,tree,environ=None):
+        from contributions_drop_pilot import install_configured_drop_pilot
+        if self.drop_pilot is not None:
+            return self.drop_pilot
+        self.drop_pilot=await install_configured_drop_pilot(self,tree,environ)
+        return self.drop_pilot
+
     async def close(self):
+        pilot=getattr(self,"drop_pilot",None)
+        if pilot is not None:
+            await pilot.close()
+            self.drop_pilot=None
         if self.task is not None:
             self.task.cancel()
             await asyncio.gather(self.task,return_exceptions=True)
@@ -267,6 +280,7 @@ def configured_runtime(bot, environ=None, *, pb_db_path=None, pb_validate=None):
                              pb_observation=observe_personal_bests if pb_enabled else None,
                              dink_observation=observe_dink if dink_importer is not None else None)
         runtime.lease=lease
+        runtime.dink_importer=dink_importer
         return runtime
     except BaseException:
         lease.close()
