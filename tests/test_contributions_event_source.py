@@ -44,7 +44,8 @@ class EventSourceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_polished_group_event_title_preserves_geotw_classification(self):
         self.event.name="Group Event of the Week"
-        self.event.description="<:hueycoatl:123456> **Hueycoatl Mass**\n\n**Host:** <@10>\n\nFlexible attendance · Standard PvM splits"
+        self.event.location="W346"
+        self.event.description="<:hueycoatl:123456> **Hueycoatl Mass**\n\n**Host:** <@10>"
         result=await self.queue()
         self.assertEqual([(r["discord_id"],r["points"]) for r in result["queued"]],[(10,20),(20,20),(10,30)])
         self.assertEqual(self.ledger.totals(10)["points"],0)
@@ -55,6 +56,10 @@ class EventSourceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await self.queue()
         self.event.description="**Hueycoatl Mass**\n\n**Host:** <@10>"
+        self.event.location="W347"
+        with self.assertRaises(ValueError):
+            await self.queue()
+        self.event.location="W346"
         self.event.creator_id=123
         with self.assertRaises(ValueError):
             await self.queue()
