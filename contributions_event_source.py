@@ -60,7 +60,7 @@ async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,ra
     valid_new=(titled_geotw and bool(description)
                and bool(re.fullmatch(r"(?:<a?:[A-Za-z0-9_]+:\d+> )?\*\*[^*\n]{1,100}\*\*",description[0]))
                and any(re.fullmatch(r"\*\*Host:\*\* <@!?\d{1,20}>",line) for line in description[1:]))
-    if geotw and (event.creator_id!=raider_bot_id or event.location!="OSRS | W346"
+    if geotw and (event.creator_id!=raider_bot_id or event.location not in ("W346","OSRS | W346")
                   or not (valid_new or (legacy_geotw and event.name.startswith("Novus | ")))):
         raise ValueError("GEOTW marker does not match existing Raider workflow")
     if not geotw:
