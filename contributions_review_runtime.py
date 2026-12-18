@@ -38,7 +38,7 @@ class VolumeLease:
             os.close(fd)
 
 class ReviewRuntime:
-    def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60, event_notifications=False, weekly_observation=None, ca_observation=None, pb_observation=None, dink_observation=None):
+    def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60, event_notifications=False, weekly_observation=None, ca_observation=None, pb_observation=None, dink_observation=None, rejoin_observation=None):
         if type(interval) is not int or not 15 <= interval <= 3600:
             raise ValueError("Invalid review recovery interval")
         adapter = DiscordReviewAdapter(bot)
@@ -56,6 +56,8 @@ class ReviewRuntime:
         self.ca_next=0
         self.pb_observation=pb_observation
         self.pb_next=0
+        self.rejoin_observation=rejoin_observation
+        self.rejoin_next=0
         self.dink_observation=dink_observation
         self.dink_next=0
         self.dink_last_block=None
@@ -70,6 +72,16 @@ class ReviewRuntime:
     async def tick(self):
         if not self.bot.is_ready():
             return
+        rejoin=getattr(self,"rejoin_observation",None)
+        if rejoin is not None and time.monotonic()>=self.rejoin_next:
+            self.rejoin_next=time.monotonic()+60
+            try:
+                summary=await rejoin()
+                if any(summary[k] for k in ("source_holds","identity_holds","conflicts","grace","reset")):
+                    logger.info("CP rejoin evidence grace=%d reset=%d source_holds=%d identity_holds=%d conflicts=%d",
+                        summary["grace"],summary["reset"],summary["source_holds"],summary["identity_holds"],summary["conflicts"])
+            except Exception:
+                logger.warning("CP verified rejoin import withheld; retrying")
         self.register_after = await self.controller.register_page(after=self.register_after,limit=100) or 0
         page = await self.worker.recover_page(after=self.delivery_after,limit=100)
         self.delivery_after = page["next_after"]
@@ -241,6 +253,8 @@ def configured_runtime(bot, environ=None, *, pb_db_path=None, pb_validate=None):
         if weekly_url!="https://"+apex_host+"/contributions/competitions":
             raise ValueError("Exact weekly evidence URL required")
     dink_config=configured_dink_loader(env)
+    from contributions_rejoin_import import settings as rejoin_settings
+    rejoin_config=rejoin_settings(env)
     # Recovery-only permits processing previously committed decisions. It
     # cannot approve new awards because the allowlist is intentionally empty.
     lease=VolumeLease(directory/"review-runtime.lock")
@@ -256,6 +270,19 @@ def configured_runtime(bot, environ=None, *, pb_db_path=None, pb_validate=None):
             # Finish an in-flight bounded SQLite transaction before cancellation
             # can let another runtime take the same volume lease.
             pending=asyncio.create_task(asyncio.to_thread(dink_importer.poll_once,loader))
+            try:
+                return await asyncio.shield(pending)
+            except asyncio.CancelledError:
+                await asyncio.gather(pending,return_exceptions=True)
+                raise
+        async def observe_rejoins():
+            from contributions_rejoin_import import fetch_document,ingest
+            histories,held=await asyncio.to_thread(fetch_document,*rejoin_config)
+            snapshot=await load()
+            from datetime import timezone
+            # Complete the bounded transaction before releasing the runtime lease.
+            pending=asyncio.create_task(asyncio.to_thread(ingest,ledger,histories,held,snapshot,
+                now=datetime.now(timezone.utc)))
             try:
                 return await asyncio.shield(pending)
             except asyncio.CancelledError:
@@ -278,7 +305,8 @@ def configured_runtime(bot, environ=None, *, pb_db_path=None, pb_validate=None):
                              weekly_observation=observe_weekly if weekly_enabled else None,
                              ca_observation=observe_achievements if ca_enabled else None,
                              pb_observation=observe_personal_bests if pb_enabled else None,
-                             dink_observation=observe_dink if dink_importer is not None else None)
+                             dink_observation=observe_dink if dink_importer is not None else None,
+                             rejoin_observation=observe_rejoins if rejoin_config is not None else None)
         runtime.lease=lease
         runtime.dink_importer=dink_importer
         return runtime
