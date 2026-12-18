@@ -146,13 +146,13 @@ class SkillReviewPreflight:
                 if (row.get("prestige_wom_id")==primary
                         and tier in (("master","grandmaster") if rank=="master" else ("grandmaster",))):
                     proof=(("runeprofile",primary,tier),)
-        # Fetch both members again after all evidence IO. A departed member,
-        # changed role or removed reviewer is not allowed to confirm.
-        if await self._live(guild,reviewer_id,member_id)!=held:
-            raise ValueError("Skill roles changed during review")
         now=utc(self.clock())
         profile=await asyncio.to_thread(self.reports.profile,member_id,snapshot,now=now)
         points=profile["lifetime"]
+        # Fetch both members again after source and ledger IO. A departed member,
+        # changed role or removed reviewer is not allowed to confirm.
+        if await self._live(guild,reviewer_id,member_id)!=held:
+            raise ValueError("Skill roles changed during review")
         decision=preview_rank(rank,months,points,verified_active=True,
             achievement_verified=bool(proof),config=config)
         now=utc(self.clock())
