@@ -64,6 +64,30 @@ class SkillReview:
         return False
 
 
+@dataclass(frozen=True)
+class SkillReviewFacts:
+    """Fresh evidence shared by draft and separately approved policy reviews."""
+    guild_id: int
+    member_id: int
+    reviewer_id: int
+    rank: str
+    primary_wom_id: int
+    effective_date: date
+    completed_months: int
+    reviewed_cp: int
+    held: tuple
+    proof: tuple
+    already_held: bool
+    issued_at: int
+    snapshot_generated_at: int
+
+    def fingerprint(self,policy_digest,status):
+        return digest({"guild":self.guild_id,"reviewer":self.reviewer_id,"member":self.member_id,
+            "rank":self.rank,"policy":policy_digest,"status":status,"primary":self.primary_wom_id,
+            "effective":self.effective_date.isoformat(),"months":self.completed_months,"cp":self.reviewed_cp,
+            "held":self.held,"proof":self.proof})
+
+
 async def diary_proof(diary_cog,did,rank,effective_date):
     """Return fingerprints for exactly the required, previously verified PBs."""
     from diary import DiaryEvidence, rank_ready, review_plan, record_fingerprint
@@ -109,7 +133,7 @@ class SkillReviewPreflight:
             raise PermissionError("Current verified full member required")
         return tuple(sorted(rank for rank,rid in SKILL_ROLE_IDS.items() if rid in member_roles))
 
-    async def preview(self,guild,reviewer_id,member_id,rank):
+    async def read_facts(self,guild,reviewer_id,member_id,rank):
         if (getattr(guild,"id",None)!=GUILD_ID or not positive_int(reviewer_id)
                 or not positive_int(member_id) or reviewer_id==member_id or rank not in SKILL_ROLE_IDS):
             raise PermissionError("Novus staff review requires a separate member and known skill rank")
@@ -133,8 +157,6 @@ class SkillReviewPreflight:
             raise ValueError("Verified effective tenure date required")
         if tuple(sorted(row["held_skill_ranks"]))!=held:
             raise ValueError("Discord and Sync skill roles differ; refresh evidence")
-        config=load_draft()
-        gate=next(g for g in config["skill_gates"] if g["rank"]==rank)
         family=next(f for f in SKILL_FAMILIES if rank in f)
         already_held=any(r in held for r in family[family.index(rank):])
         proof=()
@@ -153,18 +175,24 @@ class SkillReviewPreflight:
         # changed role or removed reviewer is not allowed to confirm.
         if await self._live(guild,reviewer_id,member_id)!=held:
             raise ValueError("Skill roles changed during review")
-        decision=preview_rank(rank,months,points,verified_active=True,
-            achievement_verified=bool(proof),config=config)
         now=utc(self.clock())
         self.reports._eligible(snapshot,now)
-        status="already_held" if already_held else decision["status"]
-        fingerprint=digest({"guild":guild.id,"reviewer":reviewer_id,"member":member_id,
-            "rank":rank,"policy":digest(config),"status":status,"primary":primary,
-            "effective":effective.isoformat(),"months":months,"cp":points,
-            "held":held,"proof":proof})
-        return SkillReview(guild.id,member_id,reviewer_id,rank,config["version"],int(now.timestamp()),
-            fingerprint,status,points,gate["points"],months,gate["months"],bool(proof),primary,
-            tuple(record[1] for record in proof))
+        if type(points) is not int or points<0:
+            raise ValueError("Committed CP total unavailable")
+        return SkillReviewFacts(guild.id,member_id,reviewer_id,rank,primary,effective,months,points,
+            held,proof,already_held,int(now.timestamp()),snapshot.generated_at)
+
+    async def preview(self,guild,reviewer_id,member_id,rank):
+        facts=await self.read_facts(guild,reviewer_id,member_id,rank)
+        config=load_draft()
+        gate=next(g for g in config["skill_gates"] if g["rank"]==rank)
+        decision=preview_rank(rank,facts.completed_months,facts.reviewed_cp,verified_active=True,
+            achievement_verified=bool(facts.proof),config=config)
+        status="already_held" if facts.already_held else decision["status"]
+        fingerprint=facts.fingerprint(digest(config),status)
+        return SkillReview(guild.id,member_id,reviewer_id,rank,config["version"],facts.issued_at,
+            fingerprint,status,facts.reviewed_cp,gate["points"],facts.completed_months,gate["months"],
+            bool(facts.proof),facts.primary_wom_id,tuple(record[1] for record in facts.proof))
 
     async def confirm(self,guild,reviewer_id,shown):
         """Revalidate the exact same review; return a non-authorizing draft receipt."""

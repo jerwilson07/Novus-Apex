@@ -306,10 +306,12 @@ class SkillGrantExecutor:
             pass
         return self.journal.observe(action_id,present,now=self._now())[1]
 
-    async def execute(self,guild,intent):
+    async def execute(self,guild,intent,*,authorize_context=None):
         if not self._enabled() or getattr(guild,"id",None)!=GUILD_ID:
             raise PermissionError("Approved skill grant execution disabled")
         self.journal.require_policy(intent)
+        if authorize_context is not None and (not callable(authorize_context) or await authorize_context() is not True):
+            raise PermissionError("Original staff review context unavailable")
         created,record=self.journal.reserve(intent,now=self._now())
         if not created:
             return record
@@ -336,6 +338,10 @@ class SkillGrantExecutor:
                     or me is None or not me.guild_permissions.manage_roles or member.id==guild.owner_id
                     or member.top_role>=me.top_role):
                 raise PermissionError("Role assignment unavailable")
+            if authorize_context is not None and await authorize_context() is not True:
+                raise PermissionError("Original staff review context changed")
+            if not self._enabled():
+                raise PermissionError("Approved skill grant execution disabled")
             claimed,record=self.journal.claim_dispatch(intent.action_id,now=self._now())
             if not claimed:
                 return record
