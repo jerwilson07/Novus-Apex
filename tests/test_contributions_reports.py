@@ -197,7 +197,7 @@ class ReportTests(unittest.TestCase):
         self.assertAlmostEqual(p["weekly_pace"],120*7/13)
         self.assertEqual(p["estimated_eligibility_on"],"2027-01-03")
         self.assertIn("may need an extension",p["promotion_estimate"])
-        doc["rank_evidence"][0]["trial_pathway_completed"]=False
+        del doc["rank_evidence"][0]["trial_pathway_completed"]
         pending=self.reports.rank_profile(20,MembershipSnapshot(doc,now=int(self.now.timestamp())),now=self.now)
         self.assertIsNone(pending["estimated_eligibility_on"])
         self.assertEqual(pending["promotion_estimate"],"Pending pathway completion")
