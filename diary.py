@@ -528,6 +528,7 @@ class DiaryCog(commands.Cog):
                 except Exception:
                     logger.exception("Skill grant journal status unavailable")
                     best.cp_skill_status={}
+                    best.cp_skill_status_unavailable=True
         if resolve_links and best:
             await self.refresh_proofs(list(best.values()))
         return best
@@ -690,10 +691,12 @@ class DiaryCog(commands.Cog):
             checks.append(f"{check()} **{RANKS[best.award]} approved**")
         elif cp_held and max(cp_held)>=tier:
             checks.append(f"{check()} **{RANKS[max(cp_held)]} confirmed present**")
-        elif review_plan(best,tier) and not cp_status:
+        elif review_plan(best,tier) and not any(state in ('reserved','dispatching','uncertain','not_held','unverified') for state in cp_status.values()):
             checks.append(f"{STATUS_PENDING} **Ready for final review**" if legacy_diary_grant_allowed(best) else f"{STATUS_PENDING} **Diary requirements met • Ranking eligibility pending**")
             if legacy_diary_grant_allowed(best) and not rank_ready(best,tier):
                 checks.append("-# Grant confirms flagged evidence, including ToA 300 and historical team membership.")
+        if getattr(best,'cp_skill_status_unavailable',False):
+            checks.append(f"{STATUS_PENDING} Promotion journal verification pending")
         for rank,state in cp_status.items():
             labels={"reserved":"Grant reserved • staff review required",
                     "dispatching":"Grant awaiting reconciliation",
