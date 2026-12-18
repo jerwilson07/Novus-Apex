@@ -196,6 +196,33 @@ class SkillGrantJournal:
         with self.transaction() as db:
             return self._record(self._get(db,action_id))
 
+    def pending_recovery(self, *, after=0, limit=20):
+        """Bounded keyset scan; reservations never get replayed or released."""
+        if type(after) is not int or after<0 or type(limit) is not int or not 1<=limit<=100:
+            raise ValueError("Invalid skill recovery scan")
+        with self.transaction() as db:
+            rows=db.execute("""SELECT * FROM skill_grant_intents
+                WHERE guild_id=? AND state IN ('dispatching','uncertain') AND action_id>?
+                ORDER BY action_id LIMIT ?""",(GUILD_ID,after,limit))
+            return tuple(self._record(row) for row in rows)
+
+    def member_records(self,guild_id,member_id):
+        """Latest noncancelled grants, bounded by the unique rank index."""
+        if guild_id!=GUILD_ID or not positive_int(member_id):
+            raise ValueError("Invalid skill member record request")
+        with self.transaction() as db:
+            rows=db.execute("""SELECT * FROM skill_grant_intents WHERE guild_id=?
+                AND member_id=? AND state!='cancelled' ORDER BY action_id""",(guild_id,member_id))
+            return tuple(self._record(row) for row in rows)
+
+    def open_summary(self):
+        with self.transaction() as db:
+            summary={state:0 for state in OPEN}
+            for row in db.execute("""SELECT state,COUNT(*) AS count FROM skill_grant_intents
+                WHERE guild_id=? AND state IN ('reserved','dispatching','uncertain') GROUP BY state""",(GUILD_ID,)):
+                summary[row["state"]]=row["count"]
+            return summary
+
     def history(self,action_id):
         with self.transaction() as db:
             self._record(self._get(db,action_id))
