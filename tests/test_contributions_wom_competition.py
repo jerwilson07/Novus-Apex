@@ -59,6 +59,15 @@ class WOMCompetitionTests(unittest.TestCase):
         self.assertEqual([r["discord_id"] for r in result["queued"]],[20])
         self.assertIn({"discord_id":10,"reason":"multiple participating accounts"},result["held"])
 
+    def test_low_kc_does_not_create_unnecessary_review_or_hide_alt_conflicts(self):
+        event=replace(self.event,participants=((1,50),(2,1),(3,10),(4,9),(5,9)),
+                      historical_wom_ids=frozenset({1,3}))
+        result=self.queue(event)
+        self.assertEqual([(r["discord_id"],r["points"]) for r in result["queued"]],[(20,25)])
+        # The qualifying winner plus a sub-minimum linked alt is still held.
+        self.assertEqual(result["held"],[{"discord_id":10,"reason":"multiple participating accounts"}])
+        self.assertEqual(self.queue(event),result)
+
     def test_incomplete_future_duplicate_and_invalid_winner(self):
         self.assertEqual(self.queue(replace(self.event,complete=False))["status"],"needs_review")
         self.assertEqual(self.queue(replace(self.event,membership_at_event_verified=False))["status"],"needs_review")
