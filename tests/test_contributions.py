@@ -324,10 +324,12 @@ class RankingSystemTests(unittest.TestCase):
             self.assertEqual(preview_community_reward(activity,**valid)["points"],points)
             self.assertEqual(preview_community_reward(activity,already_awarded=True,**valid)["points"],0)
             self.assertEqual(preview_community_reward(activity,verified_active=True)["status"],"pending_evidence")
-        for activity,kind,minimum in (("botw","standard_boss",25),("botw","long_or_wave_boss",5),("rotw","raid",5)):
+        for activity,kind,minimum in (("botw","standard_boss",10),("botw","long_or_wave_boss",10),("rotw","raid",5)):
             self.assertEqual(preview_community_reward(activity,kc_gained=minimum,content_type=kind,**valid)["points"],25)
             self.assertEqual(preview_community_reward(activity,kc_gained=minimum-1,content_type=kind,**valid)["points"],0)
             self.assertEqual(preview_community_reward(activity,kc_gained=minimum,content_type=kind,won=True,**valid)["points"],50)
+            self.assertEqual(preview_community_reward(activity,kc_gained=minimum+1,content_type=kind,**valid)["points"],25)
+            self.assertEqual(preview_community_reward(activity,kc_gained=1,content_type=kind,won=True,**valid)["points"],50)
             self.assertEqual(preview_community_reward(activity,kc_gained=minimum,content_type=kind,already_awarded=True,**valid)["points"],0)
             self.assertEqual(preview_community_reward(activity,**valid)["status"],"pending_evidence")
             self.assertEqual(preview_community_reward(activity,kc_gained=0,content_type=kind,won=True,**valid)["points"],0)
