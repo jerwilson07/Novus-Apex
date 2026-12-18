@@ -23,7 +23,7 @@ class WOMCompetitionTests(unittest.TestCase):
                      {"wom_id":3,"discord_id":20,"primary":True},{"wom_id":4,"discord_id":30,"primary":True}],
             "active_discord_ids":[10,30],"trial_discord_ids":[20],"ineligible_wom_ids":[]},now=self.now)
         self.event=VerifiedCompetition(42,"botw","standard_boss",
-            datetime.fromtimestamp(1900,timezone.utc),((1,50),(3,25),(4,24),(5,40)),
+            datetime.fromtimestamp(1900,timezone.utc),((1,50),(3,10),(4,9),(5,40)),
             frozenset({1}),"wom:verified:42",True,True)
 
     def queue(self,event=None):
@@ -39,6 +39,20 @@ class WOMCompetitionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.ledger.decide("competition:42:10","test:approval",99,"approve",1,
                 staff_ids={99},active_recipient_ids={10},approved_policy_versions={"council-draft-2026-12-14"})
+
+    def test_all_botw_boss_types_and_rotw_enforce_exact_minimum(self):
+        for offset,activity,kind,minimum in (
+                (1,"botw","standard_boss",10),
+                (2,"botw","long_or_wave_boss",10),
+                (3,"rotw","raid",5)):
+            with self.subTest(activity=activity,content_type=kind):
+                event=replace(self.event,competition_id=42+offset,activity=activity,content_type=kind,
+                    participants=((1,minimum+1),(3,minimum),(4,minimum-1)))
+                result=self.queue(event)
+                self.assertEqual([(r["discord_id"],r["points"]) for r in result["queued"]],
+                                 [(10,50),(20,25)])
+                self.assertEqual(self.queue(event),result)
+                self.assertEqual(self.ledger.totals(20)["points"],0)
 
     def test_multiple_positive_accounts_held_without_double_credit(self):
         result=self.queue(replace(self.event,participants=self.event.participants+((2,10),)))
