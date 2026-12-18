@@ -290,7 +290,7 @@ class DiaryView(ui.View):
             return await notice(i,False,"Staff skill review only.",ephemeral=True)
         if authority is not None:
             from contributions_skill_review_discord import show_approved_ticket_review
-            return await show_approved_ticket_review(i,authority,self.member_id,RANKS[self.tier].lower(),self.cog.ticket_applicant)
+            return await show_approved_ticket_review(i,authority,self.member_id,RANKS[self.tier].lower(),self.cog.approved_skill_ticket_applicant)
         from contributions_skill_review_discord import show_ticket_review
         await show_ticket_review(i,preview,self.member_id,RANKS[self.tier].lower(),self.cog.ticket_applicant)
     async def select_tier(self,i):
@@ -663,6 +663,21 @@ class DiaryCog(commands.Cog):
         await i.response.defer(ephemeral=True,thinking=True)
         best=await self.best(target.id)
         await notice(i, True, embed=self.embed(i.guild,target.id,best,0),view=DiaryView(self,target.id,best),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+
+    async def approved_skill_ticket_applicant(self,ch):
+        """Live grants must preserve the native public-ticket authorization boundary."""
+        if not isinstance(ch,discord.TextChannel) or ch.guild.id!=GUILD:
+            return None
+        try:
+            live=await ch.guild.fetch_channel(ch.id)
+        except discord.HTTPException:
+            return None
+        if not isinstance(live,discord.TextChannel) or live.id!=ch.id or live.guild.id!=GUILD:
+            return None
+        native=native_diary_marker(live.topic)
+        if native and os.environ.get("NATIVE_DIARY_PUBLIC_GRANTS_ENABLED")!="true":
+            return None
+        return await self.ticket_applicant(live,require_public=native)
 
     async def ticket_applicant(self,ch,*,require_public=False):
         if not isinstance(ch,discord.TextChannel) or ch.guild.id!=GUILD or ch.category_id!=CATEGORY:
