@@ -182,8 +182,8 @@
     "member_of_month": 50,
     "server_boost_cap_per_member_month": 50,
     "competition_minimum_kc": {
-      "standard_boss": 25,
-      "long_or_wave_boss": 5,
+      "standard_boss": 10,
+      "long_or_wave_boss": 10,
       "raid": 5
     },
     "competition_boss_overrides": {}
