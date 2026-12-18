@@ -259,7 +259,7 @@ class DiaryView(ui.View):
             self.approve=ui.Button(label=f"Grant {RANKS[tier]}",style=discord.ButtonStyle.success,custom_id=f"diary:approve:{member_id}:{tier}",row=1,disabled=not legacy_diary_grant_allowed(best) or not bool(review_plan(best,tier)) or bool(best.award is not None and best.award>=tier))
             self.approve.callback=self.approve_clicked
             self.add_item(self.approve)
-            if getattr(cog,"skill_review",None) is not None:
+            if getattr(cog,"skill_review",None) is not None or getattr(cog,"skill_authority",None) is not None:
                 self.cp_review=ui.Button(label="Review CP Eligibility",style=discord.ButtonStyle.secondary,
                     custom_id=f"diary:cp-review:{member_id}:{tier}",row=1)
                 self.cp_review.callback=self.cp_review_clicked
@@ -284,10 +284,15 @@ class DiaryView(ui.View):
             return await notice(i, False, "Staff only.",ephemeral=True)
         await self.cog.approve_rank(i,self.member_id,self.tier,self.shown)
     async def cp_review_clicked(self,i):
-        if not staff(i.user) or getattr(self.cog,"skill_review",None) is None:
+        authority=getattr(self.cog,"skill_authority",None)
+        preview=getattr(self.cog,"skill_review",None)
+        if not staff(i.user) or (authority is None and preview is None):
             return await notice(i,False,"Staff skill review only.",ephemeral=True)
+        if authority is not None:
+            from contributions_skill_review_discord import show_approved_ticket_review
+            return await show_approved_ticket_review(i,authority,self.member_id,RANKS[self.tier].lower(),self.cog.ticket_applicant)
         from contributions_skill_review_discord import show_ticket_review
-        await show_ticket_review(i,self.cog.skill_review,self.member_id,RANKS[self.tier].lower(),self.cog.ticket_applicant)
+        await show_ticket_review(i,preview,self.member_id,RANKS[self.tier].lower(),self.cog.ticket_applicant)
     async def select_tier(self,i):
         await self.update(i,int(self.tier_select.values[0]),request_review=True)
     async def refresh_diary(self,i):
@@ -343,6 +348,13 @@ class DiaryCog(commands.Cog):
         self.award_locks={}
         self.bridge_logged=False
         self.skill_review=None
+        self.skill_authority=None
+        if os.environ.get("CP_SKILL_GRANTS_ENABLED")=="true" and ranking_membership_mode():
+            try:
+                from contributions_skill_review_discord import configured_approved_skill_authority
+                self.skill_authority=configured_approved_skill_authority(self)
+            except (ValueError,OSError):
+                logger.exception("Approved skill grants disabled: pinned configuration unavailable")
         if os.environ.get("CP_SKILL_REVIEW_PREVIEW_ENABLED")=="true":
             try:
                 from contributions_skill_review_discord import configured_skill_review
