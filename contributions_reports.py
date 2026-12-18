@@ -33,8 +33,8 @@ class ContributionReports:
         as_of=stamp(now)
         rows=db.execute("""SELECT discord_id,category,
               SUM(direction*points) AS lifetime,
-              SUM(CASE WHEN occurred_at>=? AND occurred_at<? THEN direction*points ELSE 0 END) AS monthly
-              FROM reviewed_points WHERE occurred_at<=?
+              SUM(CASE WHEN retained_pre_reset=0 AND occurred_at>=? AND occurred_at<? THEN direction*points ELSE 0 END) AS monthly
+              FROM reviewed_current_points WHERE occurred_at<=?
               GROUP BY discord_id,category""",(start,end,as_of)).fetchall()
         totals={}
         for row in rows:
@@ -66,9 +66,9 @@ class ContributionReports:
             raise ValueError("Current trial window unavailable or expired")
         with self.ledger.transaction() as db:
             row=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS points
-                FROM reviewed_points AS p WHERE discord_id=? AND occurred_at>=?
+                FROM reviewed_current_points AS p WHERE discord_id=? AND occurred_at>=?
                 AND occurred_at<? AND occurred_at<=?
-                AND p.category <> 'cosmetics'
+                AND p.retained_pre_reset=0 AND p.category <> 'cosmetics'
                 AND (p.category <> 'progression' OR EXISTS (
                     SELECT 1 FROM reviewed_unlock_acquisitions AS u
                     JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
@@ -105,7 +105,7 @@ class ContributionReports:
         # Both balances must come from one SQLite read snapshot. A concurrent
         # staff approval/reversal cannot leave a mixed-generation projection.
         row=db.execute("""SELECT COALESCE(SUM(p.direction*p.points),0) AS lifetime,
-            COALESCE(SUM(CASE WHEN p.occurred_at>=? AND p.occurred_at<?
+            COALESCE(SUM(CASE WHEN p.retained_pre_reset=0 AND p.occurred_at>=? AND p.occurred_at<?
             AND p.category <> 'cosmetics'
             AND (p.category <> 'progression' OR EXISTS (
                 SELECT 1 FROM reviewed_unlock_acquisitions AS u
@@ -113,7 +113,7 @@ class ContributionReports:
                 WHERE u.event_key=p.event_key AND u.revision=p.revision
                 AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
             )) THEN p.direction*p.points ELSE 0 END),0) AS trial_points
-            FROM reviewed_points AS p WHERE p.discord_id=? AND p.occurred_at<=?""",
+            FROM reviewed_current_points AS p WHERE p.discord_id=? AND p.occurred_at<=?""",
             (stamp(start),stamp(end),discord_id,stamp(now))).fetchone()
         points,lifetime=row["trial_points"],row["lifetime"]
         if type(points) is not int or type(lifetime) is not int:
@@ -182,8 +182,8 @@ class ContributionReports:
         # first: a fully reversed old award cannot manufacture an activity day.
         pace=db.execute("""WITH net_events AS (
                 SELECT event_key,revision,occurred_at,SUM(direction*points) AS net
-                FROM reviewed_points WHERE discord_id=? AND occurred_at>=? AND occurred_at<=?
-                AND category IN ('drops','events','competitions','bingo')
+                FROM reviewed_current_points WHERE discord_id=? AND occurred_at>=? AND occurred_at<=?
+                AND retained_pre_reset=0 AND category IN ('drops','events','competitions','bingo')
                 GROUP BY event_key,revision,occurred_at
             )
             SELECT COALESCE(SUM(net),0) AS net,
