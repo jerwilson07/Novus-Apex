@@ -349,6 +349,8 @@ class DiaryCog(commands.Cog):
         self.bridge_logged=False
         self.skill_review=None
         self.skill_authority=None
+        self.skill_recovery=None
+        self.ca_review_command=None
         if os.environ.get("CP_SKILL_GRANTS_ENABLED")=="true" and ranking_membership_mode():
             try:
                 from contributions_skill_review_discord import configured_approved_skill_authority
@@ -361,10 +363,20 @@ class DiaryCog(commands.Cog):
                 self.skill_review=configured_skill_review(self)
             except (ValueError,OSError):
                 logger.exception("CP skill review preview disabled: verified configuration unavailable")
+        if os.environ.get("CP_SKILL_RECOVERY_ENABLED")=="true":
+            try:
+                from contributions_skill_recovery import configured_skill_recovery
+                self.skill_recovery=configured_skill_recovery(self.skill_authority)
+            except (ValueError,OSError):
+                logger.exception("Skill grant recovery disabled: persistent journal unavailable")
 
     def cog_unload(self):
         self.refresh_ticket_cards.cancel()
         self.retry_wom_bridge.cancel()
+        self.reconcile_skill_grants.cancel()
+        if self.ca_review_command is not None:
+            self.bot.tree.remove_command(self.ca_review_command.name,
+                guild=discord.Object(id=GUILD),type=self.ca_review_command.type)
 
     async def initialize(self):
         async with self.store.lock:
@@ -480,6 +492,42 @@ class DiaryCog(commands.Cog):
                         break
                 if best.proof_review_pending:
                     break
+        best.cp_skill_status={}
+        if resolve_links:
+            # The journal is separate from legacy awards. Only a freshly read
+            # role can be shown as currently held; never invent proof or CP.
+            journal=(self.skill_authority.journal if self.skill_authority is not None else
+                     self.skill_recovery.journal if self.skill_recovery is not None else None)
+            if journal is not None:
+                try:
+                    from contributions_skill_review import SKILL_FAMILIES, live_role_ids
+                    records=await asyncio.to_thread(journal.member_records,GUILD,member_id)
+                    records=[r for r in records if r.intent.rank in SKILL_FAMILIES[0]]
+                    roles=None
+                    if records:
+                        guild=self.bot.get_guild(GUILD)
+                        if guild:
+                            try:
+                                member=await guild.fetch_member(member_id)
+                                roles=live_role_ids(member,GUILD,member_id)
+                            except (discord.HTTPException,PermissionError):
+                                pass
+                    for record in records:
+                        state=record.state
+                        if state in ("confirmed_present","already_present"):
+                            state=("held" if roles is not None and record.intent.role_id in roles else
+                                   "not_held" if roles is not None else "unverified")
+                        best.cp_skill_status[record.intent.rank]=state
+                        if state in ("held","not_held","unverified"):
+                            issued=datetime.fromtimestamp(record.intent.issued_at,timezone.utc).isoformat()
+                            for proof_id in record.intent.proof_ids:
+                                revision=await self.store.one("SELECT 1 FROM pb_proof_revisions WHERE pb=? AND guild=? AND changed_at>? LIMIT 1",(proof_id,GUILD,issued))
+                                if revision:
+                                    best.proof_review_pending=True
+                                    break
+                except Exception:
+                    logger.exception("Skill grant journal status unavailable")
+                    best.cp_skill_status={}
         if resolve_links and best:
             await self.refresh_proofs(list(best.values()))
         return best
@@ -636,12 +684,24 @@ class DiaryCog(commands.Cog):
                 checks.append(f"{STATUS_WARNING} Review flagged team dates")
         if "ToA 300 Solo" in best and (best.verified is None or "ToA 300 Solo" not in best.verified):
             checks.append(f"{STATUS_WARNING} Confirm ToA 300 in proof")
+        cp_status=getattr(best,"cp_skill_status",{})
+        cp_held=[i for i,rank in enumerate(RANKS) if cp_status.get(rank.casefold())=="held"]
         if best.award is not None and best.award>=tier:
             checks.append(f"{check()} **{RANKS[best.award]} approved**")
-        elif review_plan(best,tier):
+        elif cp_held and max(cp_held)>=tier:
+            checks.append(f"{check()} **{RANKS[max(cp_held)]} confirmed present**")
+        elif review_plan(best,tier) and not cp_status:
             checks.append(f"{STATUS_PENDING} **Ready for final review**" if legacy_diary_grant_allowed(best) else f"{STATUS_PENDING} **Diary requirements met • Ranking eligibility pending**")
             if legacy_diary_grant_allowed(best) and not rank_ready(best,tier):
                 checks.append("-# Grant confirms flagged evidence, including ToA 300 and historical team membership.")
+        for rank,state in cp_status.items():
+            labels={"reserved":"Grant reserved • staff review required",
+                    "dispatching":"Grant awaiting reconciliation",
+                    "uncertain":"Grant awaiting reconciliation",
+                    "not_held":"Previously confirmed • role not currently held",
+                    "unverified":"Previously confirmed • live role unverified"}
+            if state in labels:
+                checks.append(f"{STATUS_PENDING} **{rank.title()}:** {labels[state]}")
         if getattr(best,"proof_review_pending",False):
             checks.append(f"{STATUS_WARNING} Previously awarded rank evidence was replaced; staff review required. Earned rank retained.")
         e.add_field(name="Diary Status",value="\n".join(checks),inline=False)
@@ -885,6 +945,8 @@ class DiaryCog(commands.Cog):
         await self.membership_snapshot()
         self.retry_wom_bridge.start()
         self.refresh_ticket_cards.start()
+        if self.skill_recovery is not None:
+            self.reconcile_skill_grants.start()
         logger.info("Novus Apex diary ready; WOM bridge and staff review controls enabled")
 
     @tasks.loop(minutes=1)
@@ -895,6 +957,15 @@ class DiaryCog(commands.Cog):
         snapshot=await self.membership_snapshot()
         if snapshot is not None and not previously_ready:
             await self.refresh_ticket_cards()
+
+    @tasks.loop(minutes=10)
+    async def reconcile_skill_grants(self):
+        if self.skill_recovery is None:
+            return
+        try:
+            await self.skill_recovery.cycle(self.bot.get_guild(GUILD))
+        except Exception:
+            logger.exception("Skill grant recovery scan failed; no role requests sent")
 
     @tasks.loop(hours=2)
     async def refresh_ticket_cards(self):
@@ -928,3 +999,6 @@ async def install(bot,store,fmt,show_proof,proof_link,refresh_proofs):
     cog=DiaryCog(bot,store,fmt,show_proof,proof_link,refresh_proofs)
     await cog.initialize()
     await bot.add_cog(cog)
+    if cog.skill_authority is not None:
+        from contributions_ca_review_discord import install_ca_review
+        cog.ca_review_command=install_ca_review(bot,cog.skill_authority)
