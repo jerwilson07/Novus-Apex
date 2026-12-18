@@ -6048,7 +6048,7 @@ async def refresh_apex_top10(g,target):
   msg=await channel.fetch_message(record["message"])
   apex_panel_identity(msg,bot.user.id,target)
   view=await (public_home_view(g) if target=="overall" else RaidTop10.make(g))
-  await msg.edit(**view.edit_options(msg),allowed_mentions=discord.AllowedMentions.none())
+  await refresh_top10_if_changed(msg,view)
   verified=await channel.fetch_message(record["message"])
   apex_panel_identity(verified,bot.user.id,target)
   if verified.id!=msg.id:
