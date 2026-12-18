@@ -98,6 +98,10 @@ class DropVerification:
                 event_key TEXT PRIMARY KEY, receipt_key TEXT NOT NULL, item_id INTEGER NOT NULL,
                 metadata TEXT NOT NULL, digest TEXT NOT NULL, event_archive_ref TEXT NOT NULL UNIQUE,
                 UNIQUE(receipt_key,item_id))""")
+            db.execute("""CREATE INDEX IF NOT EXISTS drop_attestation_acquisition
+                ON drop_staff_attestations(item_id,
+                    json_extract(metadata,'$.recipient_wom_id'),
+                    json_extract(metadata,'$.occurred_at'))""")
             db.execute("""CREATE TABLE IF NOT EXISTS drop_attestation_images (
                 item_id INTEGER NOT NULL, image_digest TEXT NOT NULL, event_key TEXT NOT NULL,
                 PRIMARY KEY(item_id,image_digest))""")
@@ -183,6 +187,14 @@ class DropVerification:
         if old is not None and self.retained(key) is None:
             raise ValueError("Existing legacy event requires reconciliation")
         with self.archive.transaction() as db:
+            # A differently encoded screenshot or independently named event
+            # can describe the same acquisition. Hold, never silently merge.
+            possible_duplicate=db.execute("""SELECT event_key FROM drop_staff_attestations
+                WHERE item_id=? AND json_extract(metadata,'$.recipient_wom_id')=?
+                    AND json_extract(metadata,'$.occurred_at')=? AND event_key<>? LIMIT 1""",
+                (item,record["recipient_wom_id"],record["occurred_at"],key)).fetchone()
+            if possible_duplicate is not None:
+                raise ValueError("Possible duplicate acquisition; independent staff reconciliation required")
             event_ref=self.archive._retain_in_transaction(db,key,1,images)
             record=dict(record,event_archive_ref=event_ref,proof_digests=list(digests))
             raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
