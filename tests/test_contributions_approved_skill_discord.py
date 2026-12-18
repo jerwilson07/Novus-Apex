@@ -1,9 +1,11 @@
 """Approved ticket UI remains disabled unless explicitly and correctly configured."""
 import unittest
+import os
 from types import SimpleNamespace as S
 from unittest.mock import AsyncMock, patch
 
 from contributions_policy import GUILD_ID
+from diary import DiaryCog
 from contributions_skill_review_discord import (
     ApprovedSkillConfirmation, configured_approved_skill_authority, show_approved_ticket_review,
 )
@@ -38,3 +40,22 @@ class ApprovedTicketTests(unittest.IsolatedAsyncioTestCase):
             setattr(i,attribute,prior)
         self.assertEqual(i.response.send_message.await_count,3)
         view.stop()
+
+    async def test_native_grant_requires_explicit_public_grant_and_live_ticket(self):
+        guild=S(id=GUILD_ID,fetch_channel=AsyncMock())
+        cached=S(id=100,guild=guild,topic="Ticket #1 - Type: PvM Diary - Created by: <@10>")
+        live=S(id=100,guild=guild,topic="novus-native-ticket:v1:pvm-diary:10")
+        guild.fetch_channel.return_value=live
+        cog=S(ticket_applicant=AsyncMock(return_value=10))
+        with patch("diary.discord.TextChannel",S):
+            with patch.dict(os.environ,{"NATIVE_DIARY_PUBLIC_GRANTS_ENABLED":"false"}):
+                self.assertIsNone(await DiaryCog.approved_skill_ticket_applicant(cog,cached))
+                cog.ticket_applicant.assert_not_awaited()
+            with patch.dict(os.environ,{"NATIVE_DIARY_PUBLIC_GRANTS_ENABLED":"true"}):
+                self.assertEqual(await DiaryCog.approved_skill_ticket_applicant(cog,cached),10)
+                cog.ticket_applicant.assert_awaited_once_with(live,require_public=True)
+            cog.ticket_applicant.reset_mock()
+            guild.fetch_channel.return_value=cached
+            with patch.dict(os.environ,{"NATIVE_DIARY_PUBLIC_GRANTS_ENABLED":"false"}):
+                self.assertEqual(await DiaryCog.approved_skill_ticket_applicant(cog,cached),10)
+                cog.ticket_applicant.assert_awaited_once_with(cached,require_public=False)
