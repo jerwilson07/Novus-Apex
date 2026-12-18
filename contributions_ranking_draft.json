@@ -213,7 +213,9 @@
     },
     "tfa": {
       "rondache": 30,
-      "zorya's tome": 50
+      "zorya's tome": 50,
+      "horn of bran": 200,
+      "ascension crossbows": 150
     },
     "nightmare": {
       "nightmare staff": 50,
@@ -241,7 +243,13 @@
     "nex": {
       "ancient hilt": 50,
       "zaryte vambraces": 100,
-      "torva pieces": 150
+      "torva pieces": 150,
+      "nihil horn": 300
+    },
+    "doom": {
+      "mokhaiotl cloth": 50,
+      "eye of ayak": 50,
+      "avernic treads": 150
     }
   },
   "megarares": [
