@@ -155,6 +155,53 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.reports.trial_window_points(20,full,started_at=start,deadline=end,now=self.now)
 
+    def test_tenure_only_eta_uses_exact_anniversary(self):
+        self.award("all-needed-cp",self.now,{10:1000})
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":1,"rsn":"Main"}],
+             "links":[{"wom_id":1,"discord_id":10,"primary":True}],
+             "active_discord_ids":[10],"trial_discord_ids":[],"ineligible_wom_ids":[],
+             "rank_evidence":[{"discord_id":10,"current_rank":"duellist",
+                "completed_months":1,"effective_tenure_date":"2026-10-20","held_skill_ranks":[]}]}
+        p=self.reports.rank_profile(10,MembershipSnapshot(doc,now=int(self.now.timestamp())),now=self.now)
+        self.assertEqual(p["tenure_eligible_on"],"2027-01-20")
+        self.assertEqual(p["estimated_eligibility_on"],"2027-01-20")
+        self.assertFalse(p["estimate_uses_cp_pace"])
+        self.assertIsNone(p["weekly_pace"])
+
+    def test_trial_eta_counts_only_graduation_eligible_cp_pace(self):
+        from datetime import timedelta
+        start=self.now-timedelta(days=13)
+        self.award("trial-drop1",start,{20:60})
+        self.award("trial-drop2",self.now-timedelta(days=7),{20:60})
+        self.ledger.submit("trial-cosmetic",20,"cosmetics",self.now-timedelta(days=6),
+                           {20:100},"test-policy","dated-proof",attestor_id=98,
+                           verified_unlock_acquisition=True)
+        self.ledger.decide("trial-cosmetic","approve:trial-cosmetic",99,"approve",1,
+                           staff_ids={99},active_recipient_ids={20},
+                           approved_policy_versions={"test-policy"})
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":2,"rsn":"Trial"}],
+             "links":[{"wom_id":2,"discord_id":20,"primary":True}],
+             "active_discord_ids":[],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+             "rank_evidence":[{"discord_id":20,"current_rank":None,"completed_months":None,
+                "held_skill_ranks":[],"trial_pathway":"raid_trial","trial_pathway_completed":True,
+                "trial_episode_id":7,"trial_started_at":start.isoformat(),
+                "trial_deadline":"2026-12-31T14:00:00+00:00"}]}
+        snap=MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        p=self.reports.rank_profile(20,snap,now=self.now)
+        self.assertEqual(p["lifetime"],220)
+        self.assertEqual(p["trial_progress"]["trial_points"],120)
+        self.assertAlmostEqual(p["weekly_pace"],120*7/13)
+        self.assertEqual(p["estimated_eligibility_on"],"2027-01-03")
+        self.assertIn("may need an extension",p["promotion_estimate"])
+        del doc["rank_evidence"][0]["trial_pathway_completed"]
+        pending=self.reports.rank_profile(20,MembershipSnapshot(doc,now=int(self.now.timestamp())),now=self.now)
+        self.assertIsNone(pending["estimated_eligibility_on"])
+        self.assertEqual(pending["promotion_estimate"],"Pending pathway completion")
+
     def test_rank_profile_uses_net_recent_recurring_cp_not_old_unlocks(self):
         from datetime import timedelta
         self.award("old",self.now-timedelta(days=21),{10:200})
@@ -172,8 +219,11 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(p["lifetime"],500)
         self.assertEqual(p["weekly_pace"],100)
         self.assertEqual(p["promotion_estimate"],"About 5 weeks to eligibility")
+        self.assertEqual(p["estimated_eligibility_on"],"2027-01-18")
+        self.assertTrue(p["estimate_uses_cp_pace"])
         doc["rank_evidence"][0]["current_rank"]="ascendant"
         p=self.reports.rank_profile(10,MembershipSnapshot(doc,now=int(self.now.timestamp())),now=self.now)
         self.assertEqual(p["promotion_estimate"],"Highest membership rank reached")
+        self.assertIsNone(p["estimated_eligibility_on"])
         with self.assertRaises(PermissionError):
             self.reports.rank_profile(20,snapshot,now=self.now)
