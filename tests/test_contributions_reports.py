@@ -155,6 +155,38 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.reports.trial_window_points(20,full,started_at=start,deadline=end,now=self.now)
 
+    def test_trial_eta_counts_only_graduation_eligible_cp_pace(self):
+        from datetime import timedelta
+        start=self.now-timedelta(days=13)
+        self.award("trial-drop1",start,{20:60})
+        self.award("trial-drop2",self.now-timedelta(days=7),{20:60})
+        self.ledger.submit("trial-cosmetic",20,"cosmetics",self.now-timedelta(days=6),
+                           {20:100},"test-policy","dated-proof",attestor_id=98,
+                           verified_unlock_acquisition=True)
+        self.ledger.decide("trial-cosmetic","approve:trial-cosmetic",99,"approve",1,
+                           staff_ids={99},active_recipient_ids={20},
+                           approved_policy_versions={"test-policy"})
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":2,"rsn":"Trial"}],
+             "links":[{"wom_id":2,"discord_id":20,"primary":True}],
+             "active_discord_ids":[],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+             "rank_evidence":[{"discord_id":20,"current_rank":None,"completed_months":None,
+                "held_skill_ranks":[],"trial_pathway":"raid_trial","trial_pathway_completed":True,
+                "trial_episode_id":7,"trial_started_at":start.isoformat(),
+                "trial_deadline":"2026-12-31T14:00:00+00:00"}]}
+        snap=MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        p=self.reports.rank_profile(20,snap,now=self.now)
+        self.assertEqual(p["lifetime"],220)
+        self.assertEqual(p["trial_progress"]["trial_points"],120)
+        self.assertAlmostEqual(p["weekly_pace"],120*7/13)
+        self.assertEqual(p["estimated_eligibility_on"],"2027-01-03")
+        self.assertIn("may need an extension",p["promotion_estimate"])
+        doc["rank_evidence"][0]["trial_pathway_completed"]=False
+        pending=self.reports.rank_profile(20,MembershipSnapshot(doc,now=int(self.now.timestamp())),now=self.now)
+        self.assertIsNone(pending["estimated_eligibility_on"])
+        self.assertEqual(pending["promotion_estimate"],"Pending pathway completion")
+
     def test_rank_profile_uses_net_recent_recurring_cp_not_old_unlocks(self):
         from datetime import timedelta
         self.award("old",self.now-timedelta(days=21),{10:200})
