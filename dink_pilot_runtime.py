@@ -77,6 +77,17 @@ def build(env):
             task.cancel()
             await asyncio.gather(task,return_exceptions=True)
     app.cleanup_ctx.append(backup_context)
+    if env.get("DINK_PILOT_READBACK_ENABLED")=="true":
+        async def readback_context(_app):
+            import asyncio
+            from dink_receipt_readback import run_readback
+            task=asyncio.create_task(run_readback(root,loader),name="dink-vecs-readback")
+            try:
+                yield
+            finally:
+                task.cancel()
+                await asyncio.gather(task,return_exceptions=True)
+        app.cleanup_ctx.append(readback_context)
     return app,port
 
 if __name__=="__main__":
