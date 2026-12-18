@@ -4,7 +4,6 @@ A confirmed draft SkillReview is not a SkillGrantIntent. The future approved
 policy adapter must supply a separately approved, digest-pinned intent and a
 fresh revalidation of the exact evidence. This module never changes CP.
 """
-import asyncio
 import hashlib
 import json
 import os
@@ -21,7 +20,6 @@ from contributions_skill_review import SKILL_ROLE_IDS, SKILL_FAMILIES, REVIEW_TT
 from novus_roles import STAFF_IDS, MEMBER_ROLE_ID, VERIFIED_ROLE_ID, TRIAL_MEMBER_ROLE_ID, CLAN_FRIEND_ROLE_ID
 
 OPEN=("reserved","dispatching","uncertain")
-STATES=OPEN+("confirmed_present","already_present","cancelled")
 
 
 def _digest(raw):
@@ -93,11 +91,40 @@ class GrantRecord:
 
 class SkillGrantJournal:
     """One committed reservation before mutation; append-only state history."""
-    def __init__(self,path,*,approved_policy_digests=None):
+    def __init__(self,path,*,approved_policy_digests=None,approved_policy_documents=None):
         pins=dict(approved_policy_digests or {})
-        if any(not _version(k) or not _hash(v) for k,v in pins.items()):
-            raise ValueError("Only separately approved non-draft policy digests may be pinned")
+        documents=dict(approved_policy_documents or {})
+        if (set(pins)!=set(documents) or any(not _version(k) or not _hash(v) for k,v in pins.items())):
+            raise ValueError("Only separately approved non-draft policy documents and digests may be pinned")
+        gates={}
+        achievements={"challenger":"diary_4","vanguard":"diary_7","paragon":"diary_10",
+                      "master":"master_ca","grandmaster":"grandmaster_ca"}
+        for version,document in documents.items():
+            canonical=json.dumps(document,sort_keys=True,separators=(",",":"),allow_nan=False)
+            if (not isinstance(document,dict) or _digest(canonical)!=pins[version]
+                    or document.get("version")!=version or document.get("approved") is not True
+                    or not isinstance(document.get("activation"),dict)
+                    or document["activation"].get("promote") is not True
+                    or not isinstance(document.get("skill_gates"),list)):
+                raise ValueError("Pinned approved skill policy is invalid")
+            rows=document["skill_gates"]
+            if len(rows)!=len(SKILL_ROLE_IDS) or any(not isinstance(g,dict) for g in rows):
+                raise ValueError("All canonical skill gates required")
+            if tuple(g.get("rank") for g in rows)!=tuple(SKILL_ROLE_IDS):
+                raise ValueError("Canonical skill gate order required")
+            by_rank={}
+            for gate in rows:
+                rank=gate["rank"]
+                if (gate.get("achievement")!=achievements[rank] or not positive_int(gate.get("points"))
+                        or not positive_int(gate.get("months"))):
+                    raise ValueError("Approved skill gate is invalid")
+                by_rank[rank]=(gate["points"],gate["months"])
+            for family in SKILL_FAMILIES:
+                if any(any(a>b for a,b in zip(by_rank[lo],by_rank[hi])) for lo,hi in zip(family,family[1:])):
+                    raise ValueError("Approved skill gates must be monotonic within each family")
+            gates[version]=MappingProxyType(by_rank)
         self.pins=MappingProxyType(pins)
+        self.gates=MappingProxyType(gates)
         p=Path(path)
         if p.is_symlink() or not p.parent.is_dir():
             raise ValueError("Existing dedicated journal directory required")
@@ -138,6 +165,8 @@ class SkillGrantJournal:
     def require_policy(self,intent):
         if type(intent) is not SkillGrantIntent or self.pins.get(intent.policy_version)!=intent.policy_digest:
             raise PermissionError("A separately approved pinned skill policy is required")
+        if self.gates[intent.policy_version][intent.rank]!=(intent.required_cp,intent.required_months):
+            raise PermissionError("Grant intent does not match approved skill gate")
 
     @staticmethod
     def _record(row):
