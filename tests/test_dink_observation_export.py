@@ -55,6 +55,45 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(again["status"],"empty")
         self.assertEqual(again["next_cursor"],3)
 
+    def test_existing_production_pilot_database_preserves_receipts_on_upgrade(self):
+        # Recreate the exact pre-export table layout used by the deployed
+        # observation-only pilot. The upgrade must not replay or rewrite rows.
+        import hashlib
+        import json
+        import sqlite3
+        from contextlib import closing
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path=Path(tmp.name)/"dink_feed_observations.sqlite3"
+        legacy_extra={"source":"Chambers of Xeric","items":[{"id":20997,"quantity":1,
+            "name":"client-supplied-name","reported_price":123}],"reported_party":["guest","trial","vecs"]}
+        rows=[]
+        for ident,kind in ((1,"PET"),(2,"LOOT")):
+            raw=json.dumps(dict(event(kind=kind),extra=legacy_extra),sort_keys=True,separators=(",",":"))
+            image=png()
+            fingerprint=hashlib.sha256(raw.encode()+b"\0"+hashlib.sha256(image).digest()).hexdigest()
+            rows.append((ident,fingerprint,1000+ident,raw,image,"observation_only"))
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("""CREATE TABLE observations (
+                id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL, received INTEGER NOT NULL,
+                metadata TEXT NOT NULL, screenshot BLOB, status TEXT NOT NULL
+                CHECK(status='observation_only'))""")
+            db.executemany("INSERT INTO observations VALUES (?,?,?,?,?,?)",rows)
+        queue=ObservationQueue(path)
+        req=request(now=1003)
+        result=read_page(queue,req,scope_wom_id=1)
+        page=response_fields(dict(result,nonce=req["nonce"],issued_at=1003),req,now=1003)
+        self.assertEqual((page.observation_id,page.high_water,page.next_cursor),(2,2,2))
+        self.assertEqual(page.screenshot,rows[1][4])
+        self.assertEqual(page.metadata["status"],"membership_matched_unverified_origin")
+        self.assertEqual(page.metadata["extra"]["items"],[{"id":20997,"quantity":1,"reported_price":123}])
+        self.assertNotIn("private-correlation",str(page.metadata))
+        self.assertNotIn("client-supplied-name",str(page.metadata))
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute("SELECT * FROM observations ORDER BY id").fetchall(),rows)
+        self.assertEqual(read_page(ObservationQueue(path),
+            request(cursor=2,stream=page.stream_id,now=1003),scope_wom_id=1)["status"],"empty")
+
     def test_retention_does_not_reuse_id_and_gap_is_explicit(self):
         self.queue.record(event(),extra(),png(),now=1000)
         first=read_page(self.queue,request(now=1000),scope_wom_id=1)
