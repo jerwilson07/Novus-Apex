@@ -2,6 +2,29 @@
 
 **Do not merge or activate until the scoring/reward schedule and verified live integration have been reviewed.** This branch is separate from PBs, PvM Diary, Bingo, GEOTW and native ticketing.
 
+## Current release checkpoint (December 18, 2026)
+
+This is the current **inactive** proposal. Historical development notes below are retained for traceability and may describe superseded decisions. Use `contributions_ranking_draft.json` on `development/ranking-launch` for today's draft values, not the older prose or earlier PDF. The Council website proposal is on its separate `feature/ranking-system` branch.
+
+### Confirmed draft rules
+
+- Weekly competition participation: 25 CP at 10+ BOTW KC (all boss types) or 5+ ROTW KC gained within the published competition. A verified positive-KC winner gets 50 CP instead, not both rewards. Each owner is eligible once per competition; unresolved multi-account or qualifying identity evidence is held. This replaces earlier 25/5 boss minimums.
+- Eligible drops: 1 CP per 1M effective GP, include confirmed guests in the split denominator but never credit them, calculate half-up per eligible person after splitting, with a 1 CP minimum and 250 CP cap per eligible person per drop. No redistribution of cap excess or guest shares. Keep unresolved item floors and conversions on hold. Earlier round-once, 2 CP minimum and whole-drop cap examples are superseded.
+- Trial graduation: verified active trial episode, pathway completion, 300 net reviewed eligible current-trial CP and staff review. Cosmetics may be credited to lifetime balance but **never** the 300 CP graduation gate, even if acquired during the trial. Other retroactive or undated reward credit is lifetime-only. All approved CP and tenure carry into full membership without spending CP. Direct full membership entry is Duellist; the general automatic Duellist gate is not the trial graduation workflow. Deadline exception treatment remains pending Council alignment.
+- Master CA 500 CP, Grandmaster CA 1,000 CP; both may be credited once for 1,500 total if independently verified. See the canonical 22-key fixed-reward table for kits, dusts and pet transmogs. Ava/fortified ward kits and unresolved GP floors require explicit policy decisions; do not invent a reward or fallback.
+- /rank is the staged private member dashboard; /contributions is the staged standings. Neither is a basis for live promotions until authorization and verified sources are in place.
+
+### Release checks still required
+
+- [ ] Council confirms the final rank/tenure gates, disputed catalogue floors and outstanding reward choices, including trial deadline treatment.
+- [ ] Configure and verify authenticated cross-project Sync/Apex evidence transport and exact identity/episode readback without exposing tokens or member data. Verify the member-scoped rank and trial CP projections against the authoritative ledger and roster.
+- [ ] Capture a genuine eligible Dink observation (Vecs pilot), validate event identity, party and item, trusted Wiki quote and durable proof; prove safe manual fallback and no duplicate award. A healthy deployment or backup is not an end-to-end drop test.
+- [ ] Verify source-backed attendance, weekly KC/competition eligibility, recruit attribution, PB and achievement proof, durable independent review and correction/reversal. Do not credit uncertain histories or retrospective drops.
+- [ ] Run a read-only current-roster dry run and compare ranks, trial progress and next gates; hold missing evidence and explicitly review existing-rank grandfathering.
+- [ ] Confirm staging/main reconciliation across Apex, Sync and Raider and final CI/readback. Retain rollback and recovery verification. No live CP award, role change or public contribution card until explicit launch approval.
+
+As of this checkpoint the draft is unapproved, trial membership activation is false, and observe, award, promote and Discord-post activation flags are all false. Production Sync fixes are kept separate from ranking activation.
+
 ## Member experience
 - Silent, automated processing of trusted Dink messages from Novus #drops (1532827868155871342; guild 1532817291048124466).
 - No extra messages, DMs, forms, split documentation or mandatory staff reviews.
