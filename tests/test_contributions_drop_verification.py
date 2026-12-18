@@ -100,6 +100,27 @@ class VerificationTests(unittest.TestCase):
         with self.ledger.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],1)
 
+    def test_new_screenshot_and_event_id_cannot_duplicate_same_acquisition(self):
+        key=self.dink_receipt()
+        result=self.attest(key)
+        self.assertEqual(result["status"],"pending")
+        other=self.service.manual.retain(101,self.claim,[screenshot("red")],received_at=NOW)
+        candidate="event-log:independent-id"
+        with self.assertRaisesRegex(ValueError,"Possible duplicate acquisition"):
+            self.attest(other.receipt_key,canonical_event=candidate)
+        self.assertIsNone(self.service.retained(canonical_drop_key(candidate,ITEM)))
+        self.assertIsNone(self.service.item_state(other.receipt_key,ITEM))
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],1)
+        self.assertEqual(self.attest(key)["status"],"already_recorded")
+        # A separately verified event with a distinct acquisition time is not blocked.
+        second=self.attest(other.receipt_key,canonical_event=candidate,
+                           occurred_at=datetime.fromtimestamp(991,timezone.utc))
+        self.assertEqual(second["status"],"pending")
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],2)
+        self.assertEqual(self.ledger.totals(11)["points"],0)
+
     def test_missing_proof_stops_dink_attestation(self):
         key=self.dink_receipt(image=False)
         with self.assertRaises(ValueError):
