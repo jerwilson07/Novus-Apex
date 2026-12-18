@@ -5,9 +5,10 @@
   "source_blobs": {
     "apex_draft": "460c491bac404c8aa05b83a91fd0a9428d5db54b",
     "council_website": "6e59c293dd21eda8cf78ed2a6cade4cda7bfa998",
-    "council_floor_alignment": "1fa370019f8c2e7bef93fc281d50c5d19d0beca6"
+    "council_floor_alignment": "1fa370019f8c2e7bef93fc281d50c5d19d0beca6",
+    "council_confirmed_six_floors": "19a95642d295ca4c5db93b0ca269b5bb74ff6532"
   },
-  "note": "Comparison only. Matching proposals are not approved policy. No item ID, floor resolution, component conversion or automatic reward eligibility is inferred. On 2026-12-18 the owner confirmed retaining the existing bot floors for the 23 conflicts; historical website floors are retained separately. The council_website blob remains the original comparison (including the historical fixed-reward section); council_floor_alignment records the updated floor source. Six missing bot floors remain unassigned; their website values are historical proposals only.",
+  "note": "Comparison only. Matching proposals are not approved policy. No item ID, floor resolution, component conversion or automatic reward eligibility is inferred. On 2026-12-18 the owner confirmed retaining the existing bot floors for the 23 conflicts; historical website floors are retained separately. The council_website blob remains the original comparison (including the historical fixed-reward section); council_floor_alignment records the updated floor source. The six additional floors were subsequently confirmed individually. The cloth requires two independently verified component quotes; it remains withheld by the standard catalogue intake. No floor resolution or live award authorization is inferred.",
   "valuation": {
     "maximum_points_per_person_per_drop": 250,
     "cap_scope": "per_eligible_person_after_split"
@@ -415,27 +416,31 @@
       "source": "tfa",
       "source_label": "The Fractured Archive",
       "item": "Horn of Bran",
-      "lookup_key": null,
-      "website_floor_m": 100,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "lookup_key": "horn of bran",
+      "website_floor_m": 200,
+      "bot_floor_m": 200,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 100,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "tfa",
       "source_label": "The Fractured Archive",
       "item": "Ascension crossbows",
-      "lookup_key": null,
+      "lookup_key": "ascension crossbows",
       "website_floor_m": 150,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "bot_floor_m": 150,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 150,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "tfa",
@@ -454,40 +459,46 @@
       "source": "doom",
       "source_label": "Doom of Mokhaiotl",
       "item": "Mokhaiotl cloth",
-      "lookup_key": null,
+      "lookup_key": "mokhaiotl cloth",
       "website_floor_m": 50,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "bot_floor_m": 50,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": true,
+      "historical_website_floor_m": 50,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "doom",
       "source_label": "Doom of Mokhaiotl",
       "item": "Eye of Ayak",
-      "lookup_key": null,
-      "website_floor_m": 75,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "lookup_key": "eye of ayak",
+      "website_floor_m": 50,
+      "bot_floor_m": 50,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 75,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "doom",
       "source_label": "Doom of Mokhaiotl",
       "item": "Avernic treads",
-      "lookup_key": null,
+      "lookup_key": "avernic treads",
       "website_floor_m": 150,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "bot_floor_m": 150,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 150,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "nex",
@@ -558,14 +569,16 @@
       "source": "nex",
       "source_label": "Nex",
       "item": "Nihil horn",
-      "lookup_key": null,
-      "website_floor_m": 150,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "lookup_key": "nihil horn",
+      "website_floor_m": 300,
+      "bot_floor_m": 300,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 150,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "nightmare",

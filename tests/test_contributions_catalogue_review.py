@@ -11,7 +11,7 @@ class CatalogueReconciliationTests(unittest.TestCase):
     def test_full_catalogue_review(self):
         review=load_review()
         self.assertEqual(Counter(r["review_state"] for r in review["unique_rows"]),
-                         {"matching_drafts":53,"missing_bot_floor":6})
+                         {"matching_drafts":59})
         self.assertEqual(Counter(r["review_state"] for r in review["fixed_rows"]),
                          {"matching_drafts":10,"conflicting_points":6,"missing_bot_reward":3})
         self.assertEqual(review["valuation"]["maximum_points_per_person_per_drop"],250)
@@ -43,7 +43,7 @@ class CatalogueReconciliationTests(unittest.TestCase):
         self.assertFalse(proposal["approved"])
         self.assertEqual(proposal["summary"],{
             "catalogue_rows":59,"item_variants":67,"component_decisions":9,
-            "floor_conflicts":0,"missing_bot_floors":6,"missing_fixed_rewards":3})
+            "floor_conflicts":0,"missing_bot_floors":0,"missing_fixed_rewards":3})
         self.assertEqual(len({r["research_item_id"] for r in proposal["items"]}),67)
         for r in proposal["items"]:
             self.assertFalse(r["encounter_verified"])
@@ -63,7 +63,7 @@ class CatalogueReconciliationTests(unittest.TestCase):
         self.assertIsNone(load_review()["unique_rows"][0]["resolved_floor_m"])
         self.assertEqual(load_draft()["minimum_gp_millions"]["cox"]["prayer scrolls"],20)
 
-    def test_owner_floor_decision_preserves_history_and_missing_floor_hold(self):
+    def test_owner_floor_decisions_preserve_history_and_component_hold(self):
         rows=load_review()["unique_rows"]
         aligned=[r for r in rows if r.get("floor_decision")=="owner_confirmed_bot_draft_2026_12_18"]
         self.assertEqual(len(aligned),23)
@@ -75,10 +75,21 @@ class CatalogueReconciliationTests(unittest.TestCase):
         result=preview_catalogue_entry("cox",21079,verified_encounter=True,encounter_name="Chambers of Xeric")
         self.assertEqual(result["status"],"draft_preview")
         self.assertEqual(result["entry"].minimum_gp,20_000_000)
-        self.assertEqual(preview_catalogue_entry("nex",26372,verified_encounter=True,
-                                                encounter_name="Nex")["status"],"floor_unresolved")
-        self.assertIsNone(next(r for r in website_alignment_proposal()["items"]
-                               if r["research_item_id"]==26372)["proposed_floor_m"])
+        added={r["item"]:r["bot_floor_m"] for r in rows
+               if r.get("floor_decision")=="owner_confirmed_missing_floor_2026_12_18"}
+        self.assertEqual(added,{"Horn of Bran":200,"Ascension crossbows":150,
+                               "Mokhaiotl cloth":50,"Eye of Ayak":50,"Avernic treads":150,"Nihil horn":300})
+        result=preview_catalogue_entry("nex",26372,verified_encounter=True,encounter_name="Nex")
+        self.assertEqual(result["entry"].minimum_gp,300_000_000)
+        self.assertEqual(preview_catalogue_entry("doom",31109,verified_encounter=True,
+                                                encounter_name="Doom")["status"],"component_valuation_unresolved")
+        from contributions_component_preview import component_value, CLOTH_ID, GAUNTLETS_ID, BRACELET_ID
+        from contributions_valuation import Quote
+        self.assertEqual(component_value(CLOTH_ID,{GAUNTLETS_ID:Quote(GAUNTLETS_ID,100_000_000,1,1),
+                                                  BRACELET_ID:Quote(BRACELET_ID,20_000_000,1,1)}),80_000_000)
+        self.assertEqual(component_value(CLOTH_ID,{GAUNTLETS_ID:Quote(GAUNTLETS_ID,40_000_000,1,1),
+                                                  BRACELET_ID:Quote(BRACELET_ID,20_000_000,1,1)}),50_000_000)
+        self.assertIsNone(component_value(CLOTH_ID,{GAUNTLETS_ID:Quote(GAUNTLETS_ID,100_000_000,1,1)}))
 
     def test_dt2_vestiges_use_correct_ring_quote_and_confirmed_floor(self):
         from contributions_valuation import Quote,value_entry
