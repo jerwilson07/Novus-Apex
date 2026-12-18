@@ -163,13 +163,16 @@ class ContributionReports:
         if trial and start is not None:
             earliest=max(earliest,start)
         # Include earned one-time unlocks only with independently attested
-        # non-retroactive acquisition evidence. First observed/backfilled
-        # unlocks do not qualify. Reversals offset the original award.
+        # non-retroactive acquisition evidence. Trial cosmetics never qualify
+        # for graduation, so do not include them in trial eligibility pace.
+        # First observed/backfilled unlocks do not qualify. Reversals offset
+        # the original award.
         with self.ledger.transaction() as db:
             pace=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS net,
                 MIN(CASE WHEN direction=1 THEN occurred_at END) AS first_at,
                 COUNT(DISTINCT CASE WHEN direction=1 THEN substr(occurred_at,1,10) END) AS days
                 FROM reviewed_points AS p WHERE discord_id=? AND occurred_at>=? AND occurred_at<=?
+                AND (?=0 OR category<>'cosmetics')
                 AND (category IN ('drops','events','competitions','bingo') OR
                     (category IN ('cosmetics','progression') AND EXISTS (
                         SELECT 1 FROM reviewed_unlock_acquisitions AS u
@@ -177,7 +180,7 @@ class ContributionReports:
                         WHERE u.event_key=p.event_key AND u.revision=p.revision
                         AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
                     )))""",
-                (discord_id,stamp(earliest),stamp(now))).fetchone()
+                (discord_id,stamp(earliest),stamp(now),int(trial))).fetchone()
         window_days=(now-earliest).total_seconds()/86400
         # Do not extrapolate from a single day or from very new activity.
         observed_days=(now-datetime.fromisoformat(pace["first_at"])).total_seconds()/86400 if pace["first_at"] else 0
