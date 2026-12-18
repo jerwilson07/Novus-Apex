@@ -44,7 +44,7 @@ def canonical_drop_key(event_id,item_id):
 
 
 def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
-                     now, launch_at, category="drops", _catalogue_attestor=None, _catalogue_group=None, _before_submit=None):
+                     now, launch_at, category="drops", _catalogue_attestor=None, _catalogue_group=None, _before_submit=None, _deduction_quote=None):
     """Queue one verified item for offline staff review; never credit points."""
     if not isinstance(ledger, ReviewLedger):
         raise TypeError("Review ledger required")
@@ -123,9 +123,13 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
         if not isinstance(quote, Quote) or not all(positive_int(t) and 0 <= now-t <= 86400
                                                  for t in (quote.high_time, quote.low_time)):
             return hold("valuation unavailable or stale")
+        if entry.component_deduction_item_id is not None:
+            if (not isinstance(_deduction_quote,Quote) or not all(positive_int(t) and 0 <= now-t <= 86400
+                    for t in (_deduction_quote.high_time,_deduction_quote.low_time))):
+                return hold("component deduction valuation unavailable or stale")
     config = load_draft()
     preview = preview_drop(entry, quote, evidence.quantity, recipient_name, participants,
-                           verified_party=True, config=config)
+                           verified_party=True, config=config,deduction_quote=_deduction_quote)
     if preview["status"] != "preview":
         return hold(preview["status"])
     if not preview["awards"]:
@@ -157,6 +161,11 @@ def queue_draft_drop(ledger, observation, evidence, snapshot, entry, quote, *,
                 "party":[[p.rsn,p.identity.discord_id if p.identity else None,
                           p.identity.wom_id if p.identity else None] for p in sorted(participants,key=lambda p:p.rsn)],
                 "awards":[list(row) for row in sorted(preview["awards"].items())]}
+        if entry.component_deduction_item_id is not None:
+            record["component_conversion"]["deduction_item_id"]=entry.component_deduction_item_id
+            record["component_conversion"]["deduction_quote"]={"source":WIKI_BASE+"/latest",
+                "item_id":_deduction_quote.item_id,"gp":_deduction_quote.gp,
+                "high_time":_deduction_quote.high_time,"low_time":_deduction_quote.low_time}
     if _before_submit is not None:
         if record is None or not callable(_before_submit):
             raise ValueError("Independent catalogue attestation retention required")
@@ -192,9 +201,14 @@ def queue_catalogued_drop(ledger,observation,evidence,snapshot,*,source_group,ve
     quote=quote_from_latest(latest_prices,entry.completed_item_id or entry.item_id,now)
     if quote is None:
         return {"status":"needs_review","reason":"valuation unavailable or stale","awards":{}}
+    deduction_quote=None
+    if entry.component_deduction_item_id is not None:
+        deduction_quote=quote_from_latest(latest_prices,entry.component_deduction_item_id,now)
+        if deduction_quote is None:
+            return {"status":"needs_review","reason":"component deduction valuation unavailable or stale","awards":{}}
     return queue_draft_drop(ledger,observation,evidence,snapshot,resolved["entry"],quote,
                             now=now,launch_at=launch_at,_catalogue_attestor=attestor_id,
-                            _catalogue_group=source_group,_before_submit=before_submit)
+                            _catalogue_group=source_group,_before_submit=before_submit,_deduction_quote=deduction_quote)
 
 
 async def queue_catalogued_drop_cached(ledger,observation,evidence,snapshot,*,price_cache,

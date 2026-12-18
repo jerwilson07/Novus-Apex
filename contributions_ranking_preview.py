@@ -28,7 +28,7 @@ class Participant:
     identity: VerifiedIdentity | None
     confirmed_guest: bool=False
 
-def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,config=None):
+def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,config=None,deduction_quote=None):
     """Calculate hypothetical allocation from trusted normalized inputs only.
 
     A missing roster is not proof of solo. A repeated Discord identity (e.g. two
@@ -84,7 +84,7 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
         if quantity!=1:
             return {"status":"needs_review","awards":{}}
         return {"status":"preview","awards":{owner.identity.discord_id:entry.fixed_points}}
-    gp=value_entry(entry,quote)
+    gp=value_entry(entry,quote,deduction_quote=deduction_quote)
     if gp is None:
         return {"status":"missing_valuation","awards":{}}
     # Each item's unit valuation must clear the threshold independently.

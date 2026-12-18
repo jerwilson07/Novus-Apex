@@ -50,7 +50,8 @@ def load_review(path=REVIEW_PATH,*,draft=None):
                     raise ValueError("Unreviewed bot floor")
     fixed_seen=set()
     for row in data["fixed_rows"]:
-        key=row["reward"].casefold().replace("’","'")
+        key=("jalrek-jad" if row["reward"]=="Jal-rek Jad (Jad transmog)"
+             else row["reward"].casefold().replace("’","'"))
         if key in fixed_seen:
             raise ValueError("Duplicate fixed reward")
         fixed_seen.add(key)
@@ -66,6 +67,11 @@ def load_review(path=REVIEW_PATH,*,draft=None):
             raise ValueError("Fixed reward comparison drift")
     if set(data["bot_only_fixed_rewards"])!=set(draft["fixed_points"])-fixed_seen:
         raise ValueError("Unreviewed fixed reward")
+    unconfigured=data.get("unconfigured_fixed_rewards",[])
+    if (not isinstance(unconfigured,list) or any(not isinstance(name,str) or not name.strip() for name in unconfigured)
+            or len(set(unconfigured))!=len(unconfigured)
+            or any(name.casefold().replace("’","'") in draft["fixed_points"] for name in unconfigured)):
+        raise ValueError("Unconfigured reward list conflicts with bot policy")
     return data
 
 
@@ -130,6 +136,18 @@ def dt2_component_rule(item_id):
             "approved_for_live_awards":False}
 
 
+def cloth_component_rule(item_id):
+    from contributions_component_preview import CLOTH_ID, GAUNTLETS_ID, BRACELET_ID, CLOTH_FLOOR
+    if item_id!=CLOTH_ID:
+        return None
+    return {"encounter":"Doom of Mokhaiotl","completed_item_id":GAUNTLETS_ID,
+            "completed_item":"Confliction gauntlets","deduction_item_id":BRACELET_ID,
+            "deduction_item":"Tormented bracelet","component_share_numerator":1,
+            "component_share_denominator":1,"deduction_gp":0,"minimum_gp":CLOTH_FLOOR,
+            "formula_confirmed":True,"floor_status":"owner_confirmed",
+            "approved_for_live_awards":False}
+
+
 def _encounter_key(value):
     value=" ".join(value.casefold().split())
     return value.removeprefix("the ")
@@ -151,8 +169,8 @@ def preview_catalogue_entry(source_group,item_id,*,verified_encounter=False,enco
     if row is None or row["source"]!=source_group:
         return {"status":"item_or_source_unresolved","entry":None}
     rule=next(r for r in review["unique_rows"] if r["source"]==row["source"] and r["item"]==row["item"])
-    component=dt2_component_rule(item_id) if row["valuation_status"]=="component_valuation_unresolved" else None
-    if row["valuation_status"]=="component_valuation_unresolved" and (component is None or source_group!="dt2"):
+    component=(dt2_component_rule(item_id) or cloth_component_rule(item_id)) if row["valuation_status"]=="component_valuation_unresolved" else None
+    if row["valuation_status"]=="component_valuation_unresolved" and (component is None or source_group not in ("dt2","doom")):
         return {"status":"component_valuation_unresolved","entry":None}
     if rule["review_state"]!="matching_drafts":
         return {"status":"floor_unresolved","entry":None}
@@ -165,7 +183,8 @@ def preview_catalogue_entry(source_group,item_id,*,verified_encounter=False,enco
             item_id,encounter_name,minimum_gp=component["minimum_gp"],
             completed_item_id=component["completed_item_id"],
             component_share=Fraction(component["component_share_numerator"],component["component_share_denominator"]),
-            component_deduction_gp=component["deduction_gp"]),
+            component_deduction_gp=component["deduction_gp"],
+            component_deduction_item_id=component.get("deduction_item_id")),
             "component_rule":component}
     return {"status":"draft_preview","entry":CatalogueEntry(item_id,encounter_name,minimum_gp=rule["bot_floor_m"]*1000000)}
 
@@ -175,8 +194,7 @@ def website_alignment_proposal():
 
     Retain the owner-confirmed bot draft floors; missing floors remain pending. Keep
     research IDs separate from verified encounter bindings. Document verified DT2
-    formula mappings without activating awards; other component values remain
-    withheld, and conditional cosmetic retroactivity is
+    and cloth formula mappings without activating awards; and conditional cosmetic retroactivity is
     not interpreted as permission to award historic points.
     """
     review=load_review()
@@ -193,7 +211,7 @@ def website_alignment_proposal():
             "proposed_floor_m":None if component or rule["review_state"]!="matching_drafts" else rule["bot_floor_m"],
             "review_state":rule["review_state"],
             "requires_component_decision":component,
-            "component_rule":dt2_component_rule(item_id) if component else None,
+            "component_rule":(dt2_component_rule(item_id) or cloth_component_rule(item_id)) if component else None,
             "encounter_verified":False,"approved":False,
         })
     rewards=[{
@@ -206,6 +224,7 @@ def website_alignment_proposal():
             "policy_version":review["policy_version"],
             "valuation":dict(review["valuation"]),
             "items":items,"fixed_rewards":rewards,
+            "unconfigured_fixed_rewards":list(review.get("unconfigured_fixed_rewards",[])),
             "summary":{"catalogue_rows":len(rows),"item_variants":len(items),
                        "component_decisions":sum(r["requires_component_decision"] for r in items),
                        "floor_conflicts":sum(r["review_state"]=="conflicting_floors" for r in rows.values()),
