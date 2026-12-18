@@ -155,6 +155,21 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.reports.trial_window_points(20,full,started_at=start,deadline=end,now=self.now)
 
+    def test_tenure_only_eta_uses_exact_anniversary(self):
+        self.award("all-needed-cp",self.now,{10:1000})
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":1,"rsn":"Main"}],
+             "links":[{"wom_id":1,"discord_id":10,"primary":True}],
+             "active_discord_ids":[10],"trial_discord_ids":[],"ineligible_wom_ids":[],
+             "rank_evidence":[{"discord_id":10,"current_rank":"duellist",
+                "completed_months":1,"effective_tenure_date":"2026-10-20","held_skill_ranks":[]}]}
+        p=self.reports.rank_profile(10,MembershipSnapshot(doc,now=int(self.now.timestamp())),now=self.now)
+        self.assertEqual(p["tenure_eligible_on"],"2027-01-20")
+        self.assertEqual(p["estimated_eligibility_on"],"2027-01-20")
+        self.assertFalse(p["estimate_uses_cp_pace"])
+        self.assertIsNone(p["weekly_pace"])
+
     def test_trial_eta_counts_only_graduation_eligible_cp_pace(self):
         from datetime import timedelta
         start=self.now-timedelta(days=13)
