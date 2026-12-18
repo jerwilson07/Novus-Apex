@@ -157,9 +157,18 @@ class CAReviewPicker(discord.ui.View):
                                                       member_id, rank)
                 if not await self.context.check(interaction, review):
                     raise PermissionError("Private CA audit no longer authorized")
-                kwargs = {"embed": review_embed(review, approved=True), "ephemeral": True,
+                embed=review_embed(review, approved=True)
+                records=await asyncio.to_thread(self.authority.journal.member_records,GUILD_ID,member_id)
+                if not await self.context.check(interaction,review):
+                    raise PermissionError("Private CA audit no longer authorized")
+                open_records=[r for r in records if r.state in ("reserved","dispatching","uncertain")]
+                if open_records:
+                    record=open_records[0]
+                    embed.add_field(name="Existing Promotion Record",
+                        value=f"{record.intent.rank.title()} • {record.state}\nRecord {record.intent.action_id}\nStaff reconciliation required.",inline=False)
+                kwargs = {"embed": embed, "ephemeral": True,
                           "allowed_mentions": discord.AllowedMentions.none()}
-                if review.status == "review_required":
+                if review.status == "review_required" and not open_records:
                     kwargs["view"] = ApprovedSkillConfirmation(self.authority, review,
                         MOD_CHAT_ID, context_check=self.context.check)
                 await interaction.followup.send(**kwargs)
@@ -180,9 +189,17 @@ def install_ca_review(bot, authority, *, environ=None):
         if not await context.check(interaction):
             return await interaction.followup.send("Use a recent complete Novus Sync ranking-mode daily audit in mod-chat.",
                                                    ephemeral=True)
-        await interaction.followup.send("Select the member and CA rank to review.",
-            view=CAReviewPicker(authority, context), ephemeral=True,
-            allowed_mentions=discord.AllowedMentions.none())
+        try:
+            summary=await asyncio.to_thread(authority.journal.open_summary)
+            if not await context.check(interaction):
+                raise PermissionError("Private CA audit no longer authorized")
+        except Exception:
+            return await interaction.followup.send("Promotion journal or private context unavailable.",ephemeral=True)
+        description="Select the member and CA rank to review."
+        if any(summary.values()):
+            description+=f"\n-# Open promotion records: {summary['reserved']} reserved · {summary['dispatching']} dispatching · {summary['uncertain']} uncertain"
+        await interaction.followup.send(description, view=CAReviewPicker(authority, context),
+            ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
 
     command = discord.app_commands.ContextMenu(name="Review CA Rank", callback=review_ca)
     bot.tree.add_command(command, guild=discord.Object(id=GUILD_ID))
