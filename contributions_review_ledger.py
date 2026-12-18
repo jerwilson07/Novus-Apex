@@ -138,17 +138,8 @@ class ReviewLedger:
                 FOREIGN KEY(event_key,revision) REFERENCES reviewed_message_bindings(event_key,revision)
             )""")
 
-    def record_rejoin_episode(self, *, discord_id, wom_id, departed_at, rejoined_at,
-                              snapshot, now, verified_member_wide, evidence_ref):
-        """Trusted offline adapter only; never accept claims from Discord commands.
-
-        Import the complete verified post-policy history in chronological order,
-        including the first grace episode. A fresh current membership snapshot
-        alone is not proof of a departure. The trusted Sync adapter must confirm
-        absence of all eligible linked accounts, stable ownership and actual
-        departure/rejoin times. Unresolved evidence must not reach this method.
-        Existing records are append-only; a conflict requires staff review.
-        """
+    def _validated_rejoin_episode(self, *, discord_id, wom_id, departed_at, rejoined_at,
+                                    snapshot, now, verified_member_wide, evidence_ref):
         from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
         now=utc(now)
         left,joined=utc(departed_at),utc(rejoined_at)
@@ -160,24 +151,53 @@ class ReviewLedger:
                 or snapshot.primary_wom_ids.get(discord_id)!=wom_id
                 or not effective<=left<joined<=now):
             raise ValueError("Verified member-wide rejoin evidence required")
-        proof=text(evidence_ref,500,"verified rejoin evidence")
-        left_s,joined_s=stamp(left),stamp(joined)
+        return discord_id,wom_id,stamp(left),stamp(joined),text(evidence_ref,500,"verified rejoin evidence")
+
+    @staticmethod
+    def _write_rejoin_episode(db, values):
+        discord_id,wom_id,left_s,joined_s,proof=values
+        old=db.execute("""SELECT wom_id,rejoined_at,resets,evidence_ref
+            FROM reviewed_rejoin_episodes WHERE discord_id=? AND departed_at=?""",
+            (discord_id,left_s)).fetchone()
+        if old:
+            if (old["wom_id"],old["rejoined_at"],old["evidence_ref"])!=(wom_id,joined_s,proof):
+                raise ValueError("Conflicting verified rejoin episode")
+            return "duplicate"
+        prior=db.execute("""SELECT COUNT(*) AS n, MAX(rejoined_at) AS latest
+            FROM reviewed_rejoin_episodes WHERE discord_id=?""",(discord_id,)).fetchone()
+        if prior["latest"] is not None and prior["latest"]>=left_s:
+            raise ValueError("Rejoin history must be complete and chronological")
+        left,joined=datetime.fromisoformat(left_s),datetime.fromisoformat(joined_s)
+        reset=prior["n"]>0 or joined-left>timedelta(hours=48)
+        db.execute("INSERT INTO reviewed_rejoin_episodes VALUES (?,?,?,?,?,?)",
+                   (discord_id,wom_id,left_s,joined_s,int(reset),proof))
+        return "reset" if reset else "grace"
+
+    def record_rejoin_episode(self, **evidence):
+        """Trusted offline adapter only; never accept claims from Discord commands."""
+        values=self._validated_rejoin_episode(**evidence)
         with self.transaction() as db:
-            old=db.execute("""SELECT wom_id,rejoined_at,resets,evidence_ref
-                FROM reviewed_rejoin_episodes WHERE discord_id=? AND departed_at=?""",
-                (discord_id,left_s)).fetchone()
-            if old:
-                if (old["wom_id"],old["rejoined_at"],old["evidence_ref"])!=(wom_id,joined_s,proof):
-                    raise ValueError("Conflicting verified rejoin episode")
-                return "duplicate"
-            prior=db.execute("""SELECT COUNT(*) AS n, MAX(rejoined_at) AS latest
-                FROM reviewed_rejoin_episodes WHERE discord_id=?""",(discord_id,)).fetchone()
-            if prior["latest"] is not None and prior["latest"]>=left_s:
-                raise ValueError("Rejoin history must be complete and chronological")
-            reset=prior["n"]>0 or joined-left>timedelta(hours=48)
-            db.execute("INSERT INTO reviewed_rejoin_episodes VALUES (?,?,?,?,?,?)",
-                       (discord_id,wom_id,left_s,joined_s,int(reset),proof))
-            return "reset" if reset else "grace"
+            return self._write_rejoin_episode(db,values)
+
+    def record_rejoin_history(self, episodes, *, snapshot, now):
+        """Atomic replay of a member's complete chronological verified history.
+
+        Incoming evidence must include every existing receipt unchanged. A
+        truncated/late/conflicting history cannot partially modify a balance.
+        """
+        if not isinstance(episodes,list) or not 1<=len(episodes)<=1000:
+            raise ValueError("Bounded complete rejoin history required")
+        values=[self._validated_rejoin_episode(snapshot=snapshot,now=now,
+                verified_member_wide=True,**row) for row in episodes]
+        did=values[0][0]
+        if any(v[0]!=did for v in values) or any(a[3]>=b[2] for a,b in zip(values,values[1:])):
+            raise ValueError("Nonchronological or mixed member history")
+        with self.transaction() as db:
+            prior=db.execute("""SELECT discord_id,wom_id,departed_at,rejoined_at,evidence_ref
+                FROM reviewed_rejoin_episodes WHERE discord_id=?""",(did,)).fetchall()
+            if not {tuple(p) for p in prior}<=set(values):
+                raise ValueError("Incomplete or conflicting prior rejoin history")
+            return [self._write_rejoin_episode(db,v) for v in values]
 
     def bind_message(self,event_key,revision,*,channel_id,message_id,bot_id,original_embed,archive_ref,
                      drop_value_gp=None,fixed_reward=False):
