@@ -5,7 +5,7 @@ The existing draft review remains non-authorizing; only a separate review
 from this service can create a durable skill-grant intent.
 """
 import os
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from contributions_membership import MAX_AGE_SECONDS
 from contributions_policy import GUILD_ID, positive_int, utc
