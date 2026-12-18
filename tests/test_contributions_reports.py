@@ -227,3 +227,72 @@ class ReportTests(unittest.TestCase):
         self.assertIsNone(p["estimated_eligibility_on"])
         with self.assertRaises(PermissionError):
             self.reports.rank_profile(20,snapshot,now=self.now)
+
+
+    def test_permanent_rewards_reduce_gap_but_do_not_inflate_recurring_forecast(self):
+        from datetime import timedelta
+        self.award("drop1",self.now-timedelta(days=21),{10:200})
+        self.award("drop2",self.now-timedelta(days=7),{10:200})
+        for key,category,points in (("new-cape","cosmetics",100),("new-master","progression",500)):
+            self.ledger.submit(key,10,category,self.now-timedelta(days=6),{10:points},
+                               "test-policy","dated-proof",attestor_id=98,
+                               verified_unlock_acquisition=True)
+            self.ledger.decide(key,"approve:"+key,99,"approve",1,staff_ids={99},
+                               active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        self.award("pet",self.now-timedelta(days=5),{10:100},category="pets")
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":1,"rsn":"Main"}],
+             "links":[{"wom_id":1,"discord_id":10,"primary":True}],
+             "active_discord_ids":[10],"trial_discord_ids":[],"ineligible_wom_ids":[],
+             "rank_evidence":[{"discord_id":10,"current_rank":"inquisitor","completed_months":6,"held_skill_ranks":[]}]}
+        p=self.reports.rank_profile(10,MembershipSnapshot(doc,now=int(self.now.timestamp())),now=self.now)
+        self.assertEqual(p["lifetime"],1100)
+        self.assertEqual(p["weekly_pace"],100)
+        self.assertEqual(p["rank_progress"]["next_requirements"]["points"]["remaining"],900)
+
+    def test_fully_reversed_event_does_not_manufacture_pace_history(self):
+        from datetime import timedelta
+        self.award("old-reversed",self.now-timedelta(days=21),{10:200})
+        self.ledger.decide("old-reversed","reverse:old",98,"reverse",1,staff_ids={98},
+                           active_recipient_ids={10},reason="Correction")
+        self.award("new-only",self.now,{10:200})
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":1,"rsn":"Main"}],
+             "links":[{"wom_id":1,"discord_id":10,"primary":True}],
+             "active_discord_ids":[10],"trial_discord_ids":[],"ineligible_wom_ids":[],
+             "rank_evidence":[{"discord_id":10,"current_rank":"duellist","completed_months":3,"held_skill_ranks":[]}]}
+        p=self.reports.rank_profile(10,MembershipSnapshot(doc,now=int(self.now.timestamp())),now=self.now)
+        self.assertEqual(p["lifetime"],200)
+        self.assertIsNone(p["weekly_pace"])
+        self.assertIsNone(p["estimated_eligibility_on"])
+
+    def test_trial_profile_uses_one_snapshot_and_excludes_unlocks_from_pace_only(self):
+        from datetime import timedelta
+        from unittest.mock import patch
+        start=self.now-timedelta(days=13)
+        self.award("drop1",start,{20:60})
+        self.award("drop2",self.now-timedelta(days=7),{20:60})
+        self.ledger.submit("new-ca",20,"progression",self.now-timedelta(days=6),
+                           {20:100},"test-policy","dated-proof",attestor_id=98,
+                           verified_unlock_acquisition=True)
+        self.ledger.decide("new-ca","approve:new-ca",99,"approve",1,
+                           staff_ids={99},active_recipient_ids={20},
+                           approved_policy_versions={"test-policy"})
+        doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+             "generated_at":int(self.now.timestamp()),"complete":True,
+             "roster":[{"wom_id":2,"rsn":"Trial"}],
+             "links":[{"wom_id":2,"discord_id":20,"primary":True}],
+             "active_discord_ids":[],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+             "rank_evidence":[{"discord_id":20,"current_rank":None,"completed_months":None,
+                "held_skill_ranks":[],"trial_pathway":"raid_trial","trial_pathway_completed":True,
+                "trial_episode_id":7,"trial_started_at":start.isoformat(),
+                "trial_deadline":"2026-12-31T14:00:00+00:00"}]}
+        snap=MembershipSnapshot(doc,now=int(self.now.timestamp()))
+        with patch.object(self.ledger,"transaction",wraps=self.ledger.transaction) as transaction:
+            p=self.reports.rank_profile(20,snap,now=self.now)
+            transaction.assert_called_once()
+        self.assertEqual(p["trial_progress"]["trial_points"],220)
+        self.assertEqual(p["lifetime"],p["trial_progress"]["lifetime_points"])
+        self.assertAlmostEqual(p["weekly_pace"],120*7/13)
