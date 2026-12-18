@@ -55,10 +55,11 @@ class PublishedCompetitionTests(unittest.TestCase):
                 doc["results"][0].update(competition_id=cid,activity=activity,metrics=metrics,
                     participants=[[1,minimum+1],[2,minimum],[3,minimum-1]])
                 args={"document":doc,"competition_id":cid,"content_type":kind,
-                      "historical_wom_ids":frozenset({1,2,3})}
+                      "historical_wom_ids":frozenset({1,2})}
                 result=self.queue(**args)
                 self.assertEqual([(r["discord_id"],r["points"]) for r in result["queued"]],
                                  [(10,50),(20,25)])
+                self.assertEqual(result["held"],[])
                 self.assertEqual(self.queue(**args),result)
                 self.assertEqual(pending_competition_proposals(self.ledger,event_key=f"competition:{cid}:30"),[])
                 row=pending_competition_proposals(self.ledger,event_key=f"competition:{cid}:20")[0]
