@@ -999,8 +999,11 @@ class PB(commands.Bot):
    from cp_cohort_pilot import run_cohort
    self._cp_cohort_task=start_logged_task(run_cohort(self),name="cp-cohort-pilot")
   if os.environ.get("CP_REJOIN_PROBE_ENABLED")=="true":
-   from cp_rejoin_probe import run_probe
-   self._cp_rejoin_probe_task=start_logged_task(run_probe(self),name="cp-rejoin-probe")
+   try:
+    from cp_rejoin_probe import run_probe
+    self._cp_rejoin_probe_task=start_logged_task(run_probe(self),name="cp-rejoin-probe")
+   except Exception as exc:
+    logging.warning("CP rejoin preflight startup withheld: %s",type(exc).__name__)
   if os.environ.get("CP_VECS_PROFILE_PILOT_ENABLED")=="true":
    from cp_vecs_profile_pilot import run_vecs
    self._cp_vecs_task=start_logged_task(run_vecs(self,pb_preview=vecs_board_preview),name="cp-vecs-profile-pilot")
