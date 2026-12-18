@@ -183,6 +183,9 @@ class ContributionReports:
         observed_days=(now-datetime.fromisoformat(pace["first_at"])).total_seconds()/86400 if pace["first_at"] else 0
         weekly=pace["net"]*7/window_days if window_days>=7 and observed_days>=7 and pace["days"]>=2 and pace["net"]>0 else None
         profile["weekly_pace"]=weekly
+        # This is an estimated date of eligibility, never a promised promotion.
+        profile["estimated_eligibility_on"]=None
+        profile["estimate_uses_cp_pace"]=False
         if trial:
             profile["current_rank"]="trial member"
             profile["trial_days"]=(now-start).days if start is not None else None
@@ -208,8 +211,13 @@ class ContributionReports:
                     estimate="Insufficient recent CP history"
                 else:
                     weeks=max(1,ceil(remaining/weekly))
+                    days=max(1,ceil(remaining*7/weekly))
+                    profile["estimated_eligibility_on"]=(today+timedelta(days=days)).isoformat()
+                    profile["estimate_uses_cp_pace"]=True
                     estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to CP eligibility"
-                    if now+timedelta(weeks=weeks)>=profile["trial_deadline"]:
+                    # Trial windows are exact timestamps; do not imply a
+                    # projected local day guarantees completion before expiry.
+                    if now+timedelta(days=days)>=profile["trial_deadline"]:
                         estimate+="; may need an extension"
             profile["promotion_estimate"]=estimate
             return profile
@@ -239,6 +247,10 @@ class ContributionReports:
                 # Completed calendar months do not specify an exact anniversary.
                 # Estimate conservatively from the remaining whole-month count.
                 weeks=max(1,ceil(max(cp/weekly if cp else 0,tenure_weeks)))
+                cp_days=max(1,ceil(cp*7/weekly)) if cp else 0
+                tenure_days=max(0,(eligible_on-today).days) if effective_date is not None else ceil(tenure_weeks*7)
+                profile["estimated_eligibility_on"]=(today+timedelta(days=max(1,cp_days,tenure_days))).isoformat()
+                profile["estimate_uses_cp_pace"]=bool(cp)
                 estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to eligibility"
                 if req["approval_required"]:
                     estimate+="; staff approval required"
