@@ -138,10 +138,13 @@ async def show_ticket_review(interaction,service,member_id,rank,ticket_owner):
 
 
 class ApprovedSkillConfirmation(discord.ui.View):
-    """Restricted to the original staff reviewer and existing private ticket."""
-    def __init__(self,authority,review,channel_id,ticket_owner):
+    """Restricted to the original reviewer and a revalidated private context."""
+    def __init__(self,authority,review,channel_id,ticket_owner=None,*,context_check=None):
         super().__init__(timeout=REVIEW_TTL)
+        if (ticket_owner is None)==(context_check is None) or not callable(ticket_owner if ticket_owner is not None else context_check):
+            raise ValueError("Exactly one trusted private review context required")
         self.authority,self.review,self.channel_id,self.ticket_owner=authority,review,channel_id,ticket_owner
+        self.context_check=context_check
         self.lock=asyncio.Lock()
         self.finished=False
 
@@ -159,10 +162,12 @@ class ApprovedSkillConfirmation(discord.ui.View):
             if self.finished:
                 return await interaction.followup.send("This review has already been processed.",ephemeral=True)
             async def context_guard():
-                return (interaction.guild_id==self.review.guild_id
-                    and interaction.channel_id==self.channel_id
-                    and interaction.user.id==self.review.reviewer_id
-                    and await self.ticket_owner(interaction.channel)==self.review.member_id)
+                if (interaction.guild_id!=self.review.guild_id or interaction.channel_id!=self.channel_id
+                        or interaction.user.id!=self.review.reviewer_id):
+                    return False
+                if self.context_check is not None:
+                    return await self.context_check(interaction,self.review) is True
+                return await self.ticket_owner(interaction.channel)==self.review.member_id
             try:
                 record=await self.authority.confirm_and_grant(interaction.guild,interaction.user.id,self.review,
                     action_id=interaction.id,context_guard=context_guard)
