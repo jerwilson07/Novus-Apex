@@ -173,7 +173,7 @@ def preview_catalogue_entry(source_group,item_id,*,verified_encounter=False,enco
 def website_alignment_proposal():
     """Produce a complete, offline Council decision packet, not an award catalogue.
 
-    Prefer the more granular website values as a recommendation only. Keep
+    Retain the owner-confirmed bot draft floors; missing floors remain pending. Keep
     research IDs separate from verified encounter bindings. Document verified DT2
     formula mappings without activating awards; other component values remain
     withheld, and conditional cosmetic retroactivity is
@@ -190,7 +190,7 @@ def website_alignment_proposal():
             "source":identity["source"],"item":identity["item"],
             "variant":identity.get("variant"),"research_item_id":item_id,
             "website_floor_m":rule["website_floor_m"],"old_bot_floor_m":rule["bot_floor_m"],
-            "proposed_floor_m":None if component else rule["website_floor_m"],
+            "proposed_floor_m":None if component or rule["review_state"]!="matching_drafts" else rule["bot_floor_m"],
             "review_state":rule["review_state"],
             "requires_component_decision":component,
             "component_rule":dt2_component_rule(item_id) if component else None,
