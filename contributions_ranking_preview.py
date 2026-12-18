@@ -48,22 +48,26 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     if not isinstance(entry,CatalogueEntry):
         raise TypeError("Verified catalogue entry required")
     recipient=normalize_rsn(recipient)
-    if not verified_party or not party:
+    if verified_party is not True or not party:
         return {"status":"needs_review","awards":{}}
     party=tuple(party)
     if not 1<=len(party)<=100:
         raise ValueError("Invalid team size")
     names={}
     ids=set()
+    wom_ids=set()
     for member in party:
+        if not isinstance(member,Participant) or type(member.confirmed_guest) is not bool:
+            return {"status":"needs_review","awards":{}}
         name=normalize_rsn(member.rsn)
         if name in names:
             return {"status":"needs_review","awards":{}}
         names[name]=member
         if isinstance(member.identity,VerifiedIdentity) and member.identity.eligible_for_cp() and not member.confirmed_guest:
-            if member.identity.discord_id in ids:
+            if member.identity.discord_id in ids or member.identity.wom_id in wom_ids:
                 return {"status":"needs_review","awards":{}}
             ids.add(member.identity.discord_id)
+            wom_ids.add(member.identity.wom_id)
         elif not (member.confirmed_guest is True and member.identity is None):
             return {"status":"needs_review","awards":{}}
     if recipient not in names:
@@ -105,8 +109,13 @@ def preview_rank(rank,completed_months,points,*,verified_active=False,achievemen
     gate=next((g for g in gates if g["rank"]==rank),None)
     if gate is None:
         raise ValueError("Unknown rank")
+    approval=gate.get("approval")
+    if gate in config["rank_gates"] and approval not in ("existing","automatic","staff","moderator_or_higher","council_founder"):
+        raise ValueError("Unknown or missing membership approval gate")
+    if gate in config["skill_gates"] and (not isinstance(gate.get("achievement"),str) or not gate["achievement"].strip()):
+        raise ValueError("Missing skill achievement gate")
     required=gate["points"]
-    if (not verified_active or type(completed_months) is not int or completed_months<0
+    if (verified_active is not True or type(completed_months) is not int or completed_months<0
         or type(points) is not int or points<0 or type(required) is not int or required<0):
         return {"status":"pending_policy_or_evidence"}
     if type(gate["months"]) is not int or gate["months"]<0:
@@ -152,7 +161,8 @@ def preview_community_reward(activity,*,verified_active=False,verified_evidence=
     """
     config=load_draft() if config is None else validate_offline_config(config)
     rules=config["community"]
-    if not verified_active or not verified_evidence:
+    if (verified_active is not True or verified_evidence is not True
+            or type(already_awarded) is not bool or type(won) is not bool):
         return {"status":"pending_evidence","points":0}
     if already_awarded:
         return {"status":"duplicate","points":0}
@@ -191,7 +201,7 @@ def preview_rank_transition(rank,*,held_at_launch=False,completed_months=None,
     skills=[g["rank"] for g in config["skill_gates"]]
     if rank not in membership+skills:
         raise ValueError("Unknown rank")
-    if not verified_active:
+    if verified_active is not True or type(held_at_launch) is not bool:
         return {"status":"pending_policy_or_evidence"}
     policy=config["transition"]
     if (held_at_launch is True and policy["grandfather"] is True
@@ -214,7 +224,8 @@ def preview_fixed_reward(item,*,historical=False,verified_active=False,
     if item not in config["fixed_points"]:
         raise ValueError("Unknown fixed reward")
     transition=config["transition"]
-    if not verified_active or not verified_evidence:
+    if (verified_active is not True or verified_evidence is not True
+            or any(type(flag) is not bool for flag in (already_awarded,historical,prior_item_award))):
         return {"status":"pending_evidence","points":0}
     if already_awarded:
         return {"status":"duplicate","points":0}
@@ -234,7 +245,8 @@ def preview_bingo_reward(*,verified_active=False,verified_contribution=False,
     """One base reward per member/event; MVP is an additional award."""
     config=load_draft() if config is None else validate_offline_config(config)
     rules=config["community"]["bingo"]
-    if not verified_active or not verified_contribution:
+    if (verified_active is not True or verified_contribution is not True
+            or type(already_awarded) is not bool or type(mvp) is not bool):
         return {"status":"pending_evidence","points":0}
     if already_awarded:
         return {"status":"duplicate","points":0}
@@ -250,7 +262,8 @@ def preview_tournament_reward(*,verified_active=False,verified_participation=Fal
     """Default special tournament rewards; custom values require separate approval."""
     config=load_draft() if config is None else validate_offline_config(config)
     rules=config["community"]["special_events"]
-    if not verified_active or not verified_participation:
+    if (verified_active is not True or verified_participation is not True
+            or type(already_awarded) is not bool or type(won) is not bool):
         return {"status":"pending_evidence","points":0}
     if already_awarded:
         return {"status":"duplicate","points":0}
@@ -268,7 +281,7 @@ def preview_member_progress(current_rank, completed_months, points, *,
     """
     config = load_draft()
     gates = config["rank_gates"]
-    if not verified_active:
+    if verified_active is not True:
         return {"status": "membership_unverified"}
     if (type(completed_months) is not int or completed_months < 0
             or type(points) is not int or points < 0):
@@ -357,7 +370,8 @@ def preview_pb_reward(placement,run_ms,prior_best_ms,*,verified_active=False,
     if (rules["stack"] is not False or rules["full_reward_per_eligible_participant"] is not True
             or rules["require_personal_improvement"] is not True or rules["placement_at"]!="approval"):
         raise ValueError("Unsupported PB reward policy")
-    if verified_active is not True or verified_evidence is not True:
+    if (verified_active is not True or verified_evidence is not True
+            or type(historical) is not bool or type(already_awarded) is not bool):
         return {"status":"pending_evidence","points":0}
     if historical is True and rules["historical"] is False:
         return {"status":"historical_excluded","points":0}
