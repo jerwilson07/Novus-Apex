@@ -69,7 +69,7 @@ class SkillReviewConfirmation(discord.ui.View):
 
     @discord.ui.button(label="Confirm Draft Review",style=discord.ButtonStyle.secondary)
     async def confirm(self,interaction:discord.Interaction,button:discord.ui.Button):
-        await interaction.response.defer(ephemeral=True,thinking=True)
+        await interaction.response.defer()
         async with self.lock:
             if self.review.confirmed:
                 return await interaction.followup.send("This draft review was already confirmed.",ephemeral=True)
@@ -80,10 +80,8 @@ class SkillReviewConfirmation(discord.ui.View):
                 if await self.ticket_owner(interaction.channel)!=fresh.member_id:
                     raise PermissionError("Ticket ownership changed")
                 self.review=fresh
-                # Disable the original ephemeral prompt; no role writer exists here.
-                if interaction.message:
-                    await interaction.message.edit(view=None)
-                await interaction.followup.send(embed=review_embed(fresh),ephemeral=True,
+                # Update the originating ephemeral review through its interaction token.
+                await interaction.edit_original_response(embed=review_embed(fresh),view=None,
                     allowed_mentions=discord.AllowedMentions.none())
             except Exception as exc:
                 log.info("Draft skill review withheld: %s",type(exc).__name__)
