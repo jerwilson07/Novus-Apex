@@ -1,0 +1,116 @@
+"""Opt-in authenticated Sync rejoin history intake. No member-supplied evidence."""
+import json
+import re
+import secrets
+import time
+from collections import defaultdict, Counter
+from datetime import datetime,timezone
+from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
+from contributions_policy import GUILD_ID,ET,positive_int,stamp,utc
+from contributions_membership import MembershipSnapshot,MAX_AGE_SECONDS
+from contributions_review_ledger import ReviewLedger
+from contributions_dink_receiver import unique_object,invalid_constant
+
+GROUP_ID=25802
+PATH="/contributions/rejoin-evidence"
+MAX_ROWS=1000
+MAX_BYTES=1024*1024
+MAX_CAPTURE_AGE=7200
+
+def validate_document(document,nonce,now):
+    fields={"schema_version","guild_id","group_id","nonce","generated_at",
+            "captured_at","complete","held_members","episodes"}
+    if (not isinstance(document,dict) or set(document)!=fields or
+        type(document["schema_version"]) is not int or document["schema_version"]!=1 or
+        document["guild_id"]!=GUILD_ID or document["group_id"]!=GROUP_ID or
+        document["nonce"]!=nonce or document["complete"] is not True or
+        type(now) is not int or type(document["generated_at"]) is not int or
+        not 0<=now-document["generated_at"]<=30 or
+        type(document["held_members"]) is not int or not 0<=document["held_members"]<=10000 or
+        not isinstance(document["episodes"],list) or len(document["episodes"])>MAX_ROWS):
+        raise ValueError("Invalid, incomplete or stale rejoin document")
+    def moment(raw):
+        if not isinstance(raw,str):
+            raise ValueError("UTC timestamp required")
+        value=utc(datetime.fromisoformat(raw))
+        if raw!=stamp(value):
+            raise ValueError("Noncanonical timestamp")
+        return value
+    captured=moment(document["captured_at"])
+    if not 0<=now-captured.timestamp()<=MAX_CAPTURE_AGE:
+        raise ValueError("Stale independently captured rejoin evidence")
+    effective=datetime(2026,12,18,tzinfo=ET)
+    histories=defaultdict(list)
+    earlier=None
+    source_keys=set()
+    for row in document["episodes"]:
+        if not isinstance(row,dict) or set(row)!={"discord_id","wom_id","departed_at","rejoined_at","evidence_ref"}:
+            raise ValueError("Malformed episode")
+        did,wid=row["discord_id"],row["wom_id"]
+        if not positive_int(did) or not positive_int(wid):
+            raise ValueError("Invalid identity")
+        left,joined=moment(row["departed_at"]),moment(row["rejoined_at"])
+        if not effective<=left<joined<=captured:
+            raise ValueError("Invalid episode time")
+        order=(did,left)
+        source=(wid,left)
+        proof=f"sync:wom-rejoin:{GUILD_ID}:{did}:{wid}:{stamp(left)}"
+        if (earlier is not None and earlier>=order or source in source_keys or row["evidence_ref"]!=proof):
+            raise ValueError("Duplicate, conflicting or noncanonical rejoin evidence")
+        earlier=order
+        source_keys.add(source)
+        history=histories[did]
+        if history and (history[-1]["rejoined_at"]>=left or history[-1]["wom_id"]!=wid):
+            raise ValueError("Overlapping or mixed member evidence")
+        history.append({"discord_id":did,"wom_id":wid,"departed_at":left,"rejoined_at":joined,"evidence_ref":proof})
+    return dict(histories)
+
+def settings(env):
+    if env.get("CP_REJOIN_IMPORT_ENABLED")!="true":
+        return None
+    if env.get("CP_REJOIN_POLICY_APPROVED")!="true":
+        raise ValueError("Explicit rejoin balance policy approval required")
+    host=env.get("CP_REJOIN_EXPORT_HTTPS_HOST","")
+    url=env.get("CP_REJOIN_EXPORT_HTTPS_URL","")
+    token=env.get("CP_REJOIN_EXPORT_TOKEN","")
+    if (not re.fullmatch(r"[a-z0-9-]+\.up\.railway\.app",host) or url!="https://"+host+PATH
+            or not re.fullmatch(r"[0-9a-f]{64}",token) or token in tuple(env.get(k) for k in (
+                "DINK_REGISTRY_KEY","DINK_ENROLLMENT_KEY","DINK_TOKEN_KEY","DINK_HASH_KEY",
+                "DINK_OBSERVATION_EXPORT_KEY","CP_CONNECTIVITY_PILOT_TOKEN","CP_COHORT_PILOT_TOKEN",
+                "CP_MEMBERSHIP_HTTPS_TOKEN","CP_APEX_EVIDENCE_HTTPS_TOKEN","CP_TRIAL_PROJECTION_TOKEN",
+                "RANKING_REGISTRY_TOKEN"))):
+        raise ValueError("Exact dedicated TLS rejoin evidence transport required")
+    return url,token
+
+def fetch_document(url,token):
+    nonce=secrets.token_hex(16)
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs):
+            return None
+    opener=build_opener(ProxyHandler({}),NoRedirect())
+    request=Request(url,headers={"Authorization":"Bearer "+token,"Accept":"application/json",
+                                "X-Novus-Rejoin-Nonce":nonce})
+    with opener.open(request,timeout=15) as response:
+        if response.status!=200 or response.headers.get_content_type()!="application/json":
+            raise ValueError("Unexpected rejoin response")
+        raw=response.read(MAX_BYTES+1)
+    if len(raw)>MAX_BYTES:
+        raise ValueError("Rejoin response too large")
+    document=json.loads(raw,object_pairs_hook=unique_object,parse_constant=invalid_constant)
+    now=int(time.time())
+    return validate_document(document,nonce,now),document["held_members"]
+
+def ingest(ledger,histories,held_members,snapshot,*,now):
+    if (not isinstance(ledger,ReviewLedger) or not isinstance(snapshot,MembershipSnapshot)
+        or not 0<=now.timestamp()-snapshot.generated_at<=MAX_AGE_SECONDS):
+        raise ValueError("Fresh authenticated membership snapshot required")
+    summary=Counter({"source_holds":held_members,"identity_holds":0,"conflicts":0,"grace":0,"reset":0,"duplicate":0})
+    for did,episodes in histories.items():
+        if snapshot.primary_wom_ids.get(did)!=episodes[0]["wom_id"]:
+            summary["identity_holds"]+=1
+            continue
+        try:
+            summary.update(ledger.record_rejoin_history(episodes,snapshot=snapshot,now=now))
+        except ValueError:
+            summary["conflicts"]+=1
+    return dict(summary)
