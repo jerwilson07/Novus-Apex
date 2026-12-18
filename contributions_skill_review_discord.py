@@ -1,4 +1,4 @@
-"""Optional private CP skill-review preview, never a grant or point award."""
+"""Private draft preview and separately configured approved-policy skill review."""
 import asyncio
 import logging
 import os
