@@ -172,8 +172,11 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(p["lifetime"],500)
         self.assertEqual(p["weekly_pace"],100)
         self.assertEqual(p["promotion_estimate"],"About 5 weeks to eligibility")
+        self.assertEqual(p["estimated_eligibility_on"],"2027-01-18")
+        self.assertTrue(p["estimate_uses_cp_pace"])
         doc["rank_evidence"][0]["current_rank"]="ascendant"
         p=self.reports.rank_profile(10,MembershipSnapshot(doc,now=int(self.now.timestamp())),now=self.now)
         self.assertEqual(p["promotion_estimate"],"Highest membership rank reached")
+        self.assertIsNone(p["estimated_eligibility_on"])
         with self.assertRaises(PermissionError):
             self.reports.rank_profile(20,snapshot,now=self.now)
