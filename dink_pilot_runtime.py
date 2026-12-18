@@ -78,6 +78,17 @@ def build(env):
                 task.cancel()
                 await asyncio.gather(task,return_exceptions=True)
         app.cleanup_ctx.append(readback_context)
+    if env.get("DINK_PILOT_RECEIPT_HOLD_ENABLED")=="true":
+        async def hold_context(_app):
+            import asyncio
+            from dink_receipt_hold import run_receipt_hold
+            task=asyncio.create_task(run_receipt_hold(root,loader,env),name="dink-vecs-proof-hold")
+            try:
+                yield
+            finally:
+                task.cancel()
+                await asyncio.gather(task,return_exceptions=True)
+        app.cleanup_ctx.append(hold_context)
     return app,port
 
 if __name__=="__main__":
