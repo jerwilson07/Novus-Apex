@@ -64,6 +64,42 @@ class GrantJournalTests(unittest.IsolatedAsyncioTestCase):
         return SkillGrantIntent(action,GUILD_ID,10,99,rank,self.version,self.pin,"b"*64,self.now(),
             1,4000,gate["points"],12,gate["months"],tuple(range(1,n+1)))
 
+    async def test_recovery_scan_never_replays_or_releases_reserved(self):
+        from contributions_skill_recovery import SkillGrantRecovery
+        intent=self.intent()
+        self.journal.reserve(intent,now=self.now())
+        env={"CP_SKILL_RECOVERY_ENABLED":"true"}
+        recovery=SkillGrantRecovery(SkillGrantJournal(self.path),clock=lambda:self.time,environ=env)
+        self.time+=timedelta(minutes=3)
+        self.assertEqual((await recovery.cycle(self.guild))["reserved"],1)
+        self.assertEqual(self.journal.get(100).state,"reserved")
+        self.guild.fetch_member.assert_not_awaited()
+        self.assertEqual(self.journal.member_records(GUILD_ID,10)[0].intent,intent)
+        self.assertEqual(self.journal.pending_recovery(),())
+        self.member.add_roles.assert_not_awaited()
+
+    async def test_recovery_scans_ambiguous_dispatch_and_observes_presence(self):
+        from contributions_skill_recovery import SkillGrantRecovery
+        intent=self.intent()
+        self.journal.reserve(intent,now=self.now())
+        self.journal.claim_dispatch(100,now=self.now())
+        env={"CP_SKILL_RECOVERY_ENABLED":"true"}
+        recovery=SkillGrantRecovery(SkillGrantJournal(self.path),clock=lambda:self.time,environ=env)
+        self.assertEqual((await recovery.cycle(self.guild))["dispatching"],1)
+        self.guild.fetch_member.assert_not_awaited()
+        self.time+=timedelta(minutes=3)
+        self.assertEqual((await recovery.cycle(self.guild))["uncertain"],1)
+        self.assertEqual(self.journal.pending_recovery(after=99,limit=1)[0].state,"uncertain")
+        self.assertEqual(self.journal.pending_recovery(after=100),())
+        self.member.roles.append(self.roles[intent.role_id])
+        self.time+=timedelta(minutes=3)
+        self.assertEqual((await recovery.cycle(self.guild))["uncertain"],0)
+        self.assertEqual(self.journal.get(100).state,"confirmed_present")
+        self.member.add_roles.assert_not_awaited()
+        self.member.remove_roles.assert_not_awaited()
+        env["CP_SKILL_RECOVERY_ENABLED"]="false"
+        self.assertIsNone(await recovery.cycle(self.guild))
+
     async def test_exact_approved_policy_required_and_draft_rejected(self):
         intent=self.intent()
         no_policy=SkillGrantJournal(self.path)
