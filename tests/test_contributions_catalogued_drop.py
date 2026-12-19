@@ -110,3 +110,37 @@ class CataloguedDropTests(unittest.TestCase):
         self.assertEqual(record["encounter_team_size"],3)
         self.assertNotIn("guest",[row[0] for row in record["clan_party"]])
 
+
+    def test_cloth_requires_both_quotes_and_retains_immutable_conversion(self):
+        from contributions_component_preview import CLOTH_ID, GAUNTLETS_ID, BRACELET_ID
+        source="Doom of Mokhaiotl"
+        e=replace(self.evidence,event_id="cloth-test",source=source,item_id=CLOTH_ID,party=(("main",1),))
+        obs=dict(self.obs,source=source,items=[{"id":CLOTH_ID,"quantity":1}],party=["main"],reported_team_size=1)
+        args=dict(observation=obs,evidence=e,source_group="doom")
+        def price(gp,t=999):
+            return {"high":gp,"low":gp,"highTime":t,"lowTime":t}
+        prices={str(GAUNTLETS_ID):price(100_000_000),str(BRACELET_ID):price(20_000_000)}
+        for bad in ({str(CLOTH_ID):price(90_000_000)},
+                    {str(GAUNTLETS_ID):price(100_000_000)},
+                    {str(BRACELET_ID):price(20_000_000)},
+                    dict(prices,**{str(BRACELET_ID):price(20_000_000,1001)}),
+                    dict(prices,**{str(GAUNTLETS_ID):price(100_000_000,1001)})):
+            self.assertEqual(self.queue(**args,latest_prices={"data":bad})["status"],"needs_review")
+        self.assertEqual(self.queue(**dict(args,verified_encounter=False),latest_prices={"data":prices})["status"],"needs_review")
+        wrong=replace(e,source="Wintertodt")
+        self.assertEqual(self.queue(**dict(args,evidence=wrong,observation=dict(obs,source=wrong.source)),
+                                    latest_prices={"data":prices})["status"],"needs_review")
+        result=self.queue(**args,latest_prices={"data":prices})
+        self.assertEqual(result["awards"],{11:80})
+        record=self.ledger.drop_valuation(result["event_key"])
+        self.assertEqual(record["effective_gp"],80_000_000)
+        self.assertEqual(record["quote"]["item_id"],GAUNTLETS_ID)
+        self.assertEqual(record["component_conversion"]["deduction_quote"]["item_id"],BRACELET_ID)
+        self.assertEqual(record["component_conversion"]["deduction_quote"]["gp"],20_000_000)
+        self.assertEqual(self.queue(**args,latest_prices={"data":prices}),result)
+        with self.assertRaises(ValueError):
+            self.queue(**args,latest_prices={"data":dict(prices,**{str(BRACELET_ID):price(21_000_000)})})
+        floor=self.queue(**dict(args,evidence=replace(e,event_id="cloth-floor")),
+                         latest_prices={"data":dict(prices,**{str(GAUNTLETS_ID):price(40_000_000)})})
+        self.assertEqual(floor["awards"],{11:50})
+        self.assertEqual(self.ledger.totals(11)["points"],0)

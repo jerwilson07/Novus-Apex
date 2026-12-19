@@ -22,7 +22,7 @@ class CatalogueIdentityTests(unittest.TestCase):
         self.assertEqual(result["entry"].minimum_gp,0)
         self.assertEqual(preview("cox",21079)["entry"].minimum_gp,20_000_000)
         self.assertEqual(preview("nex",26372)["entry"].minimum_gp,300_000_000)
-        self.assertEqual(preview("doom",31109)["status"],"component_valuation_unresolved")
+        self.assertEqual(preview("doom",31109)["status"],"item_or_source_unresolved")
         self.assertEqual(preview("cox",20997,False)["status"],"encounter_unverified")
         self.assertEqual(preview("tob",20997)["status"],"item_or_source_unresolved")
         self.assertEqual(preview("nex",26382)["status"],"item_or_source_unresolved")

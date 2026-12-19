@@ -1,6 +1,6 @@
 """Offline component valuation decisions. Never an approved award catalogue."""
 from fractions import Fraction
-from contributions_valuation import CatalogueEntry, Quote, value_entry
+from contributions_valuation import CatalogueEntry, value_entry
 
 # Research identities checked against OSRS Wiki item records, 2026-12-15.
 # A verified encounter, claim and membership are still required separately.
@@ -15,9 +15,6 @@ GAUNTLETS_ID=31106
 BRACELET_ID=19544
 CLOTH_FLOOR=50_000_000
 
-def _valid(quote,item_id):
-    return isinstance(quote,Quote) and quote.item_id==item_id and type(quote.gp) is int and quote.gp>0
-
 def dt2_component_entry(item_id,encounter_name):
     """Known draft DT2 conversions; caller must establish exact encounter."""
     if type(item_id) is not int:
@@ -29,6 +26,10 @@ def dt2_component_entry(item_id,encounter_name):
         return CatalogueEntry(item_id,encounter_name,minimum_gp=AXE_FLOOR,
             completed_item_id=AXE_ID,component_share=Fraction(1,4))
     return None
+
+def cloth_component_entry(encounter_name):
+    return CatalogueEntry(CLOTH_ID,encounter_name,minimum_gp=CLOTH_FLOOR,
+                          completed_item_id=GAUNTLETS_ID,component_deduction_item_id=BRACELET_ID)
 
 def component_value(item_id,quotes):
     """Return hypothetical effective GP or None for missing/mismatched prices.
@@ -42,9 +43,6 @@ def component_value(item_id,quotes):
     if entry is not None:
         return value_entry(entry,quotes.get(entry.completed_item_id))
     if item_id==CLOTH_ID:
-        gauntlets,bracelet=quotes.get(GAUNTLETS_ID),quotes.get(BRACELET_ID)
-        if not _valid(gauntlets,GAUNTLETS_ID) or not _valid(bracelet,BRACELET_ID):
-            return None
-        # Wiki-style upgrade difference; demon tears have no GE quote.
-        return max(CLOTH_FLOOR,gauntlets.gp-bracelet.gp)
+        return value_entry(cloth_component_entry("Doom of Mokhaiotl"),quotes.get(GAUNTLETS_ID),
+                           deduction_quote=quotes.get(BRACELET_ID))
     return None

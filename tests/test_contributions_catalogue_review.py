@@ -13,7 +13,7 @@ class CatalogueReconciliationTests(unittest.TestCase):
         self.assertEqual(Counter(r["review_state"] for r in review["unique_rows"]),
                          {"matching_drafts":59})
         self.assertEqual(Counter(r["review_state"] for r in review["fixed_rows"]),
-                         {"matching_drafts":10,"conflicting_points":6,"missing_bot_reward":3})
+                         {"matching_drafts":22})
         self.assertEqual(review["valuation"]["maximum_points_per_person_per_drop"],250)
 
     def test_conflicting_values_and_unverified_ids_cannot_become_resolved(self):
@@ -43,7 +43,7 @@ class CatalogueReconciliationTests(unittest.TestCase):
         self.assertFalse(proposal["approved"])
         self.assertEqual(proposal["summary"],{
             "catalogue_rows":59,"item_variants":67,"component_decisions":9,
-            "floor_conflicts":0,"missing_bot_floors":0,"missing_fixed_rewards":3})
+            "floor_conflicts":0,"missing_bot_floors":0,"missing_fixed_rewards":0})
         self.assertEqual(len({r["research_item_id"] for r in proposal["items"]}),67)
         for r in proposal["items"]:
             self.assertFalse(r["encounter_verified"])
@@ -57,7 +57,18 @@ class CatalogueReconciliationTests(unittest.TestCase):
         self.assertIsNone(rows[31109]["proposed_floor_m"])
         rewards={r["reward"]:r for r in proposal["fixed_rewards"]}
         self.assertEqual(rewards["Masori crafting kit"]["proposed_points"],50)
-        self.assertIsNone(rewards["Ava’s assembler ornament kit"]["proposed_retroactive"])
+        self.assertNotIn("Ava’s assembler ornament kit",rewards)
+        self.assertEqual(set(proposal["unconfigured_fixed_rewards"]),{"Ava’s assembler ornament kit","Zulrah mutagen"})
+        self.assertEqual(rewards["Menaphite ornament kit"]["proposed_points"],50)
+        self.assertTrue(rewards["Menaphite ornament kit"]["proposed_retroactive"])
+        self.assertNotIn("Fortified ward kit",rewards)
+        from contributions_ranking_preview import preview_fixed_reward
+        self.assertEqual(preview_fixed_reward("menaphite ornament kit",historical=True,verified_active=True,verified_evidence=True),{"status":"preview","points":50})
+        self.assertEqual(preview_fixed_reward("menaphite ornament kit",verified_active=True,verified_evidence=True,prior_item_award=True)["status"],"duplicate")
+        self.assertEqual(rewards["Master CA"]["proposed_points"],500)
+        self.assertEqual(rewards["Grandmaster CA"]["proposed_points"],1000)
+        self.assertEqual(rewards["Jal-rek Jad (Jad transmog)"]["proposed_points"],50)
+        self.assertTrue(rewards["Remnant of Akkha"]["proposed_retroactive"])
         self.assertTrue(all(not r["approved"] and not r["unlock_verified"] for r in rewards.values()))
         # Historical comparison values and inactive runtime floor are retained.
         self.assertIsNone(load_review()["unique_rows"][0]["resolved_floor_m"])
@@ -82,7 +93,7 @@ class CatalogueReconciliationTests(unittest.TestCase):
         result=preview_catalogue_entry("nex",26372,verified_encounter=True,encounter_name="Nex")
         self.assertEqual(result["entry"].minimum_gp,300_000_000)
         self.assertEqual(preview_catalogue_entry("doom",31109,verified_encounter=True,
-                                                encounter_name="Doom")["status"],"component_valuation_unresolved")
+                                                encounter_name="Doom")["status"],"item_or_source_unresolved")
         from contributions_component_preview import component_value, CLOTH_ID, GAUNTLETS_ID, BRACELET_ID
         from contributions_valuation import Quote
         self.assertEqual(component_value(CLOTH_ID,{GAUNTLETS_ID:Quote(GAUNTLETS_ID,100_000_000,1,1),
@@ -131,8 +142,9 @@ class CatalogueReconciliationTests(unittest.TestCase):
         self.assertIsNone(preview_catalogue_entry("doom",28285,verified_encounter=True,
                                                 encounter_name="Doom")["entry"])
         self.assertEqual(preview_catalogue_entry("doom",31109,verified_encounter=True,
-                                               encounter_name="Doom")["status"],"component_valuation_unresolved")
+                                               encounter_name="Doom")["status"],"item_or_source_unresolved")
         rows={r["research_item_id"]:r for r in website_alignment_proposal()["items"]}
         self.assertEqual(rows[28285]["component_rule"],dt2_component_rule(28285))
-        self.assertIsNone(rows[31109]["component_rule"])
+        self.assertEqual(rows[31109]["component_rule"]["deduction_item_id"],19544)
+        self.assertFalse(rows[31109]["component_rule"]["approved_for_live_awards"])
         self.assertFalse(rows[28285]["approved"])
