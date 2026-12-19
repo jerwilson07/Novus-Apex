@@ -1,6 +1,5 @@
 """Founder/Council self-service rank simulation; no ledger writes or role mutations."""
 import asyncio
-import io
 import json
 import os
 import re
@@ -159,7 +158,7 @@ async def fresh_council(interaction,owner):
 
 
 class EvidenceAuditView(discord.ui.View):
-    def __init__(self,owner,issues,page,renderer,audit_loader,loaded_at=None,migration_loader=None):
+    def __init__(self,owner,issues,page,renderer,audit_loader,loaded_at=None):
         super().__init__(timeout=180)
         self.owner=owner
         self.issues=tuple(issues)
@@ -167,7 +166,6 @@ class EvidenceAuditView(discord.ui.View):
         self.renderer=renderer
         self.audit_loader=audit_loader
         self.loaded_at=time.monotonic() if loaded_at is None else loaded_at
-        self.migration_loader=migration_loader
         for delta,label in ((-1,"Previous"),(1,"Next")):
             target=page+delta
             b=discord.ui.Button(label=label,style=discord.ButtonStyle.secondary,
@@ -180,7 +178,7 @@ class EvidenceAuditView(discord.ui.View):
             b=discord.ui.Button(label="Back to Rank",style=discord.ButtonStyle.secondary)
             async def back(interaction):
                 await interaction.response.edit_message(embed=renderer("overview"),
-                    view=RankView(owner,renderer,audit_loader=audit_loader,migration_loader=migration_loader),allowed_mentions=discord.AllowedMentions.none())
+                    view=RankView(owner,renderer,audit_loader=audit_loader),allowed_mentions=discord.AllowedMentions.none())
                 self.stop()
             b.callback=back
             self.add_item(b)
@@ -193,7 +191,7 @@ class EvidenceAuditView(discord.ui.View):
 
     async def show_page(self,interaction,page):
         await interaction.response.edit_message(embed=audit_embed(self.issues,page),
-            view=EvidenceAuditView(self.owner,self.issues,page,self.renderer,self.audit_loader,self.loaded_at,self.migration_loader),
+            view=EvidenceAuditView(self.owner,self.issues,page,self.renderer,self.audit_loader,self.loaded_at),
             allowed_mentions=discord.AllowedMentions.none())
         self.stop()
 
@@ -316,12 +314,11 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
     return e
 
 class RankView(discord.ui.View):
-    def __init__(self,owner,renderer,section="overview",audit_loader=None,migration_loader=None):
+    def __init__(self,owner,renderer,section="overview",audit_loader=None):
         super().__init__(timeout=300)
         self.owner=owner
         self.renderer=renderer
         self.audit_loader=audit_loader
-        self.migration_loader=migration_loader
         if section=="overview":
             b=discord.ui.Button(label="View Breakdown",style=discord.ButtonStyle.secondary)
             async def breakdown(interaction):
@@ -335,19 +332,6 @@ class RankView(discord.ui.View):
                     await self.show(interaction,"audit")
                 audit.callback=open_audit
                 self.add_item(audit)
-            if migration_loader is not None:
-                button=discord.ui.Button(label="Migration Preview",style=discord.ButtonStyle.secondary)
-                async def download(interaction):
-                    await interaction.response.defer(ephemeral=True,thinking=True)
-                    try:
-                        data,count=await self.migration_loader(interaction)
-                        await interaction.followup.send(f"Private diagnostic: {count} members. Provider CP only; not reconciled with the ledger. No final placements.",
-                            file=discord.File(io.BytesIO(data),filename="novus_migration_preview.csv"),
-                            ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
-                    except Exception:
-                        await interaction.followup.send("Migration preview unavailable or expired. No records changed.",ephemeral=True)
-                button.callback=download
-                self.add_item(button)
         else:
             s=discord.ui.Select(placeholder="View CP breakdown",options=[discord.SelectOption(label=label,value=value,default=section==value) for label,value in (
                 ("CP Overview","breakdown"),("Achievements & Cosmetics","achievements"),("Personal Bests","pbs"))])
@@ -374,13 +358,13 @@ class RankView(discord.ui.View):
             try:
                 issues=await self.audit_loader(interaction)
                 await interaction.edit_original_response(embed=audit_embed(issues),view=EvidenceAuditView(
-                    self.owner,issues,0,self.renderer,self.audit_loader,migration_loader=self.migration_loader),allowed_mentions=discord.AllowedMentions.none())
+                    self.owner,issues,0,self.renderer,self.audit_loader),allowed_mentions=discord.AllowedMentions.none())
             except Exception:
                 await interaction.followup.send("Evidence audit unavailable. Try again shortly; no records changed.",ephemeral=True)
                 return
         else:
             await interaction.response.edit_message(embed=self.renderer(section),
-                view=RankView(self.owner,self.renderer,section,self.audit_loader,self.migration_loader),allowed_mentions=discord.AllowedMentions.none())
+                view=RankView(self.owner,self.renderer,section,self.audit_loader),allowed_mentions=discord.AllowedMentions.none())
         self.stop()
 
 def install(bot,pb_preview):
@@ -414,17 +398,6 @@ def install(bot,pb_preview):
                 if not await fresh_council(component,did):
                     raise PermissionError("Council role changed")
                 return issues
-        migration_loader=None
-        if os.environ.get("CP_COUNCIL_MIGRATION_PREVIEW_ENABLED")=="true":
-            from cp_migration_readback import PATH as migration_path,fetch as fetch_migration
-            async def migration_loader(component):
-                if lock.locked() or not await fresh_council(component,did) or lock.locked():
-                    raise PermissionError("Council migration preview unavailable")
-                async with lock:
-                    result=await fetch_migration(base.removesuffix("/contributions/cohort-preview")+migration_path,token,did)
-                    if not await fresh_council(component,did):
-                        raise PermissionError("Council role changed")
-                    return result
         try:
             async with lock:
                 snapshot,evidence=await fetch_profile(url,token,did)
@@ -449,7 +422,7 @@ def install(bot,pb_preview):
                 log.info("Council rank prestige icons resolved=%s missing=%s",3-len(missing_icons),",".join(missing_icons) or "none")
                 def renderer(section):
                     return render(profile,board,achievement,snapshot.rank_evidence[did],str(member.display_avatar.url),section)
-                await interaction.followup.send(embed=renderer("overview"),view=RankView(did,renderer,audit_loader=audit_loader,migration_loader=migration_loader),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+                await interaction.followup.send(embed=renderer("overview"),view=RankView(did,renderer,audit_loader=audit_loader),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
                 log.info("Council rank preview rendered pb=%s achievement=%s",board is not None,achievement is not None)
         except Exception as exc:
             log.warning("Council rank preview withheld reason=%s",type(exc).__name__)
@@ -457,7 +430,7 @@ def install(bot,pb_preview):
                 # A Council member whose own profile is incomplete must still
                 # be able to inspect the private cohort evidence audit.
                 await interaction.followup.send("Your rank evidence is unavailable. Open the Evidence Audit to review outstanding records.",
-                    view=RankView(did,None,audit_loader=audit_loader,migration_loader=migration_loader),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+                    view=RankView(did,None,audit_loader=audit_loader),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
             else:
                 await interaction.followup.send("Your verified membership, rank or tenure evidence is unavailable. No points have been changed.",ephemeral=True)
     cmd=app_commands.Command(name="rank",description="View your private Council rank and Clan Points preview",callback=rank)
