@@ -26,13 +26,12 @@ class SkillGateBoundaries(unittest.TestCase):
                         self.assertEqual(result["points_remaining"],max(0,points-cp))
                         self.assertEqual(result["months_remaining"],max(0,3-months))
 
-    def test_diary_grandfathering_and_ca_launch_exceptions(self):
+    def test_all_held_skill_ranks_preserved_at_launch(self):
         config=load_draft()
         for rank in ("challenger","vanguard","paragon","master","grandmaster"):
             result=preview_rank_transition(rank,held_at_launch=True,verified_active=True,
                 completed_months=0,points=0,achievement_verified=False,config=config)
-            if rank in ("master","grandmaster"):
-                self.assertEqual(result["status"],"not_eligible")
-            else:
-                self.assertEqual(result,{"status":"grandfathered","starting_rank":rank})
+            self.assertEqual(result,{"status":"grandfathered","starting_rank":rank})
+            self.assertEqual(preview_rank_transition(rank,held_at_launch=False,verified_active=True,
+                completed_months=0,points=0,achievement_verified=False,config=config)["status"],"not_eligible")
         self.assertFalse(any(config["activation"].values()))
