@@ -62,6 +62,15 @@ def build(env):
         if export_key in keys or not re.fullmatch(r"[1-9][0-9]{0,18}",scope):
             raise ValueError("Independent observation export key and pilot WOM account required")
         attach_export(app,queue,key=export_key,scope_wom_id=int(scope))
+    if env.get("DINK_RETAINED_EXPORT_ENABLED")=="true":
+        from dink_retained_transport import temporary_config,attach_retained_export
+        cfg=temporary_config(env,"DINK_RETAINED_EXPORT_ENABLED")
+        if cfg is not None:
+            scope,transfer_key,digest,expiry=cfg
+            if transfer_key in keys:
+                raise ValueError("Independent retained proof key required")
+            attach_retained_export(app,root,loader,key=transfer_key,scope=scope,
+                expected_digest=digest,expires_at=expiry)
     async def health(request):
         return web.Response(text="observation-only pilot")
     app.router.add_get("/health",health)

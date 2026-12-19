@@ -992,6 +992,9 @@ class PB(commands.Bot):
     await self._cp_trial_projection.start()
    except Exception:
     logging.warning("CP trial projection disabled: configuration unavailable")
+  if os.environ.get("CP_DINK_RETAINED_IMPORT_ENABLED")=="true":
+   from dink_retained_import import run_retained_import
+   self._dink_retained_import_task=start_logged_task(run_retained_import(),name="dink-retained-proof-import")
   if os.environ.get("CP_CONNECTIVITY_PILOT_ENABLED")=="true":
    from cp_connectivity_probe import run_probe
    self._cp_connectivity_task=start_logged_task(run_probe(self),name="cp-connectivity-probe")
