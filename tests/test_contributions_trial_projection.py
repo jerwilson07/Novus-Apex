@@ -125,3 +125,25 @@ class ProjectionTests(unittest.IsolatedAsyncioTestCase):
                 response=await client.post(PATH,json=dict(payload,review_deadline=deadline+1),headers=headers)
                 self.assertEqual(response.status,503)
             self.assertEqual(path.read_bytes(),before)
+
+            # Once an independently approved extension changes the *same*
+            # trial episode back to an active window, qualifying CP accrued
+            # past the original deadline counts without losing prior credit.
+            row.pop("trial_review_episode_id")
+            row.pop("trial_review_started_at")
+            row.pop("trial_review_deadline")
+            extended=now+timedelta(days=3)
+            row.update(trial_episode_id=7,trial_started_at=(now-timedelta(days=7)).isoformat(),
+                       trial_deadline=extended.isoformat())
+            server=TrialProjection(Obj(),ContributionReports(ReadOnlyLedger(path)),Mock(),"a"*64,8096)
+            server.snapshot=MembershipSnapshot(doc,now=int(now.timestamp()))
+            async with TestClient(TestServer(server.application())) as client:
+                response=await client.post(PATH,json=payload,headers=headers)
+                self.assertEqual(response.status,200)
+                data=await response.json()
+                self.assertEqual((data["trial_points"],data["lifetime_points"]),(549,649))
+                self.assertEqual(data["episode_id"],7)
+                self.assertEqual(data["deadline"],int(extended.timestamp()))
+                response=await client.post(PATH,json=dict(payload,review_deadline=deadline),headers=headers)
+                self.assertEqual(response.status,503)
+            self.assertEqual(path.read_bytes(),before)
