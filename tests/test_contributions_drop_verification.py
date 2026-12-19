@@ -136,6 +136,40 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(self.ledger.totals(11)["points"],0)
         self.assertEqual(self.attest()["status"],"pending")
 
+    def test_recovery_reuses_original_quote_after_price_change(self):
+        with patch.object(self.ledger,"submit",side_effect=RuntimeError("fixture interruption")):
+            with self.assertRaises(RuntimeError):
+                self.attest()
+        key=canonical_drop_key(EVENT,ITEM)
+        record,_=self.service.retained(key)
+        self.assertEqual(record["prepared_valuation"]["effective_gp"],300_000_000)
+        # A restart with a very different market price must not alter the
+        # independently prepared allocation or its original quote timestamps.
+        self.service=DropVerification(self.ledger,self.archive,dink=self.dink)
+        changed={"data":{str(ITEM):{"high":900_000_000,"low":900_000_000,
+                                   "highTime":NOW,"lowTime":NOW}}}
+        recovered=self.attest(latest_prices=changed)
+        self.assertEqual(recovered["awards"],{11:150,12:150})
+        self.assertEqual(self.ledger.drop_valuation(key),record["prepared_valuation"])
+        self.assertEqual(self.ledger.totals(11)["points"],0)
+        self.assertEqual(self.attest(latest_prices=None)["status"],"already_recorded")
+
+    def test_legacy_partial_prepare_requires_reconciliation(self):
+        import hashlib,json
+        with patch.object(self.ledger,"submit",side_effect=RuntimeError("fixture interruption")):
+            with self.assertRaises(RuntimeError):
+                self.attest()
+        key=canonical_drop_key(EVENT,ITEM)
+        record,_=self.service.retained(key)
+        del record["prepared_valuation"]
+        raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
+        with self.archive.transaction() as db:
+            db.execute("UPDATE drop_staff_attestations SET metadata=?,digest=? WHERE event_key=?",
+                       (raw,hashlib.sha256(raw.encode()).hexdigest(),key))
+        with self.assertRaisesRegex(ValueError,"Legacy prepared valuation"):
+            self.attest()
+        self.assertEqual(self.ledger.totals(11)["points"],0)
+
     def test_archive_transaction_failure_cannot_queue(self):
         import sqlite3
         with self.archive.transaction() as db:
@@ -223,3 +257,4 @@ class DiscordVerificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(cmd.name,"dropreview")
         tree.add_command.assert_called_once()
         tree.sync.assert_not_called()
+

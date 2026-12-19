@@ -11,7 +11,7 @@ from contributions_policy import GUILD_ID, DROPS_CHANNEL_ID, positive_int
 from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
 from contributions_review_delivery import ReviewDeliveryWorker
 from contributions_review_ledger import ReviewLedger
-from contributions_review_ui import DropReviewView, staff_interaction, review_card
+from contributions_review_ui import DropReviewView, staff_interaction, review_card, embed_signature
 from novus_roles import STAFF_IDS
 
 class ReviewController:
@@ -116,10 +116,7 @@ class ReviewController:
                     expected=review_card(discord.Embed.from_dict(row["original_embed"]),row["allocation"],
                                          drop_value_gp=row["drop_value_gp"],fixed_reward=row["fixed_reward"])
                     visible=getattr(interaction.message,"embeds",())
-                    if (len(visible)!=1 or visible[0].title!=expected.title
-                            or visible[0].description!=expected.description
-                            or visible[0].footer.text!=expected.footer.text
-                            or visible[0].colour!=expected.colour):
+                    if len(visible)!=1 or embed_signature(visible[0])!=embed_signature(expected):
                         raise ValueError("Displayed review card no longer matches the verified allocation")
             # Fetch current role membership rather than trusting a cached interaction.
             actor = await interaction.guild.fetch_member(interaction.user.id)
@@ -139,4 +136,5 @@ class ReviewController:
                 reason=reason,approved_policy_versions=self.approved,
                 bound_message=(DROPS_CHANNEL_ID,mid,bot_id),reviewer_name=actor.display_name)
             return action_id,state
+
 

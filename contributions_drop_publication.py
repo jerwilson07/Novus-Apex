@@ -21,7 +21,7 @@ from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
 from contributions_policy import GUILD_ID, DROPS_CHANNEL_ID, positive_int, normalize_rsn
 from contributions_review_controller import ReviewController
 from contributions_review_ledger import identifier, allocation
-from contributions_review_ui import DropReviewView, review_card
+from contributions_review_ui import DropReviewView, review_card, embed_signature
 from novus_brand_palette import BLUE
 
 EXT={"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}
@@ -149,14 +149,6 @@ def expected_components(ids,disabled):
                                  (discord.ButtonStyle.success,discord.ButtonStyle.danger)))
 
 
-def embed_signature(embed):
-    # Discord may add proxy URLs, type or flags to returned embed objects.
-    # We author no external media or URLs, and require exactly our visible content.
-    return (embed.title,embed.description,embed.colour.value if embed.colour else None,
-            embed.author.name,embed.footer.text,embed.timestamp,
-            embed.url,embed.author.url,embed.author.icon_url,embed.footer.icon_url,
-            tuple((f.name,f.value,f.inline) for f in embed.fields),
-            embed.image.url,embed.thumbnail.url)
 
 
 class PublicationJournal:
@@ -370,3 +362,4 @@ class DropCardPublisher:
                 self.controller.views[message.id]=view
                 await thread(self.journal.advance,event_key,"bound","ready")
             return {"status":"published","message_id":message.id}
+

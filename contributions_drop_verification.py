@@ -196,7 +196,8 @@ class DropVerification:
             if possible_duplicate is not None:
                 raise ValueError("Possible duplicate acquisition; independent staff reconciliation required")
             event_ref=self.archive._retain_in_transaction(db,key,1,images)
-            record=dict(record,event_archive_ref=event_ref,proof_digests=list(digests))
+            record=dict(record,event_archive_ref=event_ref,proof_digests=list(digests),
+                        prepared_valuation=valuation)
             raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
             digest=hashlib.sha256(raw.encode()).hexdigest()
             prior=db.execute("SELECT metadata,digest,event_archive_ref FROM drop_staff_attestations WHERE event_key=?",(key,)).fetchone()
@@ -243,7 +244,8 @@ class DropVerification:
                 or row["occurred_at"]!=record["occurred_at"] or row["attestor_id"]!=record["attestor_id"]
                 or row["evidence_ref"]!=record["receipt_archive_ref"] or valuation is None
                 or valuation["evidence_ref"]!=row["evidence_ref"] or valuation["item_id"]!=record["item_id"]
-                or valuation["awards"]!=json.loads(row["allocation"])):
+                or valuation["awards"]!=json.loads(row["allocation"])
+                or ("prepared_valuation" in previous and previous["prepared_valuation"]!=valuation)):
             raise ValueError("Existing proposal and attestation disagree")
         return {"status":"already_recorded","state":row["state"],"event_key":key,
                 "awards":dict(valuation["awards"])}
@@ -290,6 +292,23 @@ class DropVerification:
         existing=self._existing_result(key,record)
         if existing is not None:
             return existing
+        # Recovery after the archive transaction but before ledger submission:
+        # reuse the exact independently quoted values, not a new market price.
+        # The ordinary queue still rechecks quote freshness, identity, policy
+        # and the complete allocation. Old prepared records without a frozen
+        # valuation cannot safely be recovered automatically.
+        prepared=self.retained(key)
+        if prepared is not None:
+            valuation=prepared[0].get("prepared_valuation")
+            if not isinstance(valuation,dict):
+                raise ValueError("Legacy prepared valuation requires private reconciliation")
+            quotes=[valuation["quote"]]
+            conversion=valuation.get("component_conversion")
+            if conversion and "deduction_quote" in conversion:
+                quotes.append(conversion["deduction_quote"])
+            latest_prices={"data":{str(q["item_id"]):{
+                "high":q["gp"],"low":q["gp"],
+                "highTime":q["high_time"],"lowTime":q["low_time"]} for q in quotes}}
         def retain(event_key,valuation):
             if event_key!=key:
                 raise ValueError("Canonical event mismatch")
@@ -297,3 +316,4 @@ class DropVerification:
         return queue_verified_claim(self.ledger,claim,evidence,snapshot,verified_encounter=True,
             attestor_id=attestor_id,staff_ids=staff_ids,latest_prices=latest_prices,now=now,
             launch_at=launch_at,before_submit=retain)
+

@@ -287,3 +287,41 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await self.controller._commit(interaction,"approve","")
         self.assertEqual(self.ledger.totals(11)["points"],0)
+
+
+    async def test_final_approval_holds_changed_embed_fields_and_author(self):
+        self.approve_policy_fixture()
+        await self.publish()
+        msg=self.channel.messages[0]
+        actor=Obj(id=101,bot=False,display_name="Reviewer",roles=[Obj(id=next(iter(STAFF_IDS)))])
+        interaction=Obj(id=556,message=msg,channel_id=DROPS_CHANNEL_ID,user=actor,
+                        guild=Obj(id=GUILD_ID,fetch_member=AsyncMock(return_value=actor)))
+        original=msg.embeds[0].copy()
+        with patch("contributions_review_controller.time.time",return_value=NOW):
+            for altered in (original.copy().add_field(name="Bonus CP",value="250 CP"),
+                            original.copy().set_author(name="Different recipient"),
+                            original.copy().set_thumbnail(url="https://example.org/unverified.png")):
+                msg.embeds=[altered]
+                with self.assertRaisesRegex(ValueError,"Displayed review card"):
+                    await self.controller._commit(interaction,"approve","")
+                self.assertEqual(self.ledger.totals(11)["points"],0)
+            msg.embeds=[original]
+            _,state=await self.controller._commit(interaction,"approve","")
+        self.assertEqual(state,"approved")
+        self.assertEqual(self.ledger.totals(11)["points"],150)
+        self.assertEqual(self.ledger.totals(12)["points"],150)
+
+    async def test_verified_published_drop_denial_never_awards(self):
+        self.approve_policy_fixture()
+        await self.publish()
+        actor=Obj(id=101,bot=False,display_name="Reviewer",roles=[Obj(id=next(iter(STAFF_IDS)))])
+        interaction=Obj(id=557,message=self.channel.messages[0],channel_id=DROPS_CHANNEL_ID,user=actor,
+                        guild=Obj(id=GUILD_ID,fetch_member=AsyncMock(return_value=actor)))
+        action,state=await self.controller._commit(interaction,"deny","Proof unclear")
+        self.assertEqual(state,"denied")
+        self.assertEqual(self.ledger.totals(11)["points"],0)
+        self.assertEqual(self.ledger.totals(12)["points"],0)
+        self.assertEqual(self.ledger.delivery(action)["kind"],"deny")
+        self.assertIsNone(self.ledger.pending_card(123))
+        with self.assertRaises(ValueError):
+            await self.controller._commit(interaction,"approve","")
