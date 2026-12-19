@@ -27,6 +27,34 @@ class LaunchPreviewTests(unittest.TestCase):
         self.ledger.decide("fixture:1","approve:1",99,"approve",1,staff_ids={99},
                            active_recipient_ids={10,20},approved_policy_versions={"test-policy"})
 
+    def test_pete_kayer_permanent_cosmetic_pending_and_reviewed(self):
+        from contributions_community import VerifiedCommunityEvent, queue_community
+        from contributions_ranking_preview import preview_fixed_reward
+        from contributions_catalogue_review import load_review
+        load_review()
+        self.assertEqual(preview_fixed_reward("ancient fabric",historical=True,
+            verified_active=True,verified_evidence=True)["points"],50)
+        self.assertEqual(preview_fixed_reward("ancient fabric",historical=True,
+            verified_active=True,verified_evidence=False)["points"],0)
+        self.assertEqual(preview_fixed_reward("ancient fabric",historical=True,
+            verified_active=True,verified_evidence=True,prior_item_award=True)["points"],0)
+        event=VerifiedCommunityEvent("pete-proof","fixed_achievement",1,self.now,"fixture",
+            True,True,fixed_item="ancient fabric")
+        result=queue_community(self.ledger,event,self.snapshot,now=int(self.now.timestamp()),launch_at=self.now)
+        self.assertEqual(result["event_key"],"achievement:ancient_fabric:10")
+        self.assertEqual(result["points"],50)
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT category FROM reviewed_submissions WHERE event_key=?",
+                (result["event_key"],)).fetchone()[0],"cosmetics")
+        self.assertEqual(self.ledger.totals(10)["points"],8000)
+        with self.assertRaisesRegex(ValueError,"Policy is not approved"):
+            self.ledger.decide(result["event_key"],"approve:pete",99,"approve",1,
+                staff_ids={99},active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        row=MemberRankEvidence(10,"paladin",18)
+        preview=simulate_launch(self.reports,self.snapshot,[row],now=self.now)["members"][0]
+        self.assertIn("ancient fabric",preview["launch_transition"]["retroactive_evidence"]["held_achievements"])
+        self.assertNotIn("ancient fabric",preview["launch_transition"]["retroactive_evidence"]["approved_achievements"])
+
     def test_squire_migration_is_preview_not_role_change_and_trials_separate(self):
         result=simulate_launch(self.reports,self.snapshot,[
             MemberRankEvidence(10,"paladin",18,("challenger","master"),frozenset({"master_ca"})),
