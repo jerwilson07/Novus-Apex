@@ -287,6 +287,8 @@
     "jalrek-jad": 50
   },
   "transition": {
+    "membership_launch_mode": "squire_retroactive_placement",
+    "preserve_held_skill_ranks": true,
     "grandfather": true,
     "retroactive_achievements": true,
     "prior_pets": false,

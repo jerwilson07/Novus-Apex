@@ -204,7 +204,12 @@ def preview_rank_transition(rank,*,held_at_launch=False,completed_months=None,
     if verified_active is not True or type(held_at_launch) is not bool:
         return {"status":"pending_policy_or_evidence"}
     policy=config["transition"]
-    if (held_at_launch is True and policy["grandfather"] is True
+    if policy.get("membership_launch_mode")=="squire_retroactive_placement" and held_at_launch:
+        if rank in membership:
+            return {"status":"migration_evidence_required"}
+        if policy.get("preserve_held_skill_ranks") is True:
+            return {"status":"grandfathered","starting_rank":rank}
+    elif (held_at_launch is True and policy["grandfather"] is True
             and rank not in policy["grandfather_exceptions"]):
         if rank in membership:
             cap=membership.index(policy["grandfather_membership_max_rank"])
@@ -215,6 +220,29 @@ def preview_rank_transition(rank,*,held_at_launch=False,completed_months=None,
     return preview_rank(rank,completed_months,points,verified_active=verified_active,
                         achievement_verified=achievement_verified,ca_tier=ca_tier,
                         raid_kc=raid_kc,config=config)
+
+def preview_migration_placement(completed_months,retroactive_points,*,verified_active=False,
+                                ca_tier=None,raid_kc=None,config=None):
+    """Find the highest consecutive automatic gate; staff gates remain review-only."""
+    config=load_draft() if config is None else validate_offline_config(config)
+    if (verified_active is not True or type(completed_months) is not int or completed_months<0
+            or type(retroactive_points) is not int or retroactive_points<0):
+        return {"status":"pending_policy_or_evidence"}
+    ranks=config["rank_gates"]
+    if ranks[0]["rank"]!="squire":
+        raise ValueError("Migration baseline must be Squire")
+    candidate="squire"
+    next_gate=None
+    for gate in ranks[1:]:
+        name=gate["rank"]
+        preview=preview_rank(name,completed_months,retroactive_points,verified_active=True,
+                            ca_tier=ca_tier,raid_kc=raid_kc,config=config)
+        if preview["status"]!="eligible_preview":
+            next_gate={"rank":name,**preview}
+            break
+        candidate=name
+    return {"status":"migration_preview","starting_rank":candidate,"next_gate":next_gate}
+
 
 def preview_fixed_reward(item,*,historical=False,verified_active=False,
                          verified_evidence=False,already_awarded=False,

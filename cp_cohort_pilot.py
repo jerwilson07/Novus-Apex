@@ -149,7 +149,8 @@ def summarize_next_gates(data,nonce,now,totals):
             "unresolved_primary_members":coverage["missing_member_primary"],
             "unresolved_rank_or_tenure":coverage["missing_rank_or_tenure"],
             "trials_held_without_episode_evidence":coverage["trials"]+coverage["missing_trial_primary"],
-            "scenarios":scenarios,"authorized_role_changes":[]}
+            "scenarios":scenarios,"selected_migration":"squire_retroactive_placement",
+            "selected_migration_status":"requires_full_verified_retroactive_evidence","authorized_role_changes":[]}
 
 
 def read_next_gate_summary(data,nonce,now,ledger):

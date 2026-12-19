@@ -27,7 +27,7 @@ class LaunchPreviewTests(unittest.TestCase):
         self.ledger.decide("fixture:1","approve:1",99,"approve",1,staff_ids={99},
                            active_recipient_ids={10,20},approved_policy_versions={"test-policy"})
 
-    def test_launch_cap_is_preview_not_role_change_and_trials_separate(self):
+    def test_squire_migration_is_preview_not_role_change_and_trials_separate(self):
         result=simulate_launch(self.reports,self.snapshot,[
             MemberRankEvidence(10,"paladin",18,("challenger","master"),frozenset({"master_ca"})),
             MemberRankEvidence(20,"squire",0,trial_pathway="raid_trial",trial_pathway_completed=True,
@@ -37,16 +37,53 @@ class LaunchPreviewTests(unittest.TestCase):
         a,b,c=result["members"]
         self.assertFalse(result["approved"])
         self.assertEqual(a["actual_rank"],"paladin")
-        self.assertEqual(a["launch_transition"],{"status":"launch_cap","starting_rank":"inquisitor"})
+        self.assertEqual(a["launch_transition"]["starting_rank"],"squire")
+        self.assertEqual(a["launch_transition"]["retroactive_evidence"]["approved_cp"],0)
+        self.assertFalse(a["launch_transition"]["final_placement_ready"])
         self.assertEqual(a["authorized_role_changes"],[])
         self.assertEqual(a["skills"]["challenger"]["status"],"grandfathered")
-        self.assertEqual(a["skills"]["master"]["status"],"review_required")
+        self.assertEqual(a["skills"]["master"]["status"],"grandfathered")
         self.assertEqual(b["trial"]["status"],"review_required")
         self.assertEqual(b["trial"]["trial_points"],300)
         self.assertEqual(b["lifetime_cp_after_graduation"],300)
         self.assertEqual(c["status"],"missing_evidence")
-        self.assertEqual(result["summary"]["proposed_launch_caps"],1)
+        self.assertEqual(result["summary"]["migration_candidate_distribution"]["squire"],1)
+        self.assertEqual(result["summary"]["migration_evidence_incomplete"],2)
         self.assertEqual(result["summary"]["missing_evidence"],1)
+
+    def test_migration_uses_same_primary_ca_and_deduplicates_permanent_credits(self):
+        self.ledger.submit("achievement:master_ca:10",10,"progression",self.now,{10:500},"test-policy","fixture")
+        self.ledger.decide("achievement:master_ca:10","approve:ca",99,"approve",1,staff_ids={99},
+                           active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        row=MemberRankEvidence(10,"paladin",18,ca_tier="grandmaster",prestige_wom_id=1)
+        result=simulate_launch(self.reports,self.snapshot,[row],now=self.now)["members"][0]["launch_transition"]
+        self.assertEqual(result["starting_rank"],"inquisitor")
+        self.assertEqual(result["retroactive_evidence"]["approved_cp"],500)
+        self.assertEqual(result["retroactive_evidence"]["projected_unawarded_cp"],1000)
+        self.assertFalse(result["final_placement_ready"])
+        short=simulate_launch(self.reports,self.snapshot,[replace(row,completed_months=1)],now=self.now)["members"][0]["launch_transition"]
+        self.assertEqual(short["starting_rank"],"duellist")
+        mismatch=simulate_launch(self.reports,self.snapshot,[replace(row,prestige_wom_id=3)],now=self.now)["members"][0]["launch_transition"]
+        self.assertEqual(mismatch["retroactive_evidence"]["projected_unawarded_cp"],0)
+        self.assertEqual(mismatch["starting_rank"],"duellist")
+        self.assertEqual(self.ledger.totals(10)["points"],8500)
+
+    def test_denied_ca_not_reintroduced_by_migration(self):
+        self.ledger.submit("achievement:master_ca:10",10,"progression",self.now,{10:500},"test-policy","fixture")
+        self.ledger.decide("achievement:master_ca:10","deny:ca",99,"deny",1,reason="disputed proof",staff_ids={99},
+                           active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        row=MemberRankEvidence(10,"paladin",18,ca_tier="master",prestige_wom_id=1)
+        result=simulate_launch(self.reports,self.snapshot,[row],now=self.now)["members"][0]["launch_transition"]
+        self.assertEqual(result["starting_rank"],"squire")
+        self.assertIn("master ca",result["retroactive_evidence"]["held_achievements"])
+
+    def test_migration_does_not_auto_assign_prestige(self):
+        from contributions_ranking_preview import preview_migration_placement
+        result=preview_migration_placement(24,20000,verified_active=True,ca_tier="grandmaster",
+                raid_kc={"cox_cm":100,"tob_hm":100,"toa_expert":100,"tfa":100})
+        self.assertEqual(result["starting_rank"],"paladin")
+        self.assertEqual(result["next_gate"]["rank"],"templar")
+        self.assertEqual(result["next_gate"]["status"],"review_required")
 
     def test_lifetime_cp_cannot_substitute_for_current_trial_window(self):
         row=MemberRankEvidence(20,"squire",0,trial_pathway="raid_trial",trial_pathway_completed=True)

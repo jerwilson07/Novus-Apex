@@ -362,3 +362,10 @@ Novus-Apex main `02b50aa418133c9628c816b93bf006b4c535adfa`, Dink Pilot deploymen
 - Authenticated expired trial-review windows no longer break the cohort preview. They are explicitly separated from current-window graduation eligibility; pathway completion is not inferred, and only approved CP earned before the exact deadline is shown for staff review. Lifetime CP remains unchanged. /rank displays the expired deadline and review requirement rather than projecting a rank-up date. Cohort totals and trial CP are read in one ledger transaction.
 - Schema preflight now requires the rejoin history table and the exact current-balance reset view. An older or missing view is not a compatible schema; both normal ledger initialization and read-only trial projection refuse incompatible existing balance views without rewriting them. A future migration requires a separately reviewed backup and reconciliation, not silent replacement.
 - Staged only. No live ledger edits, role changes, scoring activation or deploy. Existing Council grandfathering policy remains unresolved; the comparison remains read-only.
+
+
+## December 19: selected migration policy (inactive)
+
+- Existing full members start from Squire and retain verified tenure and full-member access. Use only eligible, verified, one-time retroactive achievements to calculate the highest consecutive qualifying rank; prestige approvals remain staff-only. Preserve separately held skill and staff roles. Trials remain on their existing workflow.
+- The earlier retain-current and Inquisitor-cap scenarios are historical comparisons only. Do not use lifetime drop, pet, KC or event balances for launch placement.
+- Canonical approved permanent credits and independently verified same-primary CA candidates are deduplicated in a read-only preview. Missing cosmetic inventory, disputed or inconsistent awards require review; the provisional distribution is not a final assignment. Require a complete private cohort evidence audit, approved migration plan and separate launch authorization. All activation flags remain false.

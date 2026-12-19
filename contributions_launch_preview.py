@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from contributions_membership import MembershipSnapshot
 from contributions_policy import positive_int, utc
 from contributions_reports import ContributionReports
-from contributions_ranking_preview import load_draft, preview_rank, preview_rank_transition, preview_trial_approval
+from contributions_ranking_preview import load_draft, preview_rank, preview_rank_transition, preview_trial_approval, preview_migration_placement
 
 @dataclass(frozen=True)
 class MemberRankEvidence:
@@ -32,11 +32,39 @@ class MemberRankEvidence:
     trial_review_started_at: datetime | None = None
     trial_review_deadline: datetime | None = None
 
+def _retroactive_evidence(db,did,config,ca):
+    """Read canonical permanent rewards; do not infer missing cosmetic inventory."""
+    approved={}
+    projected={}
+    held=[]
+    keys=config["transition"]["retroactive_achievement_keys"]
+    for item in keys:
+        key="achievement:"+item.replace("'","").replace(" ","_")+":"+str(did)
+        amount=config["fixed_points"][item]
+        if type(amount) is not int or amount<=0:
+            raise ValueError("Invalid retroactive award")
+        verified_ca=(item=="master ca" and ca in ("master","grandmaster")) or (item=="grandmaster ca" and ca=="grandmaster")
+        record=db.execute("SELECT state,category FROM reviewed_submissions WHERE event_key=?",(key,)).fetchone()
+        if record is not None:
+            if record[0]=="approved" and record[1] in ("progression","cosmetics"):
+                credits=db.execute("SELECT discord_id,category,SUM(direction*points) FROM reviewed_current_points WHERE event_key=? GROUP BY discord_id,category",(key,)).fetchall()
+                if len(credits)==1 and tuple(credits[0])==(did,record[1],amount):
+                    approved[item]=amount
+                    continue
+            # An existing unresolved decision is not a fresh unawarded achievement.
+            held.append(item)
+        elif verified_ca:
+            projected[item]=amount
+    return {"approved_cp":sum(approved.values()),"projected_unawarded_cp":sum(projected.values()),
+            "approved_achievements":approved,"projected_achievements":projected,
+            "held_achievements":held,"inventory_complete":False}
+
+
 def simulate_launch(reports,snapshot,evidence,*,now=None):
     """Preview the Council draft for current eligible identities, without mutation.
 
-    Actual held roles are preserved in the result; any proposed launch cap is
-    explicitly flagged for Council review, not treated as an authorized change.
+    Actual held roles are preserved in the result. Squire-based placement is
+    a lower-bound preview pending complete permanent achievement evidence.
     """
     if not isinstance(reports,ContributionReports) or not isinstance(snapshot,MembershipSnapshot):
         raise TypeError("Verified reports and membership required")
@@ -116,9 +144,11 @@ def _simulate_launch(reports,snapshot,evidence,now,eligible,db):
         prestige_ok=identity is not None and identity.discord_id==did and identity.eligible()
         ca=row.ca_tier if prestige_ok else None
         kc=row.raid_kc if prestige_ok else None
-        transition=preview_rank_transition(row.current_rank,held_at_launch=True,
-            completed_months=row.completed_months,points=points,verified_active=True,
+        retro=_retroactive_evidence(db,did,config,ca if row.prestige_wom_id==snapshot.primary_wom_ids.get(did) else None)
+        transition=preview_migration_placement(row.completed_months,
+            retro["approved_cp"]+retro["projected_unawarded_cp"],verified_active=True,
             ca_tier=ca,raid_kc=kc,config=config)
+        transition.update({"retroactive_evidence":retro,"final_placement_ready":False})
         index=ranks.index(row.current_rank)
         # Check the next gate only: do not bypass intervening approval levels.
         next_gate=None
@@ -137,7 +167,8 @@ def _simulate_launch(reports,snapshot,evidence,now,eligible,db):
                         "launch_transition":transition,"next_gate":next_gate,"skills":skill_previews})
     summary={"eligible":len(eligible),"members":len(snapshot.active_members),"trials":len(snapshot.active_trials),
              "missing_evidence":sum(r["status"].startswith("missing") for r in results),
-             "proposed_launch_caps":sum(r.get("launch_transition",{}).get("status")=="launch_cap" for r in results),
+             "migration_evidence_incomplete":sum(r["membership"]=="member" for r in results),
+             "migration_candidate_distribution":{rank:sum(r.get("launch_transition",{}).get("starting_rank")==rank for r in results) for rank in ranks},
              "next_gate_ready":sum((r.get("next_gate") or {}).get("status") in ("eligible_preview","review_required") for r in results),
              "trial_review_ready":sum(r.get("trial",{}).get("status")=="review_required" for r in results),
              "expired_trial_reviews":sum(r["status"]=="trial_deadline_review" for r in results)}
@@ -195,7 +226,7 @@ async def simulate_with_diary(reports,snapshot,diary_cog,*,now=None):
 
 
 def compare_grandfathering(launch_preview):
-    """Compare two unresolved launch policies on the same completed preview.
+    """Compare two superseded launch scenarios on the same completed preview.
 
     Retain actual membership ranks versus the existing draft Inquisitor cap.
     Never infer missing roles, promote a trial, assign points or authorize edits.
