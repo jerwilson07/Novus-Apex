@@ -58,7 +58,13 @@ class CatalogueReconciliationTests(unittest.TestCase):
         rewards={r["reward"]:r for r in proposal["fixed_rewards"]}
         self.assertEqual(rewards["Masori crafting kit"]["proposed_points"],50)
         self.assertNotIn("Ava’s assembler ornament kit",rewards)
-        self.assertEqual(set(proposal["unconfigured_fixed_rewards"]),{"Ava’s assembler ornament kit","Fortified ward kit","Zulrah mutagen"})
+        self.assertEqual(set(proposal["unconfigured_fixed_rewards"]),{"Ava’s assembler ornament kit","Zulrah mutagen"})
+        self.assertEqual(rewards["Menaphite ornament kit"]["proposed_points"],50)
+        self.assertTrue(rewards["Menaphite ornament kit"]["proposed_retroactive"])
+        self.assertNotIn("Fortified ward kit",rewards)
+        from contributions_ranking_preview import preview_fixed_reward
+        self.assertEqual(preview_fixed_reward("menaphite ornament kit",historical=True,verified_active=True,verified_evidence=True),{"status":"preview","points":50})
+        self.assertEqual(preview_fixed_reward("menaphite ornament kit",verified_active=True,verified_evidence=True,prior_item_award=True)["status"],"duplicate")
         self.assertEqual(rewards["Master CA"]["proposed_points"],500)
         self.assertEqual(rewards["Grandmaster CA"]["proposed_points"],1000)
         self.assertEqual(rewards["Jal-rek Jad (Jad transmog)"]["proposed_points"],50)
