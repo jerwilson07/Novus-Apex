@@ -81,7 +81,7 @@ class ContributionReports:
             raise ValueError("Invalid net trial CP")
         return points
 
-    def trial_notice_snapshot(self, discord_id, snapshot, *, episode_id, now=None):
+    def trial_notice_snapshot(self, discord_id, snapshot, *, episode_id, now=None, review_deadline=None):
         """Read-only projection for the existing Sync pathway completion notice.
 
         The caller supplies a fresh authenticated rank snapshot, not a member's
@@ -89,19 +89,25 @@ class ContributionReports:
         """
         now=utc(now or datetime.now(timezone.utc))
         with self.ledger.transaction() as db:
-            return self._trial_notice_snapshot(db,discord_id,snapshot,episode_id=episode_id,now=now)
+            return self._trial_notice_snapshot(db,discord_id,snapshot,episode_id=episode_id,now=now,review_deadline=review_deadline)
 
-    def _trial_notice_snapshot(self, db, discord_id, snapshot, *, episode_id, now):
+    def _trial_notice_snapshot(self, db, discord_id, snapshot, *, episode_id, now, review_deadline=None):
         if not positive_int(episode_id) or discord_id not in self._eligible(snapshot,now):
             raise ValueError("Current eligible trial episode required")
         evidence=(snapshot.rank_evidence or {}).get(discord_id,{})
-        if evidence.get("trial_episode_id")!=episode_id:
-            raise ValueError("Trial episode mismatch")
         if discord_id not in snapshot.active_trials:
             raise PermissionError("Current verified trial required")
-        start,end=utc(evidence.get("trial_started_at")),utc(evidence.get("trial_deadline"))
-        if not start<=now<end:
-            raise ValueError("Current trial window unavailable or expired")
+        # A staff review must explicitly identify the exact expired deadline.
+        # It can never satisfy a current-window graduation projection.
+        prefix="trial_" if review_deadline is None else "trial_review_"
+        if evidence.get(prefix+"episode_id")!=episode_id:
+            raise ValueError("Trial episode mismatch")
+        start,end=utc(evidence.get(prefix+"started_at")),utc(evidence.get(prefix+"deadline"))
+        if review_deadline is None:
+            if not start<=now<end:
+                raise ValueError("Current trial window unavailable or expired")
+        elif not positive_int(review_deadline) or not start<end<=now or int(end.timestamp())!=review_deadline:
+            raise ValueError("Exact expired trial review deadline required")
         # Both balances must come from one SQLite read snapshot. A concurrent
         # staff approval/reversal cannot leave a mixed-generation projection.
         row=db.execute("""SELECT COALESCE(SUM(p.direction*p.points),0) AS lifetime,
@@ -123,7 +129,7 @@ class ContributionReports:
             raise ValueError("Inconsistent trial CP projection")
         return {"guild_id":GUILD_ID,"discord_id":discord_id,"episode_id":episode_id,
                 "observed_at":int(now.timestamp()),"membership_observed_at":snapshot.generated_at,
-                "deadline":int(evidence["trial_deadline"].timestamp()),
+                "deadline":int(end.timestamp()),
                 "trial_points":points,"lifetime_points":lifetime,"required_trial_points":required}
 
     def profile(self, discord_id, snapshot, *, now=None, rank=None, completed_months=None,

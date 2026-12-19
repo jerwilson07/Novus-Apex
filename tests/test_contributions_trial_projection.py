@@ -100,3 +100,27 @@ class ProjectionTests(unittest.IsolatedAsyncioTestCase):
                 response=await client.post(PATH,json=payload,headers=headers)
                 self.assertEqual(response.status,503)
             self.assertEqual(path.read_bytes(),before)
+
+            # At the exact expired deadline, the ordinary endpoint remains
+            # unavailable. Only explicit, matching review mode can read CP.
+            row=doc["rank_evidence"][0]
+            row.pop("trial_episode_id")
+            row.pop("trial_started_at")
+            row.pop("trial_deadline")
+            row.update(trial_review_episode_id=7,
+                trial_review_started_at=(now-timedelta(days=7)).isoformat(),
+                trial_review_deadline=(now-timedelta(seconds=1)).isoformat())
+            server=TrialProjection(Obj(),ContributionReports(ReadOnlyLedger(path)),Mock(),"a"*64,8096)
+            server.snapshot=MembershipSnapshot(doc,now=int(now.timestamp()))
+            async with TestClient(TestServer(server.application())) as client:
+                response=await client.post(PATH,json=payload,headers=headers)
+                self.assertEqual(response.status,503)
+                deadline=int((now-timedelta(seconds=1)).timestamp())
+                response=await client.post(PATH,json=dict(payload,review_deadline=deadline),headers=headers)
+                self.assertEqual(response.status,200)
+                data=await response.json()
+                self.assertEqual(data["trial_points"],0) # All fixture awards occurred after deadline.
+                self.assertEqual(data["lifetime_points"],350)
+                response=await client.post(PATH,json=dict(payload,review_deadline=deadline+1),headers=headers)
+                self.assertEqual(response.status,503)
+            self.assertEqual(path.read_bytes(),before)

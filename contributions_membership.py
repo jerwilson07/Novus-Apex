@@ -102,9 +102,10 @@ class MembershipSnapshot:
             parsed={}
             trial_episodes=set()
             window_fields={"trial_episode_id","trial_started_at","trial_deadline"}
+            review_fields={"trial_review_episode_id","trial_review_started_at","trial_review_deadline"}
             for row in rows:
                 required={"discord_id","current_rank","completed_months","held_skill_ranks"}
-                optional={"trial_completed_months","trial_pathway","trial_pathway_completed","ca_tier","prestige_wom_id","raid_kc"} | window_fields | {"effective_tenure_date"}
+                optional={"trial_completed_months","trial_pathway","trial_pathway_completed","ca_tier","prestige_wom_id","raid_kc"} | window_fields | review_fields | {"effective_tenure_date"}
                 if not isinstance(row,dict) or not required<=set(row) or not set(row)<=required|optional:
                     raise ValueError("Invalid rank evidence row")
                 did,rank,months,held=(row[k] for k in ("discord_id","current_rank","completed_months","held_skill_ranks"))
@@ -151,6 +152,22 @@ class MembershipSnapshot:
                     trial_episodes.add(row["trial_episode_id"])
                     window={"trial_episode_id":row["trial_episode_id"],
                             "trial_started_at":start,"trial_deadline":deadline}
+                if review_fields & row.keys():
+                    if (has_window or not review_fields<=row.keys() or did not in self.active_trials
+                            or pathway is None or not positive_int(row["trial_review_episode_id"])
+                            or row["trial_review_episode_id"] in trial_episodes):
+                        raise ValueError("Invalid or ambiguous expired trial review window")
+                    try:
+                        start=utc(datetime.fromisoformat(row["trial_review_started_at"]))
+                        deadline=utc(datetime.fromisoformat(row["trial_review_deadline"]))
+                        generated=datetime.fromtimestamp(document["generated_at"],timezone.utc)
+                        if not start<deadline<=generated:
+                            raise ValueError("Trial review window not expired")
+                    except (TypeError,ValueError,OverflowError,OSError):
+                        raise ValueError("Invalid expired trial review timestamps") from None
+                    trial_episodes.add(row["trial_review_episode_id"])
+                    window={"trial_review_episode_id":row["trial_review_episode_id"],
+                            "trial_review_started_at":start,"trial_review_deadline":deadline}
                 if completed is not None and (completed is not True or pathway is None or (trial_months is None and not has_window)):
                     raise ValueError("Unverified trial completion")
                 tier=row.get("ca_tier")

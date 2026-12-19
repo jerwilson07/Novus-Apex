@@ -68,7 +68,7 @@ class TrialProjection:
             raise web.HTTPBadRequest()
         try:
             body=await asyncio.wait_for(request.json(loads=lambda raw:json.loads(raw,object_pairs_hook=unique_fields)),timeout=1.5)
-            if not isinstance(body,dict) or set(body)!={"discord_id","episode_id"} or not all(positive_int(v) for v in body.values()):
+            if not isinstance(body,dict) or set(body) not in ({"discord_id","episode_id"},{"discord_id","episode_id","review_deadline"}) or not all(positive_int(v) for v in body.values()):
                 raise ValueError("Invalid projection request")
         except (ValueError,TypeError,TimeoutError):
             raise web.HTTPBadRequest() from None
@@ -78,8 +78,11 @@ class TrialProjection:
             raise web.HTTPServiceUnavailable()
         async with self.read_lock:
             try:
+                options={"episode_id":body["episode_id"]}
+                if "review_deadline" in body:
+                    options["review_deadline"]=body["review_deadline"]
                 result=await asyncio.to_thread(self.reports.trial_notice_snapshot,
-                    body["discord_id"],self.snapshot,episode_id=body["episode_id"])
+                    body["discord_id"],self.snapshot,**options)
             except (ValueError,PermissionError,sqlite3.Error):
                 raise web.HTTPServiceUnavailable() from None
         return web.json_response(result,headers={"Cache-Control":"no-store"})
