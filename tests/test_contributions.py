@@ -347,21 +347,20 @@ class RankingSystemTests(unittest.TestCase):
         raids["cox_cm"]=24
         self.assertEqual(preview_rank("templar",18,8000,verified_active=True,ca_tier="master",raid_kc=raids,config=c)["status"],"not_eligible")
 
-    def test_launch_membership_cap_and_ca_exceptions(self):
+    def test_launch_membership_reset_and_held_skill_preservation(self):
         from contributions_ranking_preview import preview_rank_transition
         active={"held_at_launch":True,"verified_active":True}
-        for rank in ("squire","duellist","inquisitor"):
+        for rank in ("squire","duellist","inquisitor","expert","knight","paladin","templar","sovereign","ascendant"):
+            self.assertEqual(preview_rank_transition(rank,**active),{"status":"migration_evidence_required"})
+        for rank in ("challenger","vanguard","paragon","master","grandmaster"):
             self.assertEqual(preview_rank_transition(rank,**active),{"status":"grandfathered","starting_rank":rank})
-        for rank in ("expert","knight","paladin","templar","sovereign","ascendant"):
-            self.assertEqual(preview_rank_transition(rank,**active),{"status":"launch_cap","starting_rank":"inquisitor"})
-        for rank in ("challenger","vanguard","paragon"):
-            self.assertEqual(preview_rank_transition(rank,**active)["status"],"grandfathered")
+        unheld={"held_at_launch":False,"verified_active":True}
         for rank,points in (("master",2000),("grandmaster",3500)):
-            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points-1,achievement_verified=True,**active)["status"],"not_eligible")
-            self.assertEqual(preview_rank_transition(rank,completed_months=2,points=points,achievement_verified=True,**active)["status"],"not_eligible")
-            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points,achievement_verified=False,**active)["status"],"not_eligible")
-            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points,achievement_verified=True,**active)["status"],"review_required")
-            self.assertEqual(preview_rank_transition(rank,**active)["status"],"pending_policy_or_evidence")
+            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points-1,achievement_verified=True,**unheld)["status"],"not_eligible")
+            self.assertEqual(preview_rank_transition(rank,completed_months=2,points=points,achievement_verified=True,**unheld)["status"],"not_eligible")
+            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points,achievement_verified=False,**unheld)["status"],"not_eligible")
+            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points,achievement_verified=True,**unheld)["status"],"review_required")
+            self.assertEqual(preview_rank_transition(rank,**unheld)["status"],"pending_policy_or_evidence")
         self.assertEqual(preview_rank_transition("inquisitor",held_at_launch=True)["status"],"pending_policy_or_evidence")
 
     def test_fixed_achievement_transition(self):
