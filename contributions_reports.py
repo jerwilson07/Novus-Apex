@@ -58,24 +58,27 @@ class ContributionReports:
         acquisition dates; retrospective or first-observed dates alone do not qualify.
         """
         now=utc(now or datetime.now(timezone.utc))
+        with self.ledger.transaction() as db:
+            return self._trial_window_points(db,discord_id,snapshot,started_at=started_at,deadline=deadline,now=now)
+
+    def _trial_window_points(self,db,discord_id,snapshot,*,started_at,deadline,now):
         if (not positive_int(discord_id) or discord_id not in self._eligible(snapshot,now)
                 or discord_id not in snapshot.active_trials):
             raise PermissionError("Current verified trial required")
         start,end=utc(started_at),utc(deadline)
         if not start<=now<end:
             raise ValueError("Current trial window unavailable or expired")
-        with self.ledger.transaction() as db:
-            row=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS points
-                FROM reviewed_current_points AS p WHERE discord_id=? AND occurred_at>=?
-                AND occurred_at<? AND occurred_at<=?
-                AND p.retained_pre_reset=0 AND p.category <> 'cosmetics'
-                AND (p.category <> 'progression' OR EXISTS (
-                    SELECT 1 FROM reviewed_unlock_acquisitions AS u
-                    JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
-                    WHERE u.event_key=p.event_key AND u.revision=p.revision
-                    AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
-                ))""",
-                (discord_id,stamp(start),stamp(end),stamp(now))).fetchone()
+        row=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS points
+            FROM reviewed_current_points AS p WHERE discord_id=? AND occurred_at>=?
+            AND occurred_at<? AND occurred_at<=?
+            AND p.retained_pre_reset=0 AND p.category <> 'cosmetics'
+            AND (p.category <> 'progression' OR EXISTS (
+                SELECT 1 FROM reviewed_unlock_acquisitions AS u
+                JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
+                WHERE u.event_key=p.event_key AND u.revision=p.revision
+                AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
+            ))""",
+            (discord_id,stamp(start),stamp(end),stamp(now))).fetchone()
         points=row["points"]
         if type(points) is not int or points<0:
             raise ValueError("Invalid net trial CP")
@@ -178,7 +181,7 @@ class ContributionReports:
                 profile["tenure_extra_days"]=days
             else:
                 effective_date=None
-        start=row.get("trial_started_at") if trial else None
+        start=(row.get("trial_started_at") or row.get("trial_review_started_at")) if trial else None
         earliest=now-timedelta(days=28)
         if trial and start is not None:
             earliest=max(earliest,start)
@@ -212,15 +215,29 @@ class ContributionReports:
             profile["trial_days"]=(now-start).days if start is not None else None
             profile["trial_pathway"]=row.get("trial_pathway")
             profile["trial_pathway_completed"]=row.get("trial_pathway_completed") is True
-            profile["trial_deadline"]=row.get("trial_deadline")
+            review_episode=row.get("trial_review_episode_id")
+            profile["trial_deadline"]=row.get("trial_review_deadline") if review_episode is not None else row.get("trial_deadline")
+            expired=profile["trial_deadline"] is not None and profile["trial_deadline"]<=now
+            profile["trial_deadline_expired"]=expired
             profile["trial_progress"]=None
             if row.get("trial_episode_id") is not None:
                 try:
                     profile["trial_progress"]=self._trial_notice_snapshot(db,discord_id,snapshot,episode_id=row["trial_episode_id"],now=now)
                 except (ValueError,PermissionError):
                     pass
+            elif review_episode is not None:
+                try:
+                    deadline=int(profile["trial_deadline"].timestamp())
+                    profile["trial_progress"]=self._trial_notice_snapshot(db,discord_id,snapshot,
+                        episode_id=row["trial_review_episode_id"],now=now,review_deadline=deadline)
+                except (ValueError,PermissionError,AttributeError):
+                    pass
             progress=profile["trial_progress"]
-            if progress is None:
+            if expired:
+                # Historic-window balance is evidence for staff, not active
+                # promotion eligibility or a forecast after trial expiry.
+                estimate="Trial deadline passed; staff review required"
+            elif progress is None:
                 estimate="Trial CP awaiting verification"
             elif not profile["trial_pathway_completed"]:
                 estimate="Pending pathway completion"
@@ -297,3 +314,4 @@ class ContributionReports:
                            "membership":"trial" if did in snapshot.active_trials else "member"})
             previous=points
         return {"period":period,"as_of":stamp(now),"eligible_count":len(eligible),"entries":result}
+

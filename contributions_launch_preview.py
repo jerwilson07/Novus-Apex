@@ -28,6 +28,9 @@ class MemberRankEvidence:
     trial_started_at: datetime | None = None
     trial_deadline: datetime | None = None
     effective_tenure_date: object | None = None
+    trial_review_episode_id: int | None = None
+    trial_review_started_at: datetime | None = None
+    trial_review_deadline: datetime | None = None
 
 def simulate_launch(reports,snapshot,evidence,*,now=None):
     """Preview the Council draft for current eligible identities, without mutation.
@@ -39,7 +42,13 @@ def simulate_launch(reports,snapshot,evidence,*,now=None):
         raise TypeError("Verified reports and membership required")
     now=utc(now or datetime.now(timezone.utc))
     eligible=reports._eligible(snapshot,now)
-    totals=reports._totals(now)
+    # A cohort must use one ledger read snapshot for totals and all trial
+    # balances; concurrent approvals cannot produce mixed-generation output.
+    with reports.ledger.transaction() as db:
+        return _simulate_launch(reports,snapshot,evidence,now,eligible,db)
+
+def _simulate_launch(reports,snapshot,evidence,now,eligible,db):
+    totals=reports._totals(now,db=db)
     if not isinstance(evidence,(list,tuple)):
         raise ValueError("Member evidence sequence required")
     by_id={}
@@ -62,12 +71,29 @@ def simulate_launch(reports,snapshot,evidence,*,now=None):
             results.append({**base,"status":"missing_evidence"})
             continue
         if trial:
+            if row.trial_review_episode_id is not None:
+                try:
+                    deadline=utc(row.trial_review_deadline)
+                    projection=reports._trial_notice_snapshot(db,did,snapshot,
+                        episode_id=row.trial_review_episode_id,now=now,review_deadline=int(deadline.timestamp()))
+                except (TypeError,ValueError,PermissionError,AttributeError):
+                    results.append({**base,"status":"missing_trial_window"})
+                    continue
+                # Expired Sync rows intentionally omit verified pathway
+                # completion. Never infer it or flag this trial as ready.
+                results.append({**base,"status":"trial_deadline_review","trial_pathway":row.trial_pathway,
+                    "pathway_completed":None,"trial":{"status":"deadline_review_required",
+                        "trial_points":projection["trial_points"],
+                        "required_trial_points":projection["required_trial_points"],
+                        "points_remaining":max(0,projection["required_trial_points"]-projection["trial_points"]),
+                        "staff_approval_required":True}})
+                continue
             if row.trial_pathway not in config["trial_membership"]["eligible_pathways"] or type(row.trial_pathway_completed) is not bool:
                 results.append({**base,"status":"missing_trial_evidence","completed_months":row.completed_months,
                                 "trial_pathway":row.trial_pathway,"pathway_completed":row.trial_pathway_completed})
                 continue
             try:
-                trial_points=reports.trial_window_points(did,snapshot,started_at=row.trial_started_at,
+                trial_points=reports._trial_window_points(db,did,snapshot,started_at=row.trial_started_at,
                     deadline=row.trial_deadline,now=now)
             except (TypeError,ValueError):
                 results.append({**base,"status":"missing_trial_window","completed_months":row.completed_months,
@@ -113,7 +139,8 @@ def simulate_launch(reports,snapshot,evidence,*,now=None):
              "missing_evidence":sum(r["status"].startswith("missing") for r in results),
              "proposed_launch_caps":sum(r.get("launch_transition",{}).get("status")=="launch_cap" for r in results),
              "next_gate_ready":sum((r.get("next_gate") or {}).get("status") in ("eligible_preview","review_required") for r in results),
-             "trial_review_ready":sum(r.get("trial",{}).get("status")=="review_required" for r in results)}
+             "trial_review_ready":sum(r.get("trial",{}).get("status")=="review_required" for r in results),
+             "expired_trial_reviews":sum(r["status"]=="trial_deadline_review" for r in results)}
     return {"policy_version":config["version"],"approved":False,"summary":summary,"members":results}
 
 
@@ -220,3 +247,4 @@ def compare_grandfathering(launch_preview):
             "retain_current_distribution":{r:retained[r] for r in ranks},
             "draft_cap_distribution":{r:limited[r] for r in ranks}},
         "private_member_comparison":rows,"authorized_role_changes":[]}
+

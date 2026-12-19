@@ -90,13 +90,14 @@ def rank_embed(profile,*,avatar_url=None):
         if deadline is not None:
             from contributions_tenure_dates import local_date
             day=local_date(deadline)
-            lines.append(f"Deadline: {day:%b} {day.day}, {day.year}")
+            deadline_label="Deadline passed" if profile.get("trial_deadline_expired") else "Deadline"
+            lines.append(f"{deadline_label}: {day:%b} {day.day}, {day.year}")
         lines.append("-# Retroactive credit is lifetime CP only.")
         embed.add_field(name="Next Rank • Full Membership",value=rank_label("duellist")+"\n"+"\n".join(lines),inline=False)
         outstanding=[]
         if not profile.get("trial_pathway_completed"):
             outstanding.append("• Assigned trial pathway completion" if pathway else "• Trial pathway verification")
-        outstanding.append("• Staff approval")
+        outstanding.append("• Staff deadline review" if profile.get("trial_deadline_expired") else "• Staff approval")
         embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding),inline=False)
     else:
         progress=profile.get("rank_progress") or {}
@@ -251,3 +252,4 @@ def configured_report_commands(guild_id,environ=None):
         async with lock:
             return await asyncio.to_thread(fetch_apex_rank_https,url,token,expected_host=host)
     return ReportCommands(reports,load)
+

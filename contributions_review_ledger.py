@@ -31,10 +31,49 @@ def allocation(awards):
         raise ValueError("Invalid recipient or points")
     return json.dumps(sorted(awards.items()),separators=(",",":"))
 
+# This view is a versioned part of the balance policy. CREATE VIEW IF NOT
+# EXISTS alone would silently leave stale reset rules in a migrated database.
+CURRENT_POINTS_VIEW_SQL = """CREATE VIEW IF NOT EXISTS reviewed_current_points AS
+                SELECT p.*, CASE WHEN r.cutoff IS NOT NULL AND p.occurred_at<r.cutoff
+                    THEN 1 ELSE 0 END AS retained_pre_reset
+                FROM reviewed_points p
+                LEFT JOIN (SELECT discord_id, MAX(rejoined_at) AS cutoff
+                    FROM reviewed_rejoin_episodes WHERE resets=1 GROUP BY discord_id) r
+                    ON r.discord_id=p.discord_id
+                WHERE r.cutoff IS NULL OR p.occurred_at>=r.cutoff OR p.category='cosmetics'
+                    OR (p.category='progression' AND p.event_key IN (
+                              'achievement:infernal_cape:' || p.discord_id,
+                              'achievement:dizanas_quiver:' || p.discord_id,
+                              'achievement:fang_ornament_kit:' || p.discord_id,
+                              'achievement:blorva:' || p.discord_id,
+                              'achievement:radiant_oathplate:' || p.discord_id,
+                              'achievement:master_ca:' || p.discord_id,
+                              'achievement:grandmaster_ca:' || p.discord_id,
+                              'achievement:masori_crafting_kit:' || p.discord_id,
+                              'achievement:menaphite_ornament_kit:' || p.discord_id,
+                              'achievement:ancient_remnant:' || p.discord_id,
+                              'achievement:remnant_of_akkha:' || p.discord_id,
+                              'achievement:remnant_of_ba-ba:' || p.discord_id,
+                              'achievement:remnant_of_kephri:' || p.discord_id,
+                              'achievement:remnant_of_zebak:' || p.discord_id,
+                              'achievement:jalrek-jad:' || p.discord_id
+                    ))"""
+
+def current_points_view_matches(db):
+    row=db.execute("SELECT sql FROM sqlite_master WHERE type='view' AND name='reviewed_current_points'").fetchone()
+    if row is None or not isinstance(row[0],str):
+        return False
+    def canonical(sql):
+        return " ".join(sql.replace("CREATE VIEW IF NOT EXISTS ","CREATE VIEW ",1).split()).rstrip(";")
+    return canonical(row[0])==canonical(CURRENT_POINTS_VIEW_SQL)
+
 class ReviewLedger:
     def __init__(self,path):
         self.path=str(path)
         with self.transaction() as db:
+            if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reviewed_points'").fetchone()
+                    and not current_points_view_matches(db)):
+                raise ValueError("Legacy current CP view requires migration reconciliation")
             db.execute("""CREATE TABLE IF NOT EXISTS reviewed_submissions (
                 event_key TEXT PRIMARY KEY, submitter INTEGER NOT NULL,
                 category TEXT NOT NULL, occurred_at TEXT NOT NULL,
@@ -84,31 +123,9 @@ class ReviewLedger:
             # Explicit permanent achievement event keys, not all progression awards.
             # Approved cosmetic-category ledger entries are one-time kits/upgrades.
             # Reversals keep the original occurrence date and are filtered identically.
-            db.execute("""CREATE VIEW IF NOT EXISTS reviewed_current_points AS
-                SELECT p.*, CASE WHEN r.cutoff IS NOT NULL AND p.occurred_at<r.cutoff
-                    THEN 1 ELSE 0 END AS retained_pre_reset
-                FROM reviewed_points p
-                LEFT JOIN (SELECT discord_id, MAX(rejoined_at) AS cutoff
-                    FROM reviewed_rejoin_episodes WHERE resets=1 GROUP BY discord_id) r
-                    ON r.discord_id=p.discord_id
-                WHERE r.cutoff IS NULL OR p.occurred_at>=r.cutoff OR p.category='cosmetics'
-                    OR (p.category='progression' AND p.event_key IN (
-                              'achievement:infernal_cape:' || p.discord_id,
-                              'achievement:dizanas_quiver:' || p.discord_id,
-                              'achievement:fang_ornament_kit:' || p.discord_id,
-                              'achievement:blorva:' || p.discord_id,
-                              'achievement:radiant_oathplate:' || p.discord_id,
-                              'achievement:master_ca:' || p.discord_id,
-                              'achievement:grandmaster_ca:' || p.discord_id,
-                              'achievement:masori_crafting_kit:' || p.discord_id,
-                              'achievement:menaphite_ornament_kit:' || p.discord_id,
-                              'achievement:ancient_remnant:' || p.discord_id,
-                              'achievement:remnant_of_akkha:' || p.discord_id,
-                              'achievement:remnant_of_ba-ba:' || p.discord_id,
-                              'achievement:remnant_of_kephri:' || p.discord_id,
-                              'achievement:remnant_of_zebak:' || p.discord_id,
-                              'achievement:jalrek-jad:' || p.discord_id
-                    ))""")
+            db.execute(CURRENT_POINTS_VIEW_SQL)
+            if not current_points_view_matches(db):
+                raise ValueError("Legacy current CP view requires migration reconciliation")
 
             db.execute("""CREATE TABLE IF NOT EXISTS reviewed_unlock_acquisitions (
                 event_key TEXT PRIMARY KEY REFERENCES reviewed_submissions(event_key),
@@ -584,3 +601,4 @@ class ReviewLedger:
             rows=db.execute("SELECT category,SUM(direction*points) AS points FROM reviewed_current_points WHERE discord_id=? GROUP BY category",(discord_id,)).fetchall()
         categories={r["category"]:r["points"] for r in rows}
         return {"points":sum(categories.values()),"categories":categories}
+

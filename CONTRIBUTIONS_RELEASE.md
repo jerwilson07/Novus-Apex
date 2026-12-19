@@ -356,3 +356,9 @@ Novus-Apex main `02b50aa418133c9628c816b93bf006b4c535adfa`, Dink Pilot deploymen
 - Ava’s assembler ornament kit and Zulrah mutagens: excluded from both prospective and retroactive CP at launch. Neither is a configured fixed reward.
 - Catalogue alignment: 59 unique rows and 22 fixed rewards agree with the current Council draft. Mokhaiotl cloth requires verified gauntlets and bracelet quotes, with a 50M GP floor on the derived amount. Real receipt import and independent party/encounter verification remain separate release gates.
 - Existing production CP/role/ticket behavior remains unchanged.
+
+### December 19 launch preview and migration safety audit
+
+- Authenticated expired trial-review windows no longer break the cohort preview. They are explicitly separated from current-window graduation eligibility; pathway completion is not inferred, and only approved CP earned before the exact deadline is shown for staff review. Lifetime CP remains unchanged. /rank displays the expired deadline and review requirement rather than projecting a rank-up date. Cohort totals and trial CP are read in one ledger transaction.
+- Schema preflight now requires the rejoin history table and the exact current-balance reset view. An older or missing view is not a compatible schema; both normal ledger initialization and read-only trial projection refuse incompatible existing balance views without rewriting them. A future migration requires a separately reviewed backup and reconciliation, not silent replacement.
+- Staged only. No live ledger edits, role changes, scoring activation or deploy. Existing Council grandfathering policy remains unresolved; the comparison remains read-only.

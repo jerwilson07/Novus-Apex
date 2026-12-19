@@ -192,6 +192,49 @@ class CohortDiaryPreviewTests(unittest.IsolatedAsyncioTestCase):
 
 
 class TrialWindowTransportTests(unittest.TestCase):
+    def test_expired_trial_review_does_not_break_or_qualify_entire_cohort(self):
+        from contributions_launch_preview import simulate_sync_snapshot
+        from datetime import timedelta
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger=ReviewLedger(Path(tmp)/"trial.sqlite3")
+            reports=ContributionReports(ledger)
+            now=datetime(2026,12,19,14,tzinfo=timezone.utc)
+            start=now-timedelta(days=15)
+            deadline=now-timedelta(days=1)
+            for key,at,points in (("before",deadline-timedelta(seconds=1),299),
+                                  ("after",deadline,100)):
+                ledger.submit(key,20,"drops",at,{20:points},"test-policy","fixture")
+                ledger.decide(key,"approve:"+key,99,"approve",1,staff_ids={99},
+                    active_recipient_ids={20},approved_policy_versions={"test-policy"})
+            doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+                 "generated_at":int(now.timestamp()),"complete":True,
+                 "roster":[{"wom_id":1,"rsn":"Main"},{"wom_id":2,"rsn":"Trial"}],
+                 "links":[{"wom_id":1,"discord_id":10,"primary":True},{"wom_id":2,"discord_id":20,"primary":True}],
+                 "active_discord_ids":[10],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+                 "rank_evidence":[{"discord_id":10,"current_rank":"duellist","completed_months":3,"held_skill_ranks":[]},
+                    {"discord_id":20,"current_rank":None,"completed_months":None,"held_skill_ranks":[],
+                     "trial_pathway":"raid_trial","trial_review_episode_id":7,
+                     "trial_review_started_at":start.isoformat(),"trial_review_deadline":deadline.isoformat()}]}
+            snap=MembershipSnapshot(doc,now=int(now.timestamp()))
+            result=simulate_sync_snapshot(reports,snap,now=now)
+            member,trial=result["members"]
+            self.assertEqual(member["status"],"member_preview")
+            self.assertEqual(trial["status"],"trial_deadline_review")
+            self.assertEqual(trial["trial"]["status"],"deadline_review_required")
+            self.assertEqual(trial["trial"]["trial_points"],299)
+            self.assertEqual(trial["reviewed_cp"],399)
+            self.assertIsNone(trial["pathway_completed"])
+            self.assertEqual(result["summary"]["expired_trial_reviews"],1)
+            self.assertEqual(result["summary"]["trial_review_ready"],0)
+            self.assertEqual(trial["authorized_role_changes"],[])
+            profile=reports.rank_profile(20,snap,now=now)
+            self.assertEqual(profile["trial_progress"]["trial_points"],299)
+            self.assertEqual(profile["trial_deadline"],deadline)
+            self.assertTrue(profile["trial_deadline_expired"])
+            self.assertIsNone(profile["estimated_eligibility_on"])
+            self.assertIn("staff review required",profile["promotion_estimate"])
+            self.assertEqual(ledger.totals(20)["points"],399)
+
     def test_authenticated_window_supplies_current_episode_to_preview(self):
         from contributions_launch_preview import simulate_sync_snapshot
         tmp=tempfile.TemporaryDirectory()
@@ -258,3 +301,4 @@ class GrandfatheringComparisonTests(LaunchPreviewTests):
         preview["members"][0]["authorized_role_changes"]=["inquisitor"]
         with self.assertRaises(ValueError):
             compare_grandfathering(preview)
+

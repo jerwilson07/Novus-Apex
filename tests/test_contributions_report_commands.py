@@ -78,6 +78,14 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("250/300",fields["Next Rank • Full Membership"])
         self.assertIn("50 CP remaining",fields["Next Rank • Full Membership"])
         self.assertIn("650 CP",fields["Clan Points"])
+        from datetime import datetime,timezone
+        expired=dict(trial,trial_deadline=datetime(2026,12,18,18,tzinfo=timezone.utc),
+            trial_deadline_expired=True,trial_pathway_completed=False,estimated_eligibility_on=None,
+            promotion_estimate="Trial deadline passed; staff review required")
+        fields={f.name:f.value for f in rank_embed(expired).fields}
+        self.assertIn("Deadline passed",fields["Next Rank • Full Membership"])
+        self.assertIn("Staff deadline review",fields["Outstanding Requirements"])
+        self.assertIn("staff review required",fields["Estimated Rank Up"])
 
     async def test_rank_rejects_foreign_guild_privately(self):
         reports=ContributionReports.__new__(ContributionReports)
@@ -121,3 +129,4 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     configured_report_commands(GUILD_ID,env)
             ledger.assert_not_called()
+

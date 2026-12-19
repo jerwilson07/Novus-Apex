@@ -11,7 +11,7 @@ from aiohttp import web
 from contributions_membership import fetch_apex_rank_https
 from contributions_policy import positive_int
 from contributions_reports import ContributionReports
-from contributions_review_ledger import ReviewLedger
+from contributions_review_ledger import ReviewLedger, current_points_view_matches
 
 PATH="/contributions/trial-projection"
 
@@ -29,6 +29,9 @@ class ReadOnlyLedger(ReviewLedger):
         if not p.is_file() or p.is_symlink():
             raise ValueError("Existing CP ledger required")
         self.path=str(p.resolve())
+        with self.transaction() as db:
+            if not current_points_view_matches(db):
+                raise ValueError("Legacy current CP view requires migration reconciliation")
 
     @contextmanager
     def transaction(self):
@@ -132,3 +135,4 @@ def configured_projection(bot,environ=None):
     ledger=ReadOnlyLedger(root/"clan_points"/"review.sqlite3")
     return TrialProjection(bot,ContributionReports(ledger),
         lambda:fetch_apex_rank_https(url,source_token,expected_host=host),token,port)
+
