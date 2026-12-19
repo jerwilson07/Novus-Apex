@@ -62,8 +62,9 @@ class ProjectionTests(unittest.IsolatedAsyncioTestCase):
             path=Path(directory)/"review.sqlite3"
             ledger=ReviewLedger(path)
             now=datetime.now(timezone.utc).replace(microsecond=0)
-            for key,category,points in (("cape","cosmetics",100),("drop","drops",250)):
-                ledger.submit(key,20,category,now,{20:points},"test-policy","fixture")
+            for key,category,points,occurred in (("cape","cosmetics",100,now-timedelta(seconds=2)),
+                    ("drop","drops",250,now),("earlier","drops",299,now-timedelta(seconds=2))):
+                ledger.submit(key,20,category,occurred,{20:points},"test-policy","fixture")
                 ledger.decide(key,"approve:"+key,99,"approve",1,staff_ids={99},
                     active_recipient_ids={20},approved_policy_versions={"test-policy"})
             doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
@@ -86,7 +87,7 @@ class ProjectionTests(unittest.IsolatedAsyncioTestCase):
                 response=await client.post(PATH,json=payload,headers=headers)
                 self.assertEqual(response.status,200)
                 data=await response.json()
-                self.assertEqual((data["trial_points"],data["lifetime_points"]),(250,350))
+                self.assertEqual((data["trial_points"],data["lifetime_points"]),(549,649))
                 response=await client.post(PATH,json=dict(payload,episode_id=8),headers=headers)
                 self.assertEqual(response.status,503)
                 response=await client.post(PATH,data='{"discord_id":20,"episode_id":8,"episode_id":7}',
@@ -119,8 +120,8 @@ class ProjectionTests(unittest.IsolatedAsyncioTestCase):
                 response=await client.post(PATH,json=dict(payload,review_deadline=deadline),headers=headers)
                 self.assertEqual(response.status,200)
                 data=await response.json()
-                self.assertEqual(data["trial_points"],0) # All fixture awards occurred after deadline.
-                self.assertEqual(data["lifetime_points"],350)
+                self.assertEqual(data["trial_points"],299) # Excludes later drop and earlier cosmetic.
+                self.assertEqual(data["lifetime_points"],649)
                 response=await client.post(PATH,json=dict(payload,review_deadline=deadline+1),headers=headers)
                 self.assertEqual(response.status,503)
             self.assertEqual(path.read_bytes(),before)

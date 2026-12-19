@@ -153,7 +153,7 @@ class MembershipSnapshot:
                     window={"trial_episode_id":row["trial_episode_id"],
                             "trial_started_at":start,"trial_deadline":deadline}
                 if review_fields & row.keys():
-                    if (has_window or not review_fields<=row.keys() or did not in self.active_trials
+                    if (has_window or completed is not None or not review_fields<=row.keys() or did not in self.active_trials
                             or pathway is None or not positive_int(row["trial_review_episode_id"])
                             or row["trial_review_episode_id"] in trial_episodes):
                         raise ValueError("Invalid or ambiguous expired trial review window")
