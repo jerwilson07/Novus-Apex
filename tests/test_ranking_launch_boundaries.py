@@ -46,5 +46,33 @@ class LaunchBoundaries(unittest.TestCase):
             self.assertTrue(result["carry_approved_trial_points_to_member"])
         self.assertFalse(any(load_draft()["activation"].values()))
 
+    def test_trial_deadline_requires_staff_extension_for_cp_shortfall(self):
+        for pathway in load_draft()["trial_membership"]["eligible_pathways"]:
+            result = preview_trial_approval(pathway, 1, 299, verified_active_trial=True,
+                                            pathway_completed=True, deadline_reached=True)
+            self.assertEqual(result["status"], "staff_extension_required")
+            self.assertEqual(result["current_rank"], "squire")
+            self.assertEqual(result["points_remaining"], 1)
+            self.assertTrue(result["staff_approval_required"])
+            result = preview_trial_approval(pathway, 1, 300, verified_active_trial=True,
+                                            pathway_completed=True, deadline_reached=True)
+            self.assertEqual(result["status"], "deadline_review_required")
+            result = preview_trial_approval(pathway, 1, 300, verified_active_trial=True,
+                                            pathway_completed=True, deadline_reached=False)
+            self.assertEqual(result["status"], "review_required")
+        self.assertEqual(preview_trial_approval("raid_trial", 1, 299, pathway_completed=True,
+                                               deadline_reached=True)["status"], "pending_policy_or_evidence")
+
+    def test_unconfigured_cosmetics_explicitly_excluded(self):
+        from contributions_ranking_preview import preview_fixed_reward
+        config = load_draft()
+        for item in ("ava\'s assembler ornament kit", "zulrah mutagen"):
+            self.assertNotIn(item, config["fixed_points"])
+            self.assertNotIn(item, config["transition"]["retroactive_achievement_keys"])
+            for historical in (False, True):
+                self.assertEqual(preview_fixed_reward(item, historical=historical,
+                                                     verified_active=True, verified_evidence=True),
+                                 {"status":"excluded_by_policy","points":0})
+
 if __name__ == "__main__":
     unittest.main()

@@ -221,6 +221,8 @@ def preview_fixed_reward(item,*,historical=False,verified_active=False,
                          prior_item_award=False,config=None):
     """Offline preview; callers verify distinct drops and member-level award history."""
     config=load_draft() if config is None else validate_offline_config(config)
+    if item in config.get("excluded_fixed_rewards", ()):
+        return {"status":"excluded_by_policy","points":0}
     if item not in config["fixed_points"]:
         raise ValueError("Unknown fixed reward")
     transition=config["transition"]
@@ -331,7 +333,7 @@ def preview_member_progress(current_rank, completed_months, points, *,
 
 def preview_trial_approval(pathway, completed_months, trial_points, *,
                            verified_active_trial=False, pathway_completed=False,
-                           config=None):
+                           deadline_reached=False, config=None):
     """Offline proposal. trial_points must be net reviewed current-episode CP."""
     config=load_draft() if config is None else validate_offline_config(config)
     rule=config["trial_membership"]
@@ -347,13 +349,23 @@ def preview_trial_approval(pathway, completed_months, trial_points, *,
             or type(rule.get("graduation_cp_cost")) is not int or rule["graduation_cp_cost"]!=0
             or type(trial_points) is not int or trial_points<0
             or not positive_int(required)
-            or type(pathway_completed) is not bool):
+            or type(pathway_completed) is not bool
+            or type(deadline_reached) is not bool
+            or rule.get("deadline_policy")!="staff_approved_extension_if_pathway_complete_cp_shortfall"):
         return {"status":"pending_policy_or_evidence"}
     # Months are descriptive only. Graduation never consumes points.
     months_remaining=0
     points_remaining=max(0,required-trial_points)
     ready=not points_remaining and pathway_completed
-    return {"status":"review_required" if ready else "not_eligible",
+    # An exhausted verified window requires staff review. Do not infer an
+    # extension, promote, or remove the trial. An approved effective extension
+    # is represented by the caller as a current (not exhausted) window.
+    if deadline_reached:
+        status=("staff_extension_required" if pathway_completed and points_remaining
+                else "deadline_review_required")
+    else:
+        status="review_required" if ready else "not_eligible"
+    return {"status":status,
             "current_rank":rule["entry_rank"],"target_rank":rule["approval_rank"],
             "months_remaining":months_remaining,"points_remaining":points_remaining,
             "trial_points":trial_points,"required_trial_points":required,

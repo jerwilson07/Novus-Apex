@@ -349,3 +349,10 @@ Apex recovery runtime can import this source only with `CP_REJOIN_IMPORT_ENABLED
 ### December 18 private receipt preservation verified in production
 
 Novus-Apex main `02b50aa418133c9628c816b93bf006b4c535adfa`, Dink Pilot deployment `bb0c8430-4526-4f52-aa24-69f3c60a99fa` and Apex deployment `11fe9ef7-ae9f-409d-b522-944ef1b94451` succeeded. At 14:29:36 ET the authorized pilot runtime recorded one verified private archive, exact original screenshot bytes (1,728,084), and independently verified local SQLite backup. Receipt identity: Dec 16 18:53:11 ET, item 31109, quantity 1. Archive survives original observation expiry; the one-time capture flag was disabled for future redeploys after verification. Both copies are on the same Dink Pilot volume, not a verified cross-volume or Discord-thread backup. No public posts, CP ledger writes, ranking activation, or inferred valuation. This confirms reception and private preservation only; the durable Apex review archive transfer, proof mirror, independent event/party verification and approved Mokhaiotl valuation remain launch gates.
+
+### Owner decisions — 2026-12-18 (ET)
+
+- Completed pathway but fewer than 300 qualifying trial CP at the verified deadline: retain Squire trial status and route to staff for an approved extension. No automatic extension, removal, promotion, or loss of earned CP. Existing independently verified pathway failures remain a separate process. The inactive preview exposes this outcome; Sync’s actual extension and expiry paths must be validated before activation.
+- Ava’s assembler ornament kit and Zulrah mutagens: excluded from both prospective and retroactive CP at launch. Neither is a configured fixed reward.
+- Catalogue alignment: 59 unique rows and 22 fixed rewards agree with the current Council draft. Mokhaiotl cloth requires verified gauntlets and bracelet quotes, with a 50M GP floor on the derived amount. Real receipt import and independent party/encounter verification remain separate release gates.
+- Existing production CP/role/ticket behavior remains unchanged.

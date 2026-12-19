@@ -72,6 +72,8 @@ def load_review(path=REVIEW_PATH,*,draft=None):
             or len(set(unconfigured))!=len(unconfigured)
             or any(name.casefold().replace("’","'") in draft["fixed_points"] for name in unconfigured)):
         raise ValueError("Unconfigured reward list conflicts with bot policy")
+    if {name.casefold().replace("’","\'") for name in unconfigured} != set(draft.get("excluded_fixed_rewards", [])):
+        raise ValueError("Excluded fixed rewards are not reconciled with draft policy")
     return data
 
 
