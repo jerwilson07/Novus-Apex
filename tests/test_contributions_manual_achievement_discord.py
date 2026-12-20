@@ -1,8 +1,8 @@
 import unittest
 from types import SimpleNamespace as Obj
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, patch
 import discord
-from contributions_manual_achievement_discord import AchievementRankView,ProofModal,ReviewActions
+from contributions_manual_achievement_discord import AchievementRankView,ProofModal,ReviewActions,AchievementService
 from contributions_policy import GUILD_ID
 
 class AchievementComponentTests(unittest.IsolatedAsyncioTestCase):
@@ -29,3 +29,21 @@ class AchievementComponentTests(unittest.IsolatedAsyncioTestCase):
         interaction=Obj(user=Obj(id=99,bot=False),guild_id=GUILD_ID)
         await review.children[0].callback(interaction)
         service.decide.assert_awaited_once_with(interaction,99,'achievement:ancient_fabric:10',1,'verified')
+
+    async def test_picker_holds_claims_from_changed_primary(self):
+        service=Obj(member=AsyncMock(return_value=Obj()),claims=Obj(current=Mock()))
+        interaction=Obj(response=Obj(defer=AsyncMock()),followup=Obj(send=AsyncMock()))
+        for state in ('pending','verified','denied'):
+            with self.subTest(state=state):
+                interaction.followup.send.reset_mock()
+                service.claims.current.return_value={
+                    'ancient fabric':{'wom_id':1,'state':state,'reason':'old reason'},
+                    'radiant oathplate':None,
+                }
+                with patch('contributions_manual_achievement_discord.primary',return_value=(2,'New Primary')):
+                    await AchievementService.picker(service,interaction,10)
+                kwargs=interaction.followup.send.await_args.kwargs
+                self.assertTrue(kwargs['ephemeral'])
+                self.assertIn('Primary changed • Staff reconciliation required',kwargs['embed'].description)
+                self.assertNotIn('old reason',kwargs['embed'].description)
+                self.assertEqual([o.value for o in kwargs['view'].children[0].options],['radiant oathplate'])

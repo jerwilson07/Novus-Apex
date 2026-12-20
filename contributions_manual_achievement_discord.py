@@ -46,12 +46,16 @@ class AchievementService:
     async def picker(self,interaction,owner):
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
-            await self.member(interaction,owner)
+            snapshot=await self.member(interaction,owner)
+            wid,_=primary(snapshot,owner,int(time.time()))
             current=await asyncio.to_thread(self.claims.current,owner)
             lines=[]
             options=[]
             for item,(label,points,_) in ACHIEVEMENTS.items():
                 row=current[item]
+                if row is not None and row['wom_id']!=wid:
+                    lines.append(f'**{label}** · {points} CP\nPrimary changed • Staff reconciliation required')
+                    continue
                 status='Not submitted' if row is None else {'pending':'Pending review','verified':'Verified • CP pending launch','denied':'Denied • resubmit'}[row['state']]
                 lines.append(f'**{label}** · {points} CP\n{status}')
                 if row and row['state']=='denied':

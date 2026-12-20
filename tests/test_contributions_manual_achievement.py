@@ -69,3 +69,16 @@ class ClaimsTests(unittest.TestCase):
         self.claims.submit(self.snapshot,10,'ancient fabric',[PNG],now=NOW)
         self.claims.submit(self.snapshot,10,'radiant oathplate',[PNG],now=NOW)
         self.assertEqual(len(self.claims.pending(exclude=99)),2)
+
+    def test_primary_change_holds_pending_and_verified_claims(self):
+        row,_=self.claims.submit(self.snapshot,10,'ancient fabric',[PNG],now=NOW)
+        for state in ('pending','verified'):
+            with self.subTest(state=state):
+                before=self.claims.current(10)['ancient fabric']
+                with self.assertRaisesRegex(ValueError,'Primary changed'):
+                    self.claims.submit(membership(2),10,'ancient fabric',[PNG2],now=NOW)
+                self.assertEqual(self.claims.current(10)['ancient fabric'],before)
+                self.assertEqual(self.claims.read(row['event_key'],1,row['archive_ref']),(PNG,))
+                if state=='pending':
+                    self.decide(row)
+        self.assertEqual(self.claims.verified_for_migration(membership(2),now=NOW),[])
