@@ -63,11 +63,12 @@ class AchievementClaims(EvidenceArchive):
         key=event_key(did,item)
         with self.transaction() as db:
             old=self._latest(db,key)
-            if old and old['state']!='denied':
-                return old,False
-            # Never rebind an existing achievement to a different account.
+            # Never rebind or present an existing claim as a duplicate on a
+            # different primary, regardless of its review state.
             if old and old['wom_id']!=wid:
                 raise ValueError("Primary changed; staff reconciliation required")
+            if old and old['state']!='denied':
+                return old,False
             revision=old['revision']+1 if old else 1
             ref=self._retain_in_transaction(db,key,revision,images)
             db.execute("INSERT INTO manual_achievement_claims VALUES (?,?,?,?,?,?,?,?, 'pending',NULL,NULL,NULL)",
