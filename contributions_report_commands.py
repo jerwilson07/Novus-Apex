@@ -148,11 +148,12 @@ def standings_embed(report):
     return embed
 
 class ReportCommands:
-    def __init__(self,reports,load_membership):
+    def __init__(self,reports,load_membership,*,achievement_service=None):
         if not isinstance(reports,ContributionReports) or not callable(load_membership):
             raise TypeError("Trusted report services required")
         self.reports=reports
         self.load_membership=load_membership
+        self.achievement_service=achievement_service
 
     async def _context(self,interaction):
         if interaction.guild_id!=GUILD_ID or interaction.user.bot:
@@ -190,7 +191,8 @@ class ReportCommands:
         except Exception:
             await interaction.followup.send("Rank progress is unavailable for your current membership.",ephemeral=True)
             return
-        await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+        options={} if self.achievement_service is None else {"view":self.achievement_service.rank_view(interaction)}
+        await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none(),**options)
 
     async def contributions(self,interaction,period="monthly"):
         await interaction.response.defer(ephemeral=True,thinking=True)
@@ -251,5 +253,13 @@ def configured_report_commands(guild_id,environ=None):
             raise ValueError("Rank evidence busy")
         async with lock:
             return await asyncio.to_thread(fetch_apex_rank_https,url,token,expected_host=host)
-    return ReportCommands(reports,load)
+    achievements=None
+    if env.get("CP_MANUAL_ACHIEVEMENTS_ENABLED")=="true":
+        from contributions_manual_achievement import AchievementClaims
+        from contributions_manual_achievement_discord import AchievementService
+        archive=root/"clan_points"/"manual_achievements.sqlite3"
+        if archive.is_symlink() or not archive.parent.is_dir():
+            raise ValueError("Private persistent achievement archive required")
+        achievements=AchievementService(AchievementClaims(archive),load)
+    return ReportCommands(reports,load,achievement_service=achievements)
 
