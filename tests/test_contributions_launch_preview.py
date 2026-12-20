@@ -27,6 +27,58 @@ class LaunchPreviewTests(unittest.TestCase):
         self.ledger.decide("fixture:1","approve:1",99,"approve",1,staff_ids={99},
                            active_recipient_ids={10,20},approved_policy_versions={"test-policy"})
 
+    def test_manual_claim_readback_changes_only_provisional_placement(self):
+        from contributions_manual_achievement import AchievementClaims
+        from contributions_evidence_archive import Screenshot
+        import sqlite3
+        path=Path(self.ledger.path).with_name("manual.sqlite")
+        archive=AchievementClaims(path)
+        stamp=int(self.now.timestamp())
+        proof=[Screenshot("image/png",b"\x89PNG\r\n\x1a\nfixture")]
+        for did,item in ((10,"ancient fabric"),(10,"radiant oathplate"),(20,"radiant oathplate")):
+            claim,_=archive.submit(self.snapshot,did,item,proof,now=stamp)
+            archive.decide(claim["event_key"],claim["revision"],reviewer=99,staff_ids={99},
+                           decision="verified",reason="",snapshot=self.snapshot,now=stamp)
+        self.ledger.submit("achievement:infernal_cape:10",10,"progression",self.now,
+                           {10:100},"test-policy","fixture")
+        self.ledger.decide("achievement:infernal_cape:10","approve:cape",99,"approve",1,
+                           staff_ids={99},active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        evidence=[MemberRankEvidence(10,"paladin",18),
+            MemberRankEvidence(20,"squire",0,trial_pathway="raid_trial",trial_pathway_completed=True,
+                trial_started_at=datetime(2026,12,10,tzinfo=timezone.utc),
+                trial_deadline=datetime(2026,12,24,tzinfo=timezone.utc))]
+        before=path.read_bytes()
+        results=simulate_launch(self.reports,self.snapshot,evidence,now=self.now,manual_archive=path)["members"]
+        self.assertEqual(path.read_bytes(),before)
+        a,b=results[:2]
+        self.assertEqual(a["launch_transition"]["starting_rank"],"duellist")
+        self.assertEqual(a["launch_transition"]["retroactive_evidence"]["projected_unawarded_cp"],250)
+        self.assertEqual(a["launch_transition"]["retroactive_evidence"]["approved_cp"],100)
+        self.assertFalse(a["launch_transition"]["final_placement_ready"])
+        self.assertEqual(a["authorized_role_changes"],[])
+        self.assertEqual(b["trial"]["trial_points"],300)
+        self.assertEqual(b["lifetime_cp_after_graduation"],300)
+        self.assertEqual(b["manual_achievement_states"],{"radiant oathplate":"verified"})
+        self.assertEqual(self.ledger.totals(10)["points"],8100)
+        # Canonical ledger approval takes precedence over the same manual proof.
+        self.ledger.submit("achievement:ancient_fabric:10",10,"cosmetics",self.now,
+                           {10:50},"test-policy","fixture")
+        self.ledger.decide("achievement:ancient_fabric:10","approve:fabric",99,"approve",1,
+                           staff_ids={99},active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        retro=simulate_launch(self.reports,self.snapshot,evidence,now=self.now,manual_archive=path)["members"][0]["launch_transition"]["retroactive_evidence"]
+        self.assertEqual(retro["approved_cp"],150)
+        self.assertEqual(retro["projected_unawarded_cp"],200)
+        # Tampered archives cannot supply candidate CP.
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE evidence_blobs SET data=?",(b"bad",))
+        a=simulate_launch(self.reports,self.snapshot,evidence,now=self.now,manual_archive=path)["members"][0]
+        self.assertEqual(a["manual_achievement_states"],{"ancient fabric":"held","radiant oathplate":"held"})
+        self.assertEqual(a["launch_transition"]["retroactive_evidence"]["projected_unawarded_cp"],0)
+        missing=path.with_name("missing.sqlite")
+        with self.assertRaises(ValueError):
+            simulate_launch(self.reports,self.snapshot,evidence,now=self.now,manual_archive=missing)
+        self.assertFalse(missing.exists())
+
     def test_pete_kayer_permanent_cosmetic_pending_and_reviewed(self):
         from contributions_community import VerifiedCommunityEvent, queue_community
         from contributions_ranking_preview import preview_fixed_reward
