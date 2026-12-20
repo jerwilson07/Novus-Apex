@@ -273,7 +273,8 @@
     "remnant of ba-ba": 75,
     "remnant of kephri": 75,
     "remnant of zebak": 75,
-    "jalrek-jad": 50
+    "jalrek-jad": 50,
+    "ancient fabric": 50
   },
   "transition": {
     "grandfather": true,
@@ -306,7 +307,8 @@
       "remnant of ba-ba",
       "remnant of kephri",
       "remnant of zebak",
-      "jalrek-jad"
+      "jalrek-jad",
+      "ancient fabric"
     ],
     "permanent_achievement_once_per_member": true,
     "ca_rewards_stack": true
@@ -365,3 +367,4 @@
     "repeat_cooldown_days": null
   }
 }
+
