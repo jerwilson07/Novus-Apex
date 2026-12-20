@@ -47,23 +47,23 @@ class AchievementService:
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
             snapshot=await self.member(interaction,owner)
-            wid,_=primary(snapshot,owner,int(time.time()))
+            wid,rsn=primary(snapshot,owner,int(time.time()))
             current=await asyncio.to_thread(self.claims.current,owner)
             lines=[]
             options=[]
             for item,(label,points,_) in ACHIEVEMENTS.items():
-                row=current[item]
+                row=current.get(item)
                 if row is not None and row['wom_id']!=wid:
                     lines.append(f'**{label}** · {points} CP\nPrimary changed • Staff reconciliation required')
                     continue
                 status='Not submitted' if row is None else {'pending':'Pending review','verified':'Verified • CP pending launch','denied':'Denied • resubmit'}[row['state']]
                 lines.append(f'**{label}** · {points} CP\n{status}')
                 if row and row['state']=='denied':
-                    lines.append(discord.utils.escape_markdown(row['reason'] or 'Staff requested new proof.'))
+                    lines.append(discord.utils.escape_markdown((row['reason'] or 'Staff requested new proof.')[:80]))
                 if row is None or row['state']=='denied':
-                    options.append(discord.SelectOption(label=label,value=item,description=f'{points} CP • one-time'))
-            embed=discord.Embed(title='NOVUS | Achievements',description='\n\n'.join(lines),colour=CHAMPAGNE)
-            embed.set_footer(text='Cosmetic CP only • Verified proof does not award points before launch')
+                    options.append(discord.SelectOption(label=label,value=item,description=f'{points} CP • {ACHIEVEMENTS[item][2]}'[:100]))
+            embed=discord.Embed(title='NOVUS | Achievements',description=f'**Verified primary:** {discord.utils.escape_markdown(rsn)}\nOnly this account qualifies.\n\n'+'\n\n'.join(lines),colour=CHAMPAGNE)
+            embed.set_footer(text='One-time achievement CP • No awards before launch')
             view=AchievementPicker(self,owner,options) if options else None
             await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=NONE,**({"view":view} if view is not None else {}))
         except Exception:
@@ -94,7 +94,7 @@ class AchievementService:
             label,points,rule=ACHIEVEMENTS[row['item']]
             embed=discord.Embed(title='NOVUS | Achievement Review',colour=CHAMPAGNE,
                 description=f'**{label}** · {points} CP\nMember: <@{row["discord_id"]}>\nVerified RSN: **{discord.utils.escape_markdown(row["rsn"])}**\n\n{rule}')
-            embed.set_footer(text='Verify the account and unlock, not the image alone. No points awarded.')
+            embed.set_footer(text='Verify this exact primary RSN and unlock; alt proof is invalid. No points awarded.')
             await self.reviewer(interaction,owner)
             await interaction.followup.send(embed=embed,files=files,view=ReviewActions(self,owner,key,revision),ephemeral=True,allowed_mentions=NONE)
         except Exception:
@@ -177,7 +177,7 @@ class ProofModal(discord.ui.Modal):
         super().__init__(title='Submit Achievement',timeout=300)
         self.service,self.owner,self.item=service,owner,item
         self.proof=discord.ui.FileUpload(required=True,min_values=1,max_values=4)
-        self.add_item(discord.ui.Label(text='Screenshot proof',description=ACHIEVEMENTS[item][2],component=self.proof))
+        self.add_item(discord.ui.Label(text='Screenshot proof',description=('Primary RSN visible. '+ACHIEVEMENTS[item][2])[:100],component=self.proof))
     async def on_submit(self,interaction):
         if interaction.guild_id!=GUILD_ID or interaction.user.id!=self.owner or interaction.user.bot:
             await interaction.response.send_message('This form belongs to another member.',ephemeral=True)
@@ -230,4 +230,5 @@ class DenyModal(discord.ui.Modal):
         self.add_item(self.reason)
     async def on_submit(self,interaction):
         await self.service.decide(interaction,self.owner,self.key,self.revision,'denied',self.reason.value)
+
 

@@ -183,6 +183,8 @@ class ReportCommands:
             profile=await asyncio.to_thread(self.reports.rank_profile,interaction.user.id,snapshot)
             avatar=getattr(getattr(interaction.user,"display_avatar",None),"url",None)
             embed=rank_embed(profile,avatar_url=avatar)
+            if self.achievement_service is not None:
+                embed.add_field(name="Achievement evidence",value="Sync RuneProfile on your verified primary for automatic tracking, or use Submit Achievement for private staff review. Primary-only, one-time credit.",inline=False)
         except Exception:
             await interaction.followup.send("Rank progress is unavailable for your current membership.",
                 ephemeral=True,allowed_mentions=discord.AllowedMentions.none(),**self._rank_tools(interaction,can_submit=False))
@@ -303,5 +305,6 @@ def configured_report_commands(guild_id,environ=None,*,council_callback=None):
     reports=ContributionReports(ReadOnlyLedger(root/"clan_points"/"review.sqlite3"))
     achievements=configured_achievement_service(guild_id,env,source=source)
     return ReportCommands(reports,load,achievement_service=achievements,council_callback=council_callback)
+
 
 
