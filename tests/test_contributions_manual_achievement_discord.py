@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace as Obj
 from unittest.mock import AsyncMock, Mock, patch
 import discord
-from contributions_manual_achievement_discord import AchievementRankView,ProofModal,ReviewActions,AchievementService
+from contributions_manual_achievement_discord import AchievementRankView,ProofModal,ReviewActions,AchievementService,ACHIEVEMENTS
 from contributions_policy import GUILD_ID
 
 class AchievementComponentTests(unittest.IsolatedAsyncioTestCase):
@@ -46,4 +46,6 @@ class AchievementComponentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(kwargs['ephemeral'])
                 self.assertIn('Primary changed • Staff reconciliation required',kwargs['embed'].description)
                 self.assertNotIn('old reason',kwargs['embed'].description)
-                self.assertEqual([o.value for o in kwargs['view'].children[0].options],['radiant oathplate'])
+                self.assertEqual(set(o.value for o in kwargs['view'].children[0].options),set(ACHIEVEMENTS)-{'ancient fabric'})
+                self.assertIn('New Primary', kwargs['embed'].description)
+
