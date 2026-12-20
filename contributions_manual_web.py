@@ -10,6 +10,7 @@ import aiohttp
 from contributions_manual_achievement import ACHIEVEMENTS, primary, read_manual_migration
 from contributions_ranking_preview import load_draft
 from contributions_membership import MAX_AGE_SECONDS
+from contributions_migration_ledger_audit import inventory
 
 URL = "https://novus-council.up.railway.app/migration-manual-ingest"
 MAX_BYTES = 256 * 1024
@@ -50,6 +51,7 @@ def build_packet(archive, reports, snapshot, *, now):
             raise ValueError("Migration reward policy mismatch")
     rows = []
     with reports.ledger.transaction() as db:
+        ledger_audit,holds=inventory(db,snapshot.active_members,MIGRATION_REWARDS,cfg["fixed_points"])
         for did in sorted(snapshot.active_members):
             try:
                 wid, _ = primary(snapshot, did, now)
@@ -70,10 +72,10 @@ def build_packet(archive, reports, snapshot, *, now):
                     credits=db.execute("SELECT discord_id,category,SUM(direction*points) FROM reviewed_points WHERE event_key=? GROUP BY discord_id,category",(key,)).fetchall()
                     if len(credits)==1 and tuple(credits[0])==(did,record[1],amount):
                         status[item]="approved"
-            rows.append({"discord_id":did, "wom_id":wid, "states":status, "proof_states":dict(claims)})
+            rows.append({"discord_id":did, "wom_id":wid, "states":status, "proof_states":dict(claims),"noncanonical_holds":holds.get(did,0)})
     if len(rows) > 500:
         raise ValueError("Manual evidence cohort exceeds bound")
-    return {"schema_version":3, "policy_commit":MIGRATION_POLICY, "diagnostic_only":True, "generated_at":now,
+    return {"schema_version":4,"ledger_audit":ledger_audit, "policy_commit":MIGRATION_POLICY, "diagnostic_only":True, "generated_at":now,
             "membership_generated_at":snapshot.generated_at, "rows":rows}
 
 def signed_packet(packet, key):
@@ -97,6 +99,7 @@ async def publish(config, reports, snapshot):
                 raise ValueError("Manual evidence delivery rejected")
     # Aggregate only; no member IDs, names, or proof data in logs.
     summary={"members":len(packet["rows"]),"approved":0,"approved_cp":0,"verified_unawarded":0,"held":0,"manual_pending":0,"manual_denied":0,"manual_verified":0}
+    summary["ledger_audit"]=packet["ledger_audit"]
     for row in packet["rows"]:
         for state in row["proof_states"].values():
             if state in ("pending","denied","verified"):

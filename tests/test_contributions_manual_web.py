@@ -31,8 +31,8 @@ class ManualWebTests(unittest.TestCase):
             reports=ContributionReports(ReadOnlyLedger(p/"review.sqlite3"))
             before=(p/"manual.sqlite").read_bytes(),(p/"review.sqlite3").read_bytes()
             packet=build_packet(p/"manual.sqlite",reports,snapshot,now=now)
-            self.assertEqual(packet["schema_version"],3)
-            self.assertEqual(packet["rows"],[{"discord_id":10,"wom_id":1,"states":{"ancient fabric":"verified","radiant oathplate":"held"},"proof_states":{"ancient fabric":"verified","radiant oathplate":"verified"}}])
+            self.assertEqual(packet["schema_version"],4)
+            self.assertEqual(packet["rows"],[{"discord_id":10,"wom_id":1,"states":{"ancient fabric":"verified","radiant oathplate":"held"},"proof_states":{"ancient fabric":"verified","radiant oathplate":"verified"},"noncanonical_holds":0}])
             self.assertEqual(before,((p/"manual.sqlite").read_bytes(),(p/"review.sqlite3").read_bytes()))
             raw,sig=signed_packet(packet,b"a"*32)
             self.assertNotIn(b"fixture",raw)
@@ -83,5 +83,9 @@ class ManualWebTests(unittest.TestCase):
             self.assertEqual(packet["rows"][0]["states"],{
                 "master ca":"approved","grandmaster ca":"held","menaphite ornament kit":"held","dizana's quiver":"approved"})
             self.assertEqual(packet["rows"][0]["proof_states"],{})
+            self.assertEqual(packet["ledger_audit"]["canonical"],4)
+            self.assertEqual(packet["ledger_audit"]["excluded"],3)
+            self.assertEqual(packet["ledger_audit"]["other"],1)
+            self.assertEqual(packet["ledger_audit"]["integrity_issues"],0)
             self.assertEqual(before,(p/"review.sqlite3").read_bytes())
 
