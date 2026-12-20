@@ -134,3 +134,74 @@ class AchievementClaims(EvidenceArchive):
             except ValueError:
                 continue
         return result
+
+
+def read_manual_migration(path,snapshot,*,now):
+    """Query-only readback of the latest claim revision and retained proof.
+
+    Returns only current eligible owners' claim states. No proof bytes, archive
+    pointers, reviewer IDs, or names leave the function. Missing files and
+    schema failures are errors rather than an empty/complete inventory.
+    """
+    import json
+    from pathlib import Path
+    from contributions_evidence_archive import Screenshot,image_digest,MAX_IMAGES,MAX_IMAGE_BYTES
+    if (not isinstance(snapshot,MembershipSnapshot) or type(now) is not int
+            or not 0<=now-snapshot.generated_at<=MAX_AGE_SECONDS):
+        raise ValueError("Fresh membership required")
+    path=Path(path)
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Existing private achievement archive required")
+    db=sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)
+    db.row_factory=sqlite3.Row
+    try:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        rows=db.execute("""SELECT c.* FROM manual_achievement_claims c
+            JOIN (SELECT event_key,MAX(revision) revision FROM manual_achievement_claims GROUP BY event_key) latest
+            ON latest.event_key=c.event_key AND latest.revision=c.revision
+            ORDER BY c.event_key LIMIT 2001""").fetchall()
+        if len(rows)>2000:
+            raise ValueError("Achievement archive exceeds bounded readback")
+        result={}
+        for row in rows:
+            did,item=row["discord_id"],row["item"]
+            if did not in snapshot.active_members|snapshot.active_trials:
+                continue
+            if item not in ACHIEVEMENTS or row["event_key"]!=event_key(did,item):
+                raise ValueError("Invalid canonical claim identity")
+            states=result.setdefault(did,{})
+            if item in states:
+                raise ValueError("Duplicate canonical claim")
+            status="held"
+            try:
+                wid,_=primary(snapshot,did,now)
+                if wid!=row["wom_id"] or not positive_int(row["revision"]):
+                    raise ValueError("Primary or revision mismatch")
+                if row["state"] in ("pending","denied"):
+                    status=row["state"]
+                elif (row["state"]=="verified" and positive_int(row["reviewer"])
+                        and row["reviewer"]!=did and positive_int(row["submitted_at"])
+                        and positive_int(row["reviewed_at"])
+                        and row["submitted_at"]<=row["reviewed_at"]<=now):
+                    manifest=db.execute("SELECT archive_ref,digests FROM evidence_manifests WHERE event_key=? AND revision=?",
+                        (row["event_key"],row["revision"])).fetchone()
+                    if manifest is None or manifest["archive_ref"]!=row["archive_ref"]:
+                        raise ValueError("Missing proof")
+                    digests=json.loads(manifest["digests"])
+                    if (not isinstance(digests,list) or not 1<=len(digests)<=MAX_IMAGES
+                            or any(not isinstance(d,str) or len(d)!=64 for d in digests)
+                            or len(set(digests))!=len(digests)
+                            or EvidenceArchive._manifest(row["event_key"],row["revision"],digests)!=row["archive_ref"]):
+                        raise ValueError("Invalid proof manifest")
+                    for digest in digests:
+                        blob=db.execute("SELECT media_type,data FROM evidence_blobs WHERE digest=? AND length(data) BETWEEN 1 AND ?",(digest,MAX_IMAGE_BYTES)).fetchone()
+                        if blob is None or image_digest(Screenshot(blob["media_type"],blob["data"]))!=digest:
+                            raise ValueError("Missing or corrupt proof")
+                    status="verified"
+            except (ValueError,TypeError):
+                status="held"
+            states[item]=status
+        return result
+    finally:
+        db.close()
