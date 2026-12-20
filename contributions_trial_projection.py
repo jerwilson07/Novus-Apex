@@ -45,11 +45,13 @@ class ReadOnlyLedger(ReviewLedger):
             db.close()
 
 class TrialProjection:
-    def __init__(self,bot,reports,loader,token,port):
+    def __init__(self,bot,reports,loader,token,port,manual_web=None):
         if not re.fullmatch(r"[0-9a-f]{64}",token):
             raise ValueError("Separate projection credential required")
         self.bot,self.reports,self.loader,self.token,self.port=bot,reports,loader,token,port
         self.snapshot=None
+        self.manual_web=manual_web
+        self.manual_task=None
         self.runner=None
         self.task=None
         self.read_lock=asyncio.Lock()
@@ -62,6 +64,18 @@ class TrialProjection:
             except Exception:
                 self.snapshot=None
             await asyncio.sleep(30)
+
+    async def refresh_manual_web(self):
+        # Independent task: a slow proof archive or Council outage must never
+        # block the trial projection refresh or alter any balances.
+        from contributions_manual_web import publish
+        while not self.bot.is_closed():
+            if self.snapshot is not None:
+                try:
+                    await publish(self.manual_web,self.reports,self.snapshot)
+                except Exception:
+                    pass  # The portal expires old evidence; no sensitive logs.
+            await asyncio.sleep(60)
 
     async def handle(self,request):
         supplied=request.headers.get("Authorization","")
@@ -105,8 +119,13 @@ class TrialProjection:
             self.runner=None
             raise
         self.task=asyncio.create_task(self.refresh(),name="cp-trial-projection-read")
+        if self.manual_web is not None:
+            self.manual_task=asyncio.create_task(self.refresh_manual_web(),name="cp-manual-council-read")
 
     async def close(self):
+        if self.manual_task:
+            self.manual_task.cancel()
+            await asyncio.gather(self.manual_task,return_exceptions=True)
         if self.task:
             self.task.cancel()
             await asyncio.gather(self.task,return_exceptions=True)
@@ -133,6 +152,9 @@ def configured_projection(bot,environ=None):
     if not os.path.ismount(root) or (root/"clan_points").is_symlink():
         raise ValueError("Existing persistent CP volume required")
     ledger=ReadOnlyLedger(root/"clan_points"/"review.sqlite3")
+    from contributions_manual_web import configuration
+    manual_web=configuration(env,root/"clan_points")
     return TrialProjection(bot,ContributionReports(ledger),
-        lambda:fetch_apex_rank_https(url,source_token,expected_host=host),token,port)
+        lambda:fetch_apex_rank_https(url,source_token,expected_host=host),token,port,manual_web)
+
 
