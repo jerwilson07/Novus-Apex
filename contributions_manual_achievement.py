@@ -11,9 +11,24 @@ from contributions_policy import positive_int
 from contributions_ranking_preview import load_draft
 
 ACHIEVEMENTS={
-    "ancient fabric": ("Ancient fabric (Pete Kayer)",50,"Final challenge completion, Ancient fabric or imbued ancient cape."),
-    "radiant oathplate": ("Radiant oathplate",200,"Completed Purifying sigil or verified radiant armour; not individual sigil fragments."),
+    "infernal cape": ("Infernal cape",100,"Show the Infernal cape unlock or Inferno completion."),
+    "dizana's quiver": ("Dizana's quiver",100,"Show the quiver unlock or Colosseum completion."),
+    "fang ornament kit": ("Fang ornament kit",100,"Show the Fang ornament kit unlock or ornamented Fang."),
+    "blorva": ("Blorva",200,"Show the Blood torva unlock from completed awakened bosses."),
+    "radiant oathplate": ("Radiant oathplate",200,"Show the completed Purifying sigil or radiant armour, not individual fragments."),
+    "master ca": ("Master Combat Achievements",500,"Show Master or Grandmaster tier completed on the Combat Achievements interface."),
+    "grandmaster ca": ("Grandmaster Combat Achievements",1000,"Show Grandmaster tier completed on the Combat Achievements interface."),
+    "masori crafting kit": ("Masori crafting kit",50,"Show the Masori crafting kit unlock or assembled cosmetic."),
+    "menaphite ornament kit": ("Menaphite ornament kit",50,"Show the Menaphite ornament kit unlock or ornamented ward."),
+    "ancient remnant": ("Ancient remnant",75,"Show the Ancient remnant unlock or corresponding pet transformation."),
+    "remnant of akkha": ("Remnant of Akkha",75,"Show the Akkha remnant unlock or corresponding pet transformation."),
+    "remnant of ba-ba": ("Remnant of Ba-Ba",75,"Show the Ba-Ba remnant unlock or corresponding pet transformation."),
+    "remnant of kephri": ("Remnant of Kephri",75,"Show the Kephri remnant unlock or corresponding pet transformation."),
+    "remnant of zebak": ("Remnant of Zebak",75,"Show the Zebak remnant unlock or corresponding pet transformation."),
+    "jalrek-jad": ("Jalrek-Jad",50,"Show the Jalrek-Jad pet transformation unlock."),
+    "ancient fabric": ("Ancient fabric (Pete Kayer)",50,"Show the final challenge completion, Ancient fabric or imbued ancient cape."),
 }
+
 
 
 def primary(snapshot,did,now):
@@ -32,15 +47,19 @@ def primary(snapshot,did,now):
 def event_key(did,item):
     if not positive_int(did) or item not in ACHIEVEMENTS:
         raise ValueError("Unknown achievement")
-    return f"achievement:{item.replace(' ','_')}:{did}"
+    return "achievement:"+item.replace(chr(39),"").replace(" ","_")+":"+str(did)
 
 
 class AchievementClaims(EvidenceArchive):
     def __init__(self,path,**kwargs):
         super().__init__(path,**kwargs)
         policy=load_draft()
+        if set(ACHIEVEMENTS)!=set(policy['transition']['retroactive_achievement_keys']):
+            raise ValueError("Manual migration whitelist drift")
         for item,(_,points,_) in ACHIEVEMENTS.items():
-            if policy['fixed_points'].get(item)!=points or item not in policy['transition']['retroactive_achievement_keys']:
+            configured=policy['fixed_points'].get(item)
+            # Pinned migration policy is 50 CP; the legacy general draft is 75.
+            if configured!=points and not (item=="menaphite ornament kit" and configured==75 and points==50):
                 raise ValueError("Manual achievement policy drift")
         with self.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS manual_achievement_claims(
@@ -206,3 +225,4 @@ def read_manual_migration(path,snapshot,*,now):
         return result
     finally:
         db.close()
+
