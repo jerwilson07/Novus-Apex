@@ -1,0 +1,31 @@
+import unittest
+from types import SimpleNamespace as Obj
+from unittest.mock import AsyncMock
+import discord
+from contributions_manual_achievement_discord import AchievementRankView,ProofModal,ReviewActions
+from contributions_policy import GUILD_ID
+
+class AchievementComponentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_existing_rank_button_and_staff_queue(self):
+        service=Obj(picker=AsyncMock(),queue=AsyncMock())
+        ordinary=AchievementRankView(service,10)
+        self.assertEqual([item.label for item in ordinary.children],['Submit Achievement'])
+        staff=AchievementRankView(service,10,staff=True)
+        self.assertEqual([item.label for item in staff.children],['Submit Achievement','Review Achievements'])
+        interaction=Obj(guild_id=GUILD_ID,user=Obj(id=10,bot=False),response=Obj(send_message=AsyncMock()))
+        self.assertTrue(await ordinary.interaction_check(interaction))
+        await ordinary.children[0].callback(interaction)
+        service.picker.assert_awaited_once_with(interaction,10)
+        interaction.user.id=11
+        self.assertFalse(await ordinary.interaction_check(interaction))
+        interaction.response.send_message.assert_awaited_once()
+    async def test_upload_modal_and_staff_verify(self):
+        service=Obj(decide=AsyncMock())
+        modal=ProofModal(service,10,'ancient fabric')
+        self.assertIsInstance(modal.proof,discord.ui.FileUpload)
+        self.assertEqual(modal.title,'Submit Achievement')
+        review=ReviewActions(service,99,'achievement:ancient_fabric:10',1)
+        self.assertEqual([item.label for item in review.children],['Verify Proof','Deny'])
+        interaction=Obj(user=Obj(id=99,bot=False),guild_id=GUILD_ID)
+        await review.children[0].callback(interaction)
+        service.decide.assert_awaited_once_with(interaction,99,'achievement:ancient_fabric:10',1,'verified')
