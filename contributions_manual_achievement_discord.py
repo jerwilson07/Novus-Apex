@@ -6,7 +6,7 @@ import discord
 from contributions_manual_achievement import ACHIEVEMENTS, AchievementClaims, primary
 from contributions_manual_drop_discord import eligible_roles, read_screenshots
 from contributions_policy import GUILD_ID
-from novus_roles import STAFF_IDS
+from novus_roles import STAFF_IDS, COUNCIL_IDS
 from novus_brand_palette import CHAMPAGNE
 
 NONE=discord.AllowedMentions.none()
@@ -119,16 +119,41 @@ class OwnerView(discord.ui.View):
         return False
 
 class AchievementRankView(OwnerView):
-    def __init__(self,service,owner,*,staff=False):
+    def __init__(self,service,owner,*,staff=False,can_submit=True,council_callback=None):
         super().__init__(service,owner)
-        if not staff:
+        if service is None or not can_submit:
+            self.remove_item(self.submit)
+        if service is None or not staff:
             self.remove_item(self.review)
+        if council_callback is not None:
+            button=discord.ui.Button(label="Council Preview",style=discord.ButtonStyle.secondary)
+            async def open_council(interaction):
+                # The shared handler independently revalidates current Council
+                # roles, ownership and throttles the preview before reading data.
+                if not await self.interaction_check(interaction):
+                    return
+                await council_callback(interaction)
+            button.callback=open_council
+            self.add_item(button)
     @discord.ui.button(label='Submit Achievement',style=discord.ButtonStyle.secondary)
     async def submit(self,interaction,button):
         await self.service.picker(interaction,self.owner)
     @discord.ui.button(label='Review Achievements',style=discord.ButtonStyle.secondary)
     async def review(self,interaction,button):
         await self.service.queue(interaction,self.owner)
+
+def rank_tools_view(interaction,service=None,*,council_callback=None,member=None,can_submit=True):
+    """Owner-bound components available only in the Novus guild."""
+    if interaction.guild_id!=GUILD_ID or interaction.user.bot:
+        return None
+    actor=interaction.user if member is None else member
+    if actor.id!=interaction.user.id or actor.bot:
+        return None
+    roles={r.id for r in getattr(actor,"roles",())}
+    view=AchievementRankView(service,actor.id,staff=bool(roles&STAFF_IDS),
+        can_submit=can_submit,council_callback=council_callback if roles&COUNCIL_IDS else None)
+    return view if view.children else None
+
 
 class AchievementPicker(OwnerView):
     def __init__(self,service,owner,options):
@@ -201,3 +226,4 @@ class DenyModal(discord.ui.Modal):
         self.add_item(self.reason)
     async def on_submit(self,interaction):
         await self.service.decide(interaction,self.owner,self.key,self.revision,'denied',self.reason.value)
+
