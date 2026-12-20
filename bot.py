@@ -1050,17 +1050,9 @@ class PB(commands.Bot):
      logging.info("Scoped private drop pilot commands installed; no approved CP policy")
     except Exception:
      logging.warning("CP drop pilot disabled: configuration unavailable")
-   if os.environ.get("CP_RANK_REPORTS_ENABLED")=="true":
-    try:
-     from contributions_report_commands import configured_report_commands,install_report_commands
-     service=configured_report_commands(GUILD_ID)
-     if service is not None:
-      install_report_commands(self.tree,service)
-    except Exception:
-     logging.warning("CP rank reports disabled: configuration unavailable")
-   else:
-    from cp_council_rank_pilot import install as install_council_rank
-    install_council_rank(self,vecs_board_preview)
+   from contributions_rank_router import install_rank_commands
+   rank_mode=install_rank_commands(self,vecs_board_preview)
+   logging.info("CP private rank command mode=%s",rank_mode)
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
 
