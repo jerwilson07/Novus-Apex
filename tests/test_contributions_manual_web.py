@@ -31,6 +31,7 @@ class ManualWebTests(unittest.TestCase):
             reports=ContributionReports(ReadOnlyLedger(p/"review.sqlite3"))
             before=(p/"manual.sqlite").read_bytes(),(p/"review.sqlite3").read_bytes()
             packet=build_packet(p/"manual.sqlite",reports,snapshot,now=now)
+            self.assertEqual(packet["schema_version"],2)
             self.assertEqual(packet["rows"],[{"discord_id":10,"wom_id":1,"states":{"ancient fabric":"verified","radiant oathplate":"held"}}])
             self.assertEqual(before,((p/"manual.sqlite").read_bytes(),(p/"review.sqlite3").read_bytes()))
             raw,sig=signed_packet(packet,b"a"*32)
@@ -50,3 +51,34 @@ class ManualWebTests(unittest.TestCase):
         self.assertIsNotNone(configuration(cfg,"/tmp"))
         with self.assertRaises(ValueError):
             configuration(cfg|{"CP_TRIAL_PROJECTION_TOKEN":"a"*64},"/tmp")
+
+    def test_full_permanent_catalogue_net_credits_exclude_recurring_points(self):
+        now=1000000000
+        stamp=datetime.fromtimestamp(now,timezone.utc)
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)
+            AchievementClaims(p/"manual.sqlite")
+            ledger=ReviewLedger(p/"review.sqlite3")
+            snapshot=MembershipSnapshot({"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+                "generated_at":now,"complete":True,"roster":[{"wom_id":1,"rsn":"One"}],
+                "links":[{"discord_id":10,"wom_id":1,"primary":True}],
+                "active_discord_ids":[10],"trial_discord_ids":[],"ineligible_wom_ids":[]},now=now)
+            for key,category,points,approve in (
+                ("achievement:master_ca:10","progression",500,True),
+                ("achievement:grandmaster_ca:10","progression",1000,False),
+                ("achievement:menaphite_ornament_kit:10","cosmetics",75,True),
+                ("achievement:dizanas_quiver:10","cosmetics",100,True),
+                ("achievement:pvm_pet:10","progression",100,True),
+                ("achievement:metamorphic_dust:10","cosmetics",75,True),
+                ("achievement:sanguine_dust:10","cosmetics",75,True),
+                ("drop:fixture","drops",250,True),
+            ):
+                ledger.submit(key,10,category,stamp,{10:points},"test","fixture")
+                if approve:
+                    ledger.decide(key,"approve:"+key,99,"approve",1,staff_ids={99},active_recipient_ids={10},approved_policy_versions={"test"})
+            before=(p/"review.sqlite3").read_bytes()
+            reports=ContributionReports(ReadOnlyLedger(p/"review.sqlite3"))
+            packet=build_packet(p/"manual.sqlite",reports,snapshot,now=now)
+            self.assertEqual(packet["rows"][0]["states"],{
+                "master ca":"approved","grandmaster ca":"held","menaphite ornament kit":"held","dizana's quiver":"approved"})
+            self.assertEqual(before,(p/"review.sqlite3").read_bytes())

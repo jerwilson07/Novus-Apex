@@ -7,13 +7,19 @@ import re
 import time
 from pathlib import Path
 import aiohttp
-from contributions_manual_achievement import ACHIEVEMENTS, primary, read_manual_migration, event_key
+from contributions_manual_achievement import ACHIEVEMENTS, primary, read_manual_migration
 from contributions_ranking_preview import load_draft
 from contributions_membership import MAX_AGE_SECONDS
 
 URL = "https://novus-council.up.railway.app/migration-manual-ingest"
 MAX_BYTES = 128 * 1024
 SIGN_DOMAIN = b"novus-manual-migration-v1\n"
+# Pinned Council migration rewards (not the live or approved scoring policy).
+MIGRATION_POLICY = "c966a04bc47856e9720dbc6da13c992d3cf087ba"
+MIGRATION_REWARDS = {"infernal cape":100, "dizana's quiver":100, "fang ornament kit":100, "blorva":200, "radiant oathplate":200, "master ca":500, "grandmaster ca":1000, "masori crafting kit":50, "menaphite ornament kit":50, "ancient remnant":75, "remnant of akkha":75, "remnant of ba-ba":75, "remnant of kephri":75, "remnant of zebak":75, "jalrek-jad":50, "ancient fabric":50}
+
+def permanent_key(did,item):
+    return "achievement:"+item.replace("'","").replace(" ","_")+":"+str(did)
 
 def configuration(env, directory):
     if env.get("CP_MANUAL_WEB_ENABLED") != "true":
@@ -34,8 +40,14 @@ def configuration(env, directory):
 def build_packet(archive, reports, snapshot, *, now):
     states = read_manual_migration(archive, snapshot, now=now)
     cfg = load_draft()
-    if any(cfg["fixed_points"].get(item) != points for item, (_, points, _) in ACHIEVEMENTS.items()):
-        raise ValueError("Manual reward policy mismatch")
+    if set(cfg["transition"]["retroactive_achievement_keys"]) != set(MIGRATION_REWARDS):
+        raise ValueError("Migration catalogue mismatch")
+    for item,amount in MIGRATION_REWARDS.items():
+        configured=cfg["fixed_points"].get(item)
+        # Main retains the older 75 CP Menaphite draft. The Council migration
+        # policy uses 50; a 75-point receipt remains held, never revalued.
+        if configured!=amount and not (item=="menaphite ornament kit" and configured==75):
+            raise ValueError("Migration reward policy mismatch")
     rows = []
     with reports.ledger.transaction() as db:
         for did in sorted(snapshot.active_members):
@@ -45,22 +57,23 @@ def build_packet(archive, reports, snapshot, *, now):
                 continue
             claims = states.get(did, {})
             status = {}
-            for item,(_,amount,_) in ACHIEVEMENTS.items():
-                key=event_key(did,item)
+            for item,amount in MIGRATION_REWARDS.items():
+                key=permanent_key(did,item)
                 record=db.execute("SELECT state,category FROM reviewed_submissions WHERE event_key=?",(key,)).fetchone()
                 if record is None:
                     if item in claims:
                         status[item]=claims[item]
                     continue
                 status[item]=claims.get(item) if claims.get(item) in ("pending","denied") else "held"
-                if record[0]=="approved" and record[1] in ("progression","cosmetics"):
+                if (record[0]=="approved" and record[1] in ("progression","cosmetics")
+                        and claims.get(item)!="held"):
                     credits=db.execute("SELECT discord_id,category,SUM(direction*points) FROM reviewed_points WHERE event_key=? GROUP BY discord_id,category",(key,)).fetchall()
                     if len(credits)==1 and tuple(credits[0])==(did,record[1],amount):
                         status[item]="approved"
             rows.append({"discord_id":did, "wom_id":wid, "states":status})
     if len(rows) > 500:
         raise ValueError("Manual evidence cohort exceeds bound")
-    return {"schema_version":1, "diagnostic_only":True, "generated_at":now,
+    return {"schema_version":2, "policy_commit":MIGRATION_POLICY, "diagnostic_only":True, "generated_at":now,
             "membership_generated_at":snapshot.generated_at, "rows":rows}
 
 def signed_packet(packet, key):
@@ -82,6 +95,18 @@ async def publish(config, reports, snapshot):
                                          "X-Novus-Signature":signature}) as response:
             if response.status != 200:
                 raise ValueError("Manual evidence delivery rejected")
+    # Aggregate only; no member IDs, names, or proof data in logs.
+    summary={"members":len(packet["rows"]),"approved":0,"approved_cp":0,"verified_unawarded":0,"held":0}
+    for row in packet["rows"]:
+        for item,state in row["states"].items():
+            if state=="approved":
+                summary["approved"]+=1
+                summary["approved_cp"]+=MIGRATION_REWARDS[item]
+            elif state=="verified":
+                summary["verified_unawarded"]+=1
+            else:
+                summary["held"]+=1
+    return summary
 
 
 async def run_isolated_feed(bot,config,reports,load):
@@ -90,13 +115,15 @@ async def run_isolated_feed(bot,config,reports,load):
     log=logging.getLogger(__name__)
     await bot.wait_until_ready()
     last=None
+    last_summary=None
     while not bot.is_closed():
         try:
             snapshot=await load()
-            await publish(config,reports,snapshot)
-            if last is not True:
-                log.info("Council manual achievement status feed delivered successfully")
+            summary=await publish(config,reports,snapshot)
+            if last is not True or summary!=last_summary:
+                log.info("Council canonical achievement feed delivered summary=%s",summary)
             last=True
+            last_summary=summary
         except Exception:
             if last is not False:
                 log.warning("Council manual achievement status feed unavailable")
