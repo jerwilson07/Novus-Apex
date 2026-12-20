@@ -80,6 +80,11 @@ class EvidenceArchive:
 
     def retain(self, event_key, revision, screenshots):
         """Atomically retain immutable proof before publishing a review card."""
+        with self.transaction() as db:
+            return self._retain_in_transaction(db,event_key,revision,screenshots)
+
+    def _retain_in_transaction(self, db, event_key, revision, screenshots):
+        """Internal primitive for a receipt and its proof in one archive transaction."""
         event_key, revision = self._identity(event_key, revision)
         if not isinstance(screenshots, (list,tuple)) or not 1 <= len(screenshots) <= MAX_IMAGES:
             raise ValueError("One to four screenshots required")
@@ -89,27 +94,26 @@ class EvidenceArchive:
             raise ValueError("Repeated screenshot in manifest")
         ref = self._manifest(event_key,revision,digests)
         encoded = json.dumps(digests,separators=(",",":"))
-        with self.transaction() as db:
-            existing = db.execute("SELECT archive_ref,digests FROM evidence_manifests WHERE event_key=? AND revision=?",
-                                  (event_key,revision)).fetchone()
-            if existing is not None and existing != (ref,encoded):
-                raise ValueError("Conflicting immutable evidence")
-            new = []
-            for digest,image in images:
-                old = db.execute("SELECT media_type,data FROM evidence_blobs WHERE digest=?",(digest,)).fetchone()
-                if old is None:
-                    if existing is not None:
-                        raise ValueError("Stored evidence missing; reconcile privately")
-                    new.append((digest,image.media_type,image.data))
-                elif old != (image.media_type,image.data):
-                    raise ValueError("Stored evidence integrity mismatch")
-            if new:
-                used = db.execute("SELECT COALESCE(SUM(length(data)),0) FROM evidence_blobs").fetchone()[0]
-                if used + sum(len(row[2]) for row in new) > self.capacity_bytes:
-                    raise OverflowError("Evidence capacity reached; retain original submission")
-                db.executemany("INSERT INTO evidence_blobs VALUES (?,?,?)",new)
-            if existing is None:
-                db.execute("INSERT INTO evidence_manifests VALUES (?,?,?,?)",(event_key,revision,ref,encoded))
+        existing = db.execute("SELECT archive_ref,digests FROM evidence_manifests WHERE event_key=? AND revision=?",
+                              (event_key,revision)).fetchone()
+        if existing is not None and existing != (ref,encoded):
+            raise ValueError("Conflicting immutable evidence")
+        new = []
+        for digest,image in images:
+            old = db.execute("SELECT media_type,data FROM evidence_blobs WHERE digest=?",(digest,)).fetchone()
+            if old is None:
+                if existing is not None:
+                    raise ValueError("Stored evidence missing; reconcile privately")
+                new.append((digest,image.media_type,image.data))
+            elif old != (image.media_type,image.data):
+                raise ValueError("Stored evidence integrity mismatch")
+        if new:
+            used = db.execute("SELECT COALESCE(SUM(length(data)),0) FROM evidence_blobs").fetchone()[0]
+            if used + sum(len(row[2]) for row in new) > self.capacity_bytes:
+                raise OverflowError("Evidence capacity reached; retain original submission")
+            db.executemany("INSERT INTO evidence_blobs VALUES (?,?,?)",new)
+        if existing is None:
+            db.execute("INSERT INTO evidence_manifests VALUES (?,?,?,?)",(event_key,revision,ref,encoded))
         return ref
 
     def read(self, event_key, revision, archive_ref):
@@ -141,3 +145,5 @@ class EvidenceArchive:
         except (ValueError,TypeError,sqlite3.Error):
             return False
         return True
+
+
