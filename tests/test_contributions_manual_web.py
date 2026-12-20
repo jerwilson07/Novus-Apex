@@ -40,6 +40,9 @@ class ManualWebTests(unittest.TestCase):
             ledger.decide("achievement:radiant_oathplate:10","approve:radiant",99,"approve",1,staff_ids={99},active_recipient_ids={10},approved_policy_versions={"test"})
             packet=build_packet(p/"manual.sqlite",reports,snapshot,now=now)
             self.assertEqual(packet["rows"][0]["states"]["radiant oathplate"],"approved")
+            ledger.decide("achievement:radiant_oathplate:10","reverse:radiant",99,"reverse",1,staff_ids={99},active_recipient_ids={10},reason="fixture reversal")
+            packet=build_packet(p/"manual.sqlite",reports,snapshot,now=now)
+            self.assertEqual(packet["rows"][0]["states"]["radiant oathplate"],"held")
 
     def test_disabled_and_separate_key(self):
         self.assertIsNone(configuration({},"/tmp"))

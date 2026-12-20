@@ -54,7 +54,7 @@ def build_packet(archive, reports, snapshot, *, now):
                     continue
                 status[item]=claims.get(item) if claims.get(item) in ("pending","denied") else "held"
                 if record[0]=="approved" and record[1] in ("progression","cosmetics"):
-                    credits=db.execute("SELECT discord_id,category,SUM(direction*points) FROM reviewed_current_points WHERE event_key=? GROUP BY discord_id,category",(key,)).fetchall()
+                    credits=db.execute("SELECT discord_id,category,SUM(direction*points) FROM reviewed_points WHERE event_key=? GROUP BY discord_id,category",(key,)).fetchall()
                     if len(credits)==1 and tuple(credits[0])==(did,record[1],amount):
                         status[item]="approved"
             rows.append({"discord_id":did, "wom_id":wid, "states":status})
