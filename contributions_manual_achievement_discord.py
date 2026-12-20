@@ -1,0 +1,203 @@
+"""Opt-in /rank component; private proof review, never CP or role mutation."""
+import asyncio
+import io
+import time
+import discord
+from contributions_manual_achievement import ACHIEVEMENTS, AchievementClaims, primary
+from contributions_manual_drop_discord import eligible_roles, read_screenshots
+from contributions_policy import GUILD_ID
+from novus_roles import STAFF_IDS
+from novus_brand_palette import CHAMPAGNE
+
+NONE=discord.AllowedMentions.none()
+
+class AchievementService:
+    def __init__(self,claims,load_membership):
+        if not isinstance(claims,AchievementClaims) or not callable(load_membership):
+            raise TypeError("Explicit private evidence archive required")
+        self.claims,self.load_membership=claims,load_membership
+
+    async def member(self,interaction,owner):
+        if (interaction.guild_id!=GUILD_ID or interaction.guild is None
+                or interaction.user.id!=owner or interaction.user.bot):
+            raise PermissionError("Private member interaction required")
+        fresh=await asyncio.wait_for(interaction.guild.fetch_member(owner),timeout=10)
+        if fresh.id!=owner or eligible_roles(fresh) is None:
+            raise PermissionError("Current verified member required")
+        snapshot=await asyncio.wait_for(self.load_membership(),timeout=15)
+        primary(snapshot,owner,int(time.time()))
+        status=eligible_roles(fresh)
+        if (status=='member' and owner not in snapshot.active_members) or (status=='trial' and owner not in snapshot.active_trials):
+            raise PermissionError("Membership changed")
+        return snapshot
+
+    async def reviewer(self,interaction,owner):
+        if interaction.guild_id!=GUILD_ID or interaction.guild is None or interaction.user.id!=owner or interaction.user.bot:
+            raise PermissionError("Staff only")
+        fresh=await asyncio.wait_for(interaction.guild.fetch_member(owner),timeout=10)
+        if fresh.id!=owner or fresh.bot or not any(r.id in STAFF_IDS for r in fresh.roles):
+            raise PermissionError("Current staff required")
+        return owner
+
+    def rank_view(self,interaction):
+        return AchievementRankView(self,interaction.user.id,
+            staff=any(r.id in STAFF_IDS for r in getattr(interaction.user,'roles',())))
+
+    async def picker(self,interaction,owner):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            await self.member(interaction,owner)
+            current=await asyncio.to_thread(self.claims.current,owner)
+            lines=[]
+            options=[]
+            for item,(label,points,_) in ACHIEVEMENTS.items():
+                row=current[item]
+                status='Not submitted' if row is None else {'pending':'Pending review','verified':'Verified • CP pending launch','denied':'Denied • resubmit'}[row['state']]
+                lines.append(f'**{label}** · {points} CP\n{status}')
+                if row and row['state']=='denied':
+                    lines.append(discord.utils.escape_markdown(row['reason'] or 'Staff requested new proof.'))
+                if row is None or row['state']=='denied':
+                    options.append(discord.SelectOption(label=label,value=item,description=f'{points} CP • one-time'))
+            embed=discord.Embed(title='NOVUS | Achievements',description='\n\n'.join(lines),colour=CHAMPAGNE)
+            embed.set_footer(text='Cosmetic CP only • Verified proof does not award points before launch')
+            view=AchievementPicker(self,owner,options) if options else None
+            await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=NONE,**({"view":view} if view is not None else {}))
+        except Exception:
+            await interaction.followup.send('Achievement submissions unavailable. Check your verified RSN and try again.',ephemeral=True)
+
+    async def queue(self,interaction,owner):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            await self.reviewer(interaction,owner)
+            rows=await asyncio.to_thread(self.claims.pending,exclude=owner)
+            if not rows:
+                await interaction.followup.send('No pending achievement proofs available for your review.',ephemeral=True)
+                return
+            embed=discord.Embed(title='NOVUS | Achievement Review',description='Choose an independent member claim to review. Reopen /rank for the next batch.',colour=CHAMPAGNE)
+            await interaction.followup.send(embed=embed,view=ReviewPicker(self,owner,rows),ephemeral=True,allowed_mentions=NONE)
+        except Exception:
+            await interaction.followup.send('Private staff review unavailable.',ephemeral=True)
+
+    async def show_review(self,interaction,owner,key,revision):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            await self.reviewer(interaction,owner)
+            row=await asyncio.to_thread(self.claims.get_pending,key,revision)
+            if row['discord_id']==owner:
+                raise PermissionError('No self-review')
+            images=await asyncio.to_thread(self.claims.read,key,revision,row['archive_ref'])
+            files=[discord.File(io.BytesIO(img.data),filename=f'proof-{i+1}.{ {"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[img.media_type]}') for i,img in enumerate(images)]
+            label,points,rule=ACHIEVEMENTS[row['item']]
+            embed=discord.Embed(title='NOVUS | Achievement Review',colour=CHAMPAGNE,
+                description=f'**{label}** · {points} CP\nMember: <@{row["discord_id"]}>\nVerified RSN: **{discord.utils.escape_markdown(row["rsn"])}**\n\n{rule}')
+            embed.set_footer(text='Verify the account and unlock, not the image alone. No points awarded.')
+            await self.reviewer(interaction,owner)
+            await interaction.followup.send(embed=embed,files=files,view=ReviewActions(self,owner,key,revision),ephemeral=True,allowed_mentions=NONE)
+        except Exception:
+            await interaction.followup.send('Proof unavailable or already reviewed.',ephemeral=True)
+
+    async def decide(self,interaction,owner,key,revision,decision,reason=''):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            await self.reviewer(interaction,owner)
+            snapshot=await asyncio.wait_for(self.load_membership(),timeout=15) if decision=='verified' else None
+            await self.reviewer(interaction,owner)
+            await asyncio.to_thread(self.claims.decide,key,revision,reviewer=owner,staff_ids={owner},decision=decision,reason=reason,snapshot=snapshot)
+        except Exception:
+            await interaction.followup.send('Review not saved. Check claim status, current membership and proof.',ephemeral=True)
+            return
+        await interaction.followup.send('Proof verified. CP remains pending ranking launch.' if decision=='verified' else 'Proof denied. The reason is visible to the member under /rank.',ephemeral=True)
+
+class OwnerView(discord.ui.View):
+    def __init__(self,service,owner):
+        super().__init__(timeout=300)
+        self.service,self.owner=service,owner
+    async def interaction_check(self,interaction):
+        if interaction.guild_id==GUILD_ID and interaction.user.id==self.owner and not interaction.user.bot:
+            return True
+        await interaction.response.send_message('This private panel belongs to another member.',ephemeral=True)
+        return False
+
+class AchievementRankView(OwnerView):
+    def __init__(self,service,owner,*,staff=False):
+        super().__init__(service,owner)
+        if not staff:
+            self.remove_item(self.review)
+    @discord.ui.button(label='Submit Achievement',style=discord.ButtonStyle.secondary)
+    async def submit(self,interaction,button):
+        await self.service.picker(interaction,self.owner)
+    @discord.ui.button(label='Review Achievements',style=discord.ButtonStyle.secondary)
+    async def review(self,interaction,button):
+        await self.service.queue(interaction,self.owner)
+
+class AchievementPicker(OwnerView):
+    def __init__(self,service,owner,options):
+        super().__init__(service,owner)
+        select=discord.ui.Select(placeholder='Choose an achievement',options=options)
+        async def choose(interaction):
+            item=select.values[0]
+            if item not in ACHIEVEMENTS:
+                await interaction.response.send_message('Invalid achievement.',ephemeral=True)
+                return
+            await interaction.response.send_modal(ProofModal(service,owner,item))
+        select.callback=choose
+        self.add_item(select)
+
+class ProofModal(discord.ui.Modal):
+    def __init__(self,service,owner,item):
+        super().__init__(title='Submit Achievement',timeout=300)
+        self.service,self.owner,self.item=service,owner,item
+        self.proof=discord.ui.FileUpload(required=True,min_values=1,max_values=4)
+        self.add_item(discord.ui.Label(text='Screenshot proof',description=ACHIEVEMENTS[item][2],component=self.proof))
+    async def on_submit(self,interaction):
+        if interaction.guild_id!=GUILD_ID or interaction.user.id!=self.owner or interaction.user.bot:
+            await interaction.response.send_message('This form belongs to another member.',ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            images=await read_screenshots(self.proof.values)
+            snapshot=await self.service.member(interaction,self.owner)
+            task=asyncio.create_task(asyncio.to_thread(self.service.claims.submit,snapshot,self.owner,self.item,images))
+            try:
+                row,created=await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await asyncio.gather(task,return_exceptions=True)
+                raise
+            msg='Proof saved privately. Awaiting staff review.' if created else 'This achievement already has a pending or verified claim.'
+        except Exception:
+            msg='Proof could not be saved. Check your current RSN and screenshot files, then try again.'
+        await interaction.followup.send(msg,ephemeral=True,allowed_mentions=NONE)
+
+class ReviewPicker(OwnerView):
+    def __init__(self,service,owner,rows):
+        super().__init__(service,owner)
+        select=discord.ui.Select(placeholder='Select claim',options=[discord.SelectOption(
+            label=f'{row["rsn"]} • {ACHIEVEMENTS[row["item"]][0]}'[:100],value=str(i)) for i,row in enumerate(rows)])
+        async def choose(interaction):
+            if select.values[0] not in {str(i) for i in range(len(rows))}:
+                await interaction.response.send_message('Invalid claim.',ephemeral=True)
+                return
+            row=rows[int(select.values[0])]
+            await service.show_review(interaction,owner,row['event_key'],row['revision'])
+        select.callback=choose
+        self.add_item(select)
+
+class ReviewActions(OwnerView):
+    def __init__(self,service,owner,key,revision):
+        super().__init__(service,owner)
+        self.key,self.revision=key,revision
+    @discord.ui.button(label='Verify Proof',style=discord.ButtonStyle.success)
+    async def verify(self,interaction,button):
+        await self.service.decide(interaction,self.owner,self.key,self.revision,'verified')
+    @discord.ui.button(label='Deny',style=discord.ButtonStyle.danger)
+    async def deny(self,interaction,button):
+        await interaction.response.send_modal(DenyModal(self.service,self.owner,self.key,self.revision))
+
+class DenyModal(discord.ui.Modal):
+    def __init__(self,service,owner,key,revision):
+        super().__init__(title='Deny Achievement Proof',timeout=300)
+        self.service,self.owner,self.key,self.revision=service,owner,key,revision
+        self.reason=discord.ui.TextInput(label='Reason',style=discord.TextStyle.paragraph,required=True,max_length=500)
+        self.add_item(self.reason)
+    async def on_submit(self,interaction):
+        await self.service.decide(interaction,self.owner,self.key,self.revision,'denied',self.reason.value)
