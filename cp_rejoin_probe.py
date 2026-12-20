@@ -3,6 +3,12 @@ import asyncio
 import json
 import logging
 import os
+import hashlib
+import io
+import re
+import sqlite3
+from pathlib import Path
+from contextlib import closing
 from datetime import timedelta
 from urllib.error import HTTPError
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
@@ -54,6 +60,46 @@ def probe(url,token):
     histories,document=fetch_document_details(url,token)
     return summarize(histories,document)
 
+def retained_scope(env):
+    """Reuse the previously authorized exact retained receipt, never open an export."""
+    if env.get("CP_DINK_RETAINED_IMPORT_ENABLED")=="true":
+        return None
+    values=[env.get(name,"") for name in ("DINK_RETAINED_TRANSFER_AT","DINK_RETAINED_TRANSFER_ITEM","DINK_RETAINED_TRANSFER_SHA256")]
+    if not all(values):
+        return None
+    at,item,digest=values
+    if not re.fullmatch(r"[1-9][0-9]{0,10}",at) or not re.fullmatch(r"[1-9][0-9]{0,9}",item) or not re.fullmatch(r"[0-9a-f]{64}",digest):
+        raise ValueError("Invalid retained receipt scope")
+    return int(at),int(item),digest
+
+def retained_readback(root,scope):
+    """Verify the independent Apex copy in a bounded query-only transaction."""
+    from PIL import Image
+    root=Path(root)
+    at,item,digest=scope
+    folder=root/"dink-retained-proof"
+    path=folder/f"receipt-{at}-{item}.sqlite3"
+    if not root.is_absolute() or root.is_symlink() or not folder.is_dir() or folder.is_symlink() or not path.is_file() or path.is_symlink():
+        raise ValueError("Retained proof unavailable")
+    with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=3)) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
+        rows=db.execute("SELECT received,item_id,quantity,sha256,LENGTH(screenshot) FROM retained_receipt LIMIT 2").fetchall()
+        if len(rows)!=1:
+            raise ValueError("Retained receipt cardinality mismatch")
+        received,ident,quantity,saved,size=rows[0]
+        if (received,ident)!=(at,item) or type(quantity) is not int or quantity<=0 or saved!=digest or type(size) is not int or not 0<size<=8*1024*1024:
+            raise ValueError("Retained receipt metadata mismatch")
+        blob=db.execute("SELECT screenshot FROM retained_receipt LIMIT 1").fetchone()[0]
+        if not isinstance(blob,bytes) or len(blob)!=size or hashlib.sha256(blob).hexdigest()!=digest:
+            raise ValueError("Retained proof digest mismatch")
+        with Image.open(io.BytesIO(blob)) as image:
+            if image.format not in ("PNG","JPEG","WEBP") or image.width*image.height>20_000_000:
+                raise ValueError("Unsupported retained image")
+            image.verify()
+    return {"archive_verified":True,"receipt_at":at,"item_id":item,"quantity":quantity,"screenshot_bytes":size,
+            "independent_party_verified":False,"game_event_verified":False,"cp_writes":0,"public_posts":0}
+
 async def run_probe(bot,environ=None):
     try:
         scope=settings(os.environ if environ is None else environ)
@@ -63,6 +109,15 @@ async def run_probe(bot,environ=None):
     if scope is None:
         return
     await bot.wait_until_ready()
+    try:
+        retained=retained_scope(os.environ if environ is None else environ)
+        if retained is not None:
+            if not os.path.ismount("/data"):
+                raise ValueError("Persistent volume required")
+            result=await asyncio.to_thread(retained_readback,Path("/data"),retained)
+            log.info("CP release retained proof readback summary=%s",json.dumps(result,sort_keys=True))
+    except Exception as exc:
+        log.warning("CP release retained proof readback withheld reason=%s",type(exc).__name__)
     for attempt in range(6):
         if bot.is_closed():
             return
@@ -74,3 +129,4 @@ async def run_probe(bot,environ=None):
             log.warning("CP rejoin preflight unavailable attempt=%d reason=%s",attempt+1,type(exc).__name__)
             if attempt<5:
                 await asyncio.sleep(30)
+
