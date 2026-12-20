@@ -1388,7 +1388,7 @@ def comparable_components(value):
  if isinstance(value,dict):
   return {k:comparable_components(v) for k,v in value.items()
           if k not in ("id","proxy_url","width","height","content_type","placeholder","placeholder_version")
-          and v is not None}
+          and v is not None and not (value.get("type")==2 and k=="disabled" and v is False)}
  return value
 
 async def edit_if_changed(message, **kwargs):
@@ -2914,7 +2914,7 @@ async def publish_raid_board_pages(channel,g,activity,message,blocks,mentions):
  return await publish_board_pages(channel,g,activity,message,raid_board_page_plan(activity,blocks),mentions)
 
 
-async def publish_board_pages(channel,g,activity,message,plan,mentions):
+async def publish_board_pages(channel,g,activity,message,plan,mentions,*,paced=False):
  tracked={r["page"]:r for r in await store.raid_pages(g,activity)}
  saved=[message]
  if message is None:
@@ -2936,7 +2936,8 @@ async def publish_board_pages(channel,g,activity,message,plan,mentions):
  for i in reversed(range(len(plan))):
   _,view=plan[i]
   if i or message is not None or len(plan)>1:
-   saved[i]=await edit_if_changed(saved[i],view=view,allowed_mentions=mentions,attachments=[])
+   edit=paced_startup_edit if paced else edit_if_changed
+   saved[i]=await edit(saved[i],view=view,allowed_mentions=mentions,attachments=[])
  for i,page in tracked.items():
   if i<len(plan):
    continue
@@ -3206,7 +3207,7 @@ async def write_linked_board(channel,g,activity,message=None,*,archived_only=Fal
   mentions=discord.AllowedMentions.none()
   if g==NOVUS_GUILD_ID:
    messages=await publish_board_pages(channel,g,activity,message,
-                                      compact_public_page_plan(g,activity,blocks),mentions)
+                                      compact_public_page_plan(g,activity,blocks),mentions,**({"paced":True} if archived_only else {}))
   elif factory is RaidLeaderboard:
    messages=await publish_raid_board_pages(channel,g,activity,message,blocks,mentions)
   else:
@@ -3484,7 +3485,7 @@ async def refresh_live_proof_links():
      proof_boards_ok=False
      logging.exception("Unable to rotate proof links for %s",activity)
    try:
-    if await refresh_proof_snapshot(guild.id) and proof_boards_ok:
+    if await refresh_proof_snapshot(guild.id,paced=True) and proof_boards_ok:
      await repair_public_board_order(guild.id)
      await restore_staff_proof_cards(guild.id)
    except aiosqlite.Error:
@@ -4196,7 +4197,7 @@ async def refresh_diary_proofs(records):
     except (discord.HTTPException,OSError,aiosqlite.Error):
      logging.exception("Diary proof link unavailable for PB #%s",record["id"])
 
-async def refresh_proof_snapshot(guild_id,*,published=None):
+async def refresh_proof_snapshot(guild_id,*,published=None,paced=False):
  tracked=await store.snapshot_panel(guild_id)
  if not tracked:
   return True
@@ -4212,7 +4213,7 @@ async def refresh_proof_snapshot(guild_id,*,published=None):
     if path and path.is_file() and proof_link_needs_refresh(PUBLIC_PROOF_URLS.get(r["proof"]),at):
      await cache_proof_from_review(r,path)
    messages=await publish_board_pages(channel,guild_id,SNAPSHOT_CONTINUATION_KEY,message,
-                                      snapshot_page_plan(leaders,recent),discord.AllowedMentions.none())
+                                      snapshot_page_plan(leaders,recent),discord.AllowedMentions.none(),**({"paced":True} if paced else {}))
   if published is not None:
    published.extend(messages)
   return True
