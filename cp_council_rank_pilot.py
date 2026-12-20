@@ -367,29 +367,39 @@ class RankView(discord.ui.View):
                 view=RankView(self.owner,self.renderer,section,self.audit_loader),allowed_mentions=discord.AllowedMentions.none())
         self.stop()
 
-def install(bot,pb_preview):
-    if os.environ.get("CP_COUNCIL_RANK_PILOT_ENABLED")!="true":
-        return False
-    base=os.environ.get("CP_COHORT_PILOT_URL","")
-    token=os.environ.get("CP_COHORT_PILOT_TOKEN","")
+def configured_council_handler(pb_preview,environ=None):
+    """Build the same private preview for a slash command or owner-bound button."""
+    env=os.environ if environ is None else environ
+    if env.get("CP_COUNCIL_RANK_PILOT_ENABLED")!="true":
+        return None
+    base=env.get("CP_COHORT_PILOT_URL","")
+    token=env.get("CP_COHORT_PILOT_TOKEN","")
     if not re.fullmatch(r"https://[a-z0-9-]+\.up\.railway\.app/contributions/cohort-preview",base) or not re.fullmatch(r"[0-9a-f]{64}",token):
         raise ValueError("Council preview configuration missing")
     url=base.removesuffix("/contributions/cohort-preview")+PATH
     audit_url=base.removesuffix("/contributions/cohort-preview")+AUDIT_PATH
-    guild=discord.Object(id=GUILD_ID)
-    if bot.tree.get_command("rank",guild=guild) or bot.tree.get_command("rank"):
-        raise ValueError("Rank command already registered")
     lock=asyncio.Lock()
-    @app_commands.checks.cooldown(1,45.0,key=lambda i:i.user.id)
+    next_allowed={}
     async def rank(interaction:discord.Interaction):
         if not allowed(interaction):
             await interaction.response.send_message("Rank preview is currently limited to Founder and Council.",ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True,thinking=True)
+        did=interaction.user.id
+        if not await fresh_council(interaction,did):
+            await interaction.followup.send("Council preview is no longer available to you.",ephemeral=True)
+            return
         if lock.locked():
             await interaction.followup.send("Another preview is loading. Try again shortly.",ephemeral=True)
             return
-        did=interaction.user.id
+        now=time.monotonic()
+        for uid, expiry in list(next_allowed.items()):
+            if expiry<=now:
+                next_allowed.pop(uid,None)
+        if did in next_allowed or len(next_allowed)>=500:
+            await interaction.followup.send("Please wait before requesting another rank preview.",ephemeral=True)
+            return
+        next_allowed[did]=now+45
         async def audit_loader(component):
             if lock.locked() or not await fresh_council(component,did) or lock.locked():
                 raise PermissionError("Council audit unavailable")
@@ -433,6 +443,16 @@ def install(bot,pb_preview):
                     view=RankView(did,None,audit_loader=audit_loader),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
             else:
                 await interaction.followup.send("Your verified membership, rank or tenure evidence is unavailable. No points have been changed.",ephemeral=True)
+    return rank
+
+
+def install(bot,pb_preview,*,handler=None,environ=None):
+    rank=handler if handler is not None else configured_council_handler(pb_preview,environ)
+    if rank is None:
+        return False
+    guild=discord.Object(id=GUILD_ID)
+    if bot.tree.get_command("rank",guild=guild) or bot.tree.get_command("rank"):
+        raise ValueError("Rank command already registered")
     cmd=app_commands.Command(name="rank",description="View your private Council rank and Clan Points preview",callback=rank)
     @cmd.error
     async def on_error(interaction,error):
@@ -443,3 +463,4 @@ def install(bot,pb_preview):
     bot.tree.add_command(cmd,guild=guild)
     log.info("Council rank pilot registered with private evidence audit")
     return True
+
