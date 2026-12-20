@@ -33,7 +33,7 @@ class PrelaunchRank:
             await interaction.followup.send("Achievement submissions are unavailable for your current membership.",ephemeral=True)
             return
         card=discord.Embed(title="NOVUS | Achievements",colour=CHAMPAGNE,
-            description="Submit proof of completed manual achievements for staff verification. Verified evidence does not award CP or change your rank before launch.")
+            description="For automatic achievement tracking, sync RuneProfile on your verified primary account. If you prefer not to use RuneProfile, select **Submit Achievement** to send proof of any of the 16 approved achievements. Primary account only; no duplicate or alt achievement credit. Verified evidence does not award CP or change your rank before launch.")
         await interaction.followup.send(embed=card,view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
 def install_prelaunch(tree,service):
@@ -89,3 +89,4 @@ def install_rank_commands(bot,pb_preview,environ=None):
     if council is not None and install_council(bot,pb_preview,handler=council,environ=env):
         return "council"
     return "disabled"
+
