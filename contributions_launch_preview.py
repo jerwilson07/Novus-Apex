@@ -32,11 +32,12 @@ class MemberRankEvidence:
     trial_review_started_at: datetime | None = None
     trial_review_deadline: datetime | None = None
 
-def _retroactive_evidence(db,did,config,ca):
+def _retroactive_evidence(db,did,config,ca,manual_states=None):
     """Read canonical permanent rewards; do not infer missing cosmetic inventory."""
     approved={}
     projected={}
     held=[]
+    manual_states=manual_states or {}
     keys=config["transition"]["retroactive_achievement_keys"]
     for item in keys:
         key="achievement:"+item.replace("'","").replace(" ","_")+":"+str(did)
@@ -53,14 +54,16 @@ def _retroactive_evidence(db,did,config,ca):
                     continue
             # An existing unresolved decision is not a fresh unawarded achievement.
             held.append(item)
-        elif verified_ca:
+        elif verified_ca or manual_states.get(item)=="verified":
             projected[item]=amount
+        elif item in manual_states:
+            held.append(item)
     return {"approved_cp":sum(approved.values()),"projected_unawarded_cp":sum(projected.values()),
             "approved_achievements":approved,"projected_achievements":projected,
             "held_achievements":held,"inventory_complete":False}
 
 
-def simulate_launch(reports,snapshot,evidence,*,now=None):
+def simulate_launch(reports,snapshot,evidence,*,now=None,manual_archive=None):
     """Preview the Council draft for current eligible identities, without mutation.
 
     Actual held roles are preserved in the result. Squire-based placement is
@@ -70,12 +73,17 @@ def simulate_launch(reports,snapshot,evidence,*,now=None):
         raise TypeError("Verified reports and membership required")
     now=utc(now or datetime.now(timezone.utc))
     eligible=reports._eligible(snapshot,now)
+    manual={}
+    if manual_archive is not None:
+        from contributions_manual_achievement import read_manual_migration
+        manual=read_manual_migration(manual_archive,snapshot,now=int(now.timestamp()))
     # A cohort must use one ledger read snapshot for totals and all trial
     # balances; concurrent approvals cannot produce mixed-generation output.
     with reports.ledger.transaction() as db:
-        return _simulate_launch(reports,snapshot,evidence,now,eligible,db)
+        return _simulate_launch(reports,snapshot,evidence,now,eligible,db,manual)
 
-def _simulate_launch(reports,snapshot,evidence,now,eligible,db):
+def _simulate_launch(reports,snapshot,evidence,now,eligible,db,manual=None):
+    manual=manual or {}
     totals=reports._totals(now,db=db)
     if not isinstance(evidence,(list,tuple)):
         raise ValueError("Member evidence sequence required")
@@ -95,6 +103,8 @@ def _simulate_launch(reports,snapshot,evidence,now,eligible,db):
         base={"discord_id":did,"membership":"trial" if trial else "member",
               "reviewed_cp":points,"actual_rank":None if row is None else row.current_rank,
               "authorized_role_changes":[]}
+        if did in manual:
+            base["manual_achievement_states"]=manual[did]
         if row is None or (not trial and (type(row.completed_months) is not int or row.completed_months<0)):
             results.append({**base,"status":"missing_evidence"})
             continue
@@ -144,7 +154,7 @@ def _simulate_launch(reports,snapshot,evidence,now,eligible,db):
         prestige_ok=identity is not None and identity.discord_id==did and identity.eligible()
         ca=row.ca_tier if prestige_ok else None
         kc=row.raid_kc if prestige_ok else None
-        retro=_retroactive_evidence(db,did,config,ca if row.prestige_wom_id==snapshot.primary_wom_ids.get(did) else None)
+        retro=_retroactive_evidence(db,did,config,ca if row.prestige_wom_id==snapshot.primary_wom_ids.get(did) else None,manual.get(did))
         transition=preview_migration_placement(row.completed_months,
             retro["approved_cp"]+retro["projected_unawarded_cp"],verified_active=True,
             ca_tier=ca,raid_kc=kc,config=config)
@@ -175,7 +185,7 @@ def _simulate_launch(reports,snapshot,evidence,now,eligible,db):
     return {"policy_version":config["version"],"approved":False,"summary":summary,"members":results}
 
 
-def simulate_sync_snapshot(reports, snapshot, *, now=None):
+def simulate_sync_snapshot(reports, snapshot, *, now=None,manual_archive=None):
     """Use authenticated Sync rank and tenure rows without inferring skill proof.
 
     CA, Diary, raid KC and trial pathway evidence remain unresolved until their
@@ -184,10 +194,10 @@ def simulate_sync_snapshot(reports, snapshot, *, now=None):
     if not isinstance(snapshot,MembershipSnapshot) or snapshot.rank_evidence is None:
         raise ValueError("Authoritative Sync rank evidence unavailable")
     evidence=[MemberRankEvidence(did,**row) for did,row in snapshot.rank_evidence.items()]
-    return simulate_launch(reports,snapshot,evidence,now=now)
+    return simulate_launch(reports,snapshot,evidence,now=now,manual_archive=manual_archive)
 
 
-async def simulate_with_diary(reports,snapshot,diary_cog,*,now=None):
+async def simulate_with_diary(reports,snapshot,diary_cog,*,now=None,manual_archive=None):
     """Read-only cohort simulation with optional existing proof-verified Diary data.
 
     Preserve source freshness; unavailable Diary evidence is counted and held,
@@ -220,7 +230,7 @@ async def simulate_with_diary(reports,snapshot,diary_cog,*,now=None):
         values=[(row,row.discord_id in snapshot.active_members) for row in rows]
     if not 0<=int(datetime.now(timezone.utc).timestamp())-snapshot.generated_at<=MAX_AGE_SECONDS:
         raise ValueError("Cohort snapshot expired; use a fresh bounded preview")
-    result=simulate_launch(reports,snapshot,[row for row,_ in values],now=now)
+    result=simulate_launch(reports,snapshot,[row for row,_ in values],now=now,manual_archive=manual_archive)
     result["summary"]["diary_lookup_failed_or_skipped"]=sum(held for _,held in values)
     return result
 
