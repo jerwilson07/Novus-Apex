@@ -134,11 +134,13 @@ def standings_embed(report):
     return embed
 
 class ReportCommands:
-    def __init__(self,reports,load_membership):
+    def __init__(self,reports,load_membership,*,achievement_service=None,council_callback=None):
         if not isinstance(reports,ContributionReports) or not callable(load_membership):
             raise TypeError("Trusted report services required")
         self.reports=reports
         self.load_membership=load_membership
+        self.achievement_service=achievement_service
+        self.council_callback=council_callback
 
     async def _context(self,interaction):
         if interaction.guild_id!=GUILD_ID or interaction.user.bot:
@@ -166,6 +168,14 @@ class ReportCommands:
             return
         await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
+    def _rank_tools(self,interaction,*,can_submit=True):
+        if self.achievement_service is None and self.council_callback is None:
+            return {}
+        from contributions_manual_achievement_discord import rank_tools_view
+        view=rank_tools_view(interaction,self.achievement_service,
+            council_callback=self.council_callback,can_submit=can_submit)
+        return {} if view is None else {"view":view}
+
     async def rank(self,interaction):
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
@@ -174,9 +184,10 @@ class ReportCommands:
             avatar=getattr(getattr(interaction.user,"display_avatar",None),"url",None)
             embed=rank_embed(profile,avatar_url=avatar)
         except Exception:
-            await interaction.followup.send("Rank progress is unavailable for your current membership.",ephemeral=True)
+            await interaction.followup.send("Rank progress is unavailable for your current membership.",
+                ephemeral=True,allowed_mentions=discord.AllowedMentions.none(),**self._rank_tools(interaction,can_submit=False))
             return
-        await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+        await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none(),**self._rank_tools(interaction))
 
     async def contributions(self,interaction,period="monthly"):
         await interaction.response.defer(ephemeral=True,thinking=True)
@@ -208,16 +219,12 @@ def install_report_commands(tree,service):
     tree.add_command(app_commands.Command(name="contributions",description="View the Novus Clan Points standings",callback=contributions),guild=guild)
 
 
-def configured_report_commands(guild_id,environ=None):
-    """Read-only reports can run without starting the award/recovery worker."""
+def configured_evidence_loader(guild_id,env):
+    """Shared source validation for reports and isolated manual submissions."""
     import os
     import re
     from pathlib import Path
-    from contributions_trial_projection import ReadOnlyLedger
     from contributions_membership import fetch_apex_rank_https
-    env=os.environ if environ is None else environ
-    if env.get("CP_RANK_REPORTS_ENABLED")!="true":
-        return None
     host=env.get("CP_APEX_EVIDENCE_HTTPS_HOST","")
     url=env.get("CP_APEX_RANK_HTTPS_URL","")
     token=env.get("CP_APEX_EVIDENCE_HTTPS_TOKEN","")
@@ -229,7 +236,6 @@ def configured_report_commands(guild_id,environ=None):
     root=Path("/data")
     if not os.path.ismount(root) or (root/"clan_points").is_symlink():
         raise ValueError("Existing persistent CP volume required")
-    reports=ContributionReports(ReadOnlyLedger(root/"clan_points"/"review.sqlite3"))
     lock=asyncio.Lock()
     async def load():
         # Refuse a pileup rather than starting concurrent full-roster reads.
@@ -237,4 +243,65 @@ def configured_report_commands(guild_id,environ=None):
             raise ValueError("Rank evidence busy")
         async with lock:
             return await asyncio.to_thread(fetch_apex_rank_https,url,token,expected_host=host)
-    return ReportCommands(reports,load)
+    return root,load
+
+
+def configured_manual_membership(guild_id,env):
+    """No rank evidence, no award runtime, just current verified primaries."""
+    import os,re,time
+    from pathlib import Path
+    from contributions_membership import fetch_membership_https
+    host=env.get("CP_MANUAL_MEMBERSHIP_HOST","")
+    url=env.get("CP_MANUAL_MEMBERSHIP_URL","")
+    token=env.get("CP_MANUAL_MEMBERSHIP_TOKEN","")
+    if (guild_id!=GUILD_ID or host!="novus-sync-production.up.railway.app"
+            or url!="https://"+host+"/contributions/membership"
+            or not re.fullmatch(r"[0-9a-f]{64}",token)
+            or any(token==v for k,v in env.items() if k!="CP_MANUAL_MEMBERSHIP_TOKEN")):
+        raise ValueError("Dedicated manual membership transport required")
+    root=Path("/data")
+    if not os.path.ismount(root) or (root/"clan_points").is_symlink():
+        raise ValueError("Existing persistent CP volume required")
+    lock=asyncio.Lock()
+    snapshot=None
+    async def load():
+        nonlocal snapshot
+        if snapshot is not None and 0<=int(time.time())-snapshot.generated_at<=45:
+            return snapshot
+        if lock.locked():
+            raise ValueError("Membership refresh busy")
+        async with lock:
+            snapshot=await asyncio.to_thread(fetch_membership_https,url,token,expected_host=host)
+            return snapshot
+    return root,load
+
+
+def configured_achievement_service(guild_id,environ=None,*,source=None):
+    """Manual proof capture can run before any rank reports or awards."""
+    import os
+    env=os.environ if environ is None else environ
+    if env.get("CP_MANUAL_ACHIEVEMENTS_ENABLED")!="true":
+        return None
+    from contributions_manual_achievement import AchievementClaims
+    from contributions_manual_achievement_discord import AchievementService
+    root,load=configured_manual_membership(guild_id,env) if source is None else source
+    archive=root/"clan_points"/"manual_achievements.sqlite3"
+    if archive.is_symlink() or not archive.parent.is_dir():
+        raise ValueError("Private persistent achievement archive required")
+    return AchievementService(AchievementClaims(archive),load)
+
+
+def configured_report_commands(guild_id,environ=None,*,council_callback=None):
+    """Read-only reports can run without starting the award/recovery worker."""
+    import os
+    from contributions_trial_projection import ReadOnlyLedger
+    env=os.environ if environ is None else environ
+    if env.get("CP_RANK_REPORTS_ENABLED")!="true":
+        return None
+    source=configured_evidence_loader(guild_id,env)
+    root,load=source
+    reports=ContributionReports(ReadOnlyLedger(root/"clan_points"/"review.sqlite3"))
+    achievements=configured_achievement_service(guild_id,env,source=source)
+    return ReportCommands(reports,load,achievement_service=achievements,council_callback=council_callback)
+
+
