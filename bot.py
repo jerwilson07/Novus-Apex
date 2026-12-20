@@ -1034,21 +1034,17 @@ class PB(commands.Bot):
    for name in retired_commands:
     self.tree.remove_command(name,guild=guild)
    self.tree.copy_global_to(guild=guild)
-   if os.environ.get("CP_RANK_REPORTS_ENABLED")=="true":
-    try:
-     from contributions_report_commands import configured_report_commands,install_report_commands
-     service=configured_report_commands(GUILD_ID)
-     if service is not None:
-      install_report_commands(self.tree,service)
-    except Exception:
-     logging.warning("CP rank reports disabled: configuration unavailable")
-   else:
-    from cp_council_rank_pilot import install as install_council_rank
-    install_council_rank(self,vecs_board_preview)
+   from contributions_rank_router import install_rank_commands
+   rank_mode=install_rank_commands(self,vecs_board_preview)
+   logging.info("CP private rank command mode=%s",rank_mode)
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
 
  async def close(self):
+  manual_web_task=getattr(self,"_cp_manual_web_task",None)
+  if manual_web_task:
+   manual_web_task.cancel()
+   await asyncio.gather(manual_web_task,return_exceptions=True)
   rejoin_task=getattr(self,"_cp_rejoin_probe_task",None)
   if rejoin_task:
    rejoin_task.cancel()
@@ -6156,3 +6152,4 @@ if __name__=="__main__":
  if not TOKEN:raise RuntimeError("DISCORD_TOKEN environment variable is required")
  if not REVIEW_ID:raise RuntimeError("REVIEW_CHANNEL_ID environment variable is required")
  bot.run(TOKEN,log_handler=None)
+
