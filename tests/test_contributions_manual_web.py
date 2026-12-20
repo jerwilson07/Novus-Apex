@@ -31,8 +31,8 @@ class ManualWebTests(unittest.TestCase):
             reports=ContributionReports(ReadOnlyLedger(p/"review.sqlite3"))
             before=(p/"manual.sqlite").read_bytes(),(p/"review.sqlite3").read_bytes()
             packet=build_packet(p/"manual.sqlite",reports,snapshot,now=now)
-            self.assertEqual(packet["schema_version"],2)
-            self.assertEqual(packet["rows"],[{"discord_id":10,"wom_id":1,"states":{"ancient fabric":"verified","radiant oathplate":"held"}}])
+            self.assertEqual(packet["schema_version"],3)
+            self.assertEqual(packet["rows"],[{"discord_id":10,"wom_id":1,"states":{"ancient fabric":"verified","radiant oathplate":"held"},"proof_states":{"ancient fabric":"verified","radiant oathplate":"verified"}}])
             self.assertEqual(before,((p/"manual.sqlite").read_bytes(),(p/"review.sqlite3").read_bytes()))
             raw,sig=signed_packet(packet,b"a"*32)
             self.assertNotIn(b"fixture",raw)
@@ -41,6 +41,7 @@ class ManualWebTests(unittest.TestCase):
             ledger.decide("achievement:radiant_oathplate:10","approve:radiant",99,"approve",1,staff_ids={99},active_recipient_ids={10},approved_policy_versions={"test"})
             packet=build_packet(p/"manual.sqlite",reports,snapshot,now=now)
             self.assertEqual(packet["rows"][0]["states"]["radiant oathplate"],"approved")
+            self.assertEqual(packet["rows"][0]["proof_states"]["radiant oathplate"],"verified")
             ledger.decide("achievement:radiant_oathplate:10","reverse:radiant",99,"reverse",1,staff_ids={99},active_recipient_ids={10},reason="fixture reversal")
             packet=build_packet(p/"manual.sqlite",reports,snapshot,now=now)
             self.assertEqual(packet["rows"][0]["states"]["radiant oathplate"],"held")
@@ -81,4 +82,6 @@ class ManualWebTests(unittest.TestCase):
             packet=build_packet(p/"manual.sqlite",reports,snapshot,now=now)
             self.assertEqual(packet["rows"][0]["states"],{
                 "master ca":"approved","grandmaster ca":"held","menaphite ornament kit":"held","dizana's quiver":"approved"})
+            self.assertEqual(packet["rows"][0]["proof_states"],{})
             self.assertEqual(before,(p/"review.sqlite3").read_bytes())
+
