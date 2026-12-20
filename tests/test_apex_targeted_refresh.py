@@ -63,3 +63,21 @@ class Top10UploadTests(unittest.IsolatedAsyncioTestCase):
    await bot.refresh_top10_if_changed(old,view)
    http.get_from_cdn.assert_not_awaited()
    old.edit.assert_awaited_once()
+
+
+class ProofRefreshPacingTests(unittest.IsolatedAsyncioTestCase):
+ async def test_unchanged_button_does_not_edit_or_wait(self):
+  from unittest.mock import AsyncMock,patch
+  from types import SimpleNamespace as NS
+  import bot
+  button={"type":2,"style":5,"label":"Proof","url":"https://example.com/proof?ex=abc"}
+  old=NS(components=[NS(to_dict=lambda:{**button,"disabled":False,"id":3})],edit=AsyncMock(),attachments=[])
+  view=NS(to_components=lambda:[button])
+  with patch.object(bot.asyncio,"sleep",new_callable=AsyncMock) as sleep:
+   self.assertIs(await bot.paced_startup_edit(old,view=view,attachments=[]),old)
+   old.edit.assert_not_awaited()
+   sleep.assert_not_awaited()
+   changed=NS(to_components=lambda:[{**button,"url":"https://example.com/proof?ex=def"}])
+   await bot.paced_startup_edit(old,view=changed,attachments=[])
+   old.edit.assert_awaited_once()
+   sleep.assert_awaited_once_with(2.0)
