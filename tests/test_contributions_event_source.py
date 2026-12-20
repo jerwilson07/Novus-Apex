@@ -42,6 +42,28 @@ class EventSourceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.queue(),result)
         self.assertEqual(self.ledger.totals(10)["points"],0)
 
+    async def test_polished_group_event_title_preserves_geotw_classification(self):
+        self.event.name="Group Event of the Week"
+        self.event.location="W346"
+        self.event.description="<:hueycoatl:123456> **Hueycoatl Mass**\n\n**Host:** <@10>"
+        result=await self.queue()
+        self.assertEqual([(r["discord_id"],r["points"]) for r in result["queued"]],[(10,20),(20,20),(10,30)])
+        self.assertEqual(self.ledger.totals(10)["points"],0)
+
+    async def test_malformed_or_untrusted_reserved_group_event_never_queues(self):
+        self.event.name="Group Event of the Week"
+        self.event.description="Not a verified Raider layout"
+        with self.assertRaises(ValueError):
+            await self.queue()
+        self.event.description="**Hueycoatl Mass**\n\n**Host:** <@10>"
+        self.event.location="W347"
+        with self.assertRaises(ValueError):
+            await self.queue()
+        self.event.location="W346"
+        self.event.creator_id=123
+        with self.assertRaises(ValueError):
+            await self.queue()
+
     async def test_scheduled_cancelled_or_wrong_creator_never_awarded(self):
         for status in (discord.EventStatus.scheduled,discord.EventStatus.cancelled):
             self.event.status=status
@@ -136,3 +158,4 @@ class EventSourceTests(unittest.IsolatedAsyncioTestCase):
                     launch_at=self.now-timedelta(days=10),raider_bot_id=555,retain_attestation=retain)
         with self.ledger.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
+

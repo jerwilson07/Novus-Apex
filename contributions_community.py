@@ -82,7 +82,9 @@ def queue_community(ledger, event, snapshot, *, now, launch_at):
         # path, not a second community event identity.
         if item not in config["transition"]["retroactive_achievement_keys"]:
             raise ValueError("Use canonical loot workflow")
-        category="progression"
+        # Ancient fabric is a permanent cosmetic: retain via the existing cosmetic
+        # ledger category and exclude it from the qualifying trial CP gate.
+        category="cosmetics" if item=="ancient fabric" else "progression"
         key=f"achievement:{item.replace(' ','_').replace(chr(39),'')}:{did}"
         result=preview_fixed_reward(item,historical=historical,verified_active=True,
                                    verified_evidence=True,config=config)

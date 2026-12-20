@@ -4,9 +4,12 @@
   "policy_version": "council-draft-2026-12-14",
   "source_blobs": {
     "apex_draft": "460c491bac404c8aa05b83a91fd0a9428d5db54b",
-    "council_website": "6e59c293dd21eda8cf78ed2a6cade4cda7bfa998"
+    "council_website": "6e59c293dd21eda8cf78ed2a6cade4cda7bfa998",
+    "council_floor_alignment": "1fa370019f8c2e7bef93fc281d50c5d19d0beca6",
+    "council_confirmed_six_floors": "19a95642d295ca4c5db93b0ca269b5bb74ff6532",
+    "council_current_fixed_rewards": "b2967eb8159a999a7c21a811018d0e3734e1bb28"
   },
-  "note": "Comparison only. Matching proposals are not approved policy. No item ID, floor resolution, component conversion or automatic reward eligibility is inferred.",
+  "note": "Comparison only. Matching proposals are not approved policy. No item ID, floor resolution, component conversion or automatic reward eligibility is inferred. On 2026-12-18 the owner confirmed retaining the existing bot floors for the 23 conflicts; historical website floors are retained separately. The council_website blob remains the original comparison (including the historical fixed-reward section); council_floor_alignment records the updated floor source. The six additional floors were subsequently confirmed individually. The cloth requires two independently verified component quotes; the staged catalogue intake now supports both and withholds incomplete pricing. No floor resolution or live award authorization is inferred. The 22 currently configured fixed rewards match both drafts; historical values are retained in historical_fixed_rows and the two unconfigured rewards (Ava’s assembler ornament kit and Zulrah mutagen) were explicitly excluded at launch by the owner on 2026-12-18 and have no proposed CP. Owner confirmed the Fortified ward kit is the Menaphite ornament kit (one canonical reward, 50 CP, retroactive eligible). On 2026-12-19 the owner approved Ancient fabric (Pete Kayer final challenge), 50 CP once per member, retroactive eligible with verified proof; not qualifying trial CP. No provider item identity or historical completion is inferred.",
   "valuation": {
     "maximum_points_per_person_per_drop": 250,
     "cap_scope": "per_eligible_person_after_split"
@@ -17,26 +20,30 @@
       "source_label": "Chambers of Xeric",
       "item": "Arcane prayer scroll",
       "lookup_key": "prayer scrolls",
-      "website_floor_m": 30,
+      "website_floor_m": 20,
       "bot_floor_m": 20,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 30,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "cox",
       "source_label": "Chambers of Xeric",
       "item": "Dexterous prayer scroll",
       "lookup_key": "prayer scrolls",
-      "website_floor_m": 30,
+      "website_floor_m": 20,
       "bot_floor_m": 20,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 30,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "cox",
@@ -82,26 +89,30 @@
       "source_label": "Chambers of Xeric",
       "item": "Ancestral robe top",
       "lookup_key": "ancestral pieces",
-      "website_floor_m": 100,
+      "website_floor_m": 80,
       "bot_floor_m": 80,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 100,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "cox",
       "source_label": "Chambers of Xeric",
       "item": "Ancestral robe bottom",
       "lookup_key": "ancestral pieces",
-      "website_floor_m": 100,
+      "website_floor_m": 80,
       "bot_floor_m": 80,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 100,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "cox",
@@ -173,78 +184,90 @@
       "source_label": "Theatre of Blood",
       "item": "Avernic defender hilt",
       "lookup_key": "avernic defender hilt",
-      "website_floor_m": 50,
+      "website_floor_m": 40,
       "bot_floor_m": 40,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 50,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "tob",
       "source_label": "Theatre of Blood",
       "item": "Justiciar faceguard",
       "lookup_key": "justiciar pieces",
-      "website_floor_m": 75,
+      "website_floor_m": 50,
       "bot_floor_m": 50,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 75,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "tob",
       "source_label": "Theatre of Blood",
       "item": "Justiciar chestguard",
       "lookup_key": "justiciar pieces",
-      "website_floor_m": 75,
+      "website_floor_m": 50,
       "bot_floor_m": 50,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 75,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "tob",
       "source_label": "Theatre of Blood",
       "item": "Justiciar legguards",
       "lookup_key": "justiciar pieces",
-      "website_floor_m": 75,
+      "website_floor_m": 50,
       "bot_floor_m": 50,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 75,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "tob",
       "source_label": "Theatre of Blood",
       "item": "Ghrazi rapier",
       "lookup_key": "ghrazi rapier",
-      "website_floor_m": 100,
+      "website_floor_m": 75,
       "bot_floor_m": 75,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 100,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "tob",
       "source_label": "Theatre of Blood",
       "item": "Sanguinesti staff",
       "lookup_key": "sanguinesti staff",
-      "website_floor_m": 125,
+      "website_floor_m": 100,
       "bot_floor_m": 100,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 125,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "tob",
@@ -264,39 +287,45 @@
       "source_label": "Tombs of Amascut",
       "item": "Lightbearer",
       "lookup_key": "lightbearer",
-      "website_floor_m": 20,
+      "website_floor_m": 15,
       "bot_floor_m": 15,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 20,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "toa",
       "source_label": "Tombs of Amascut",
       "item": "Osmumten’s fang",
       "lookup_key": "osmumten's fang",
-      "website_floor_m": 40,
+      "website_floor_m": 25,
       "bot_floor_m": 25,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 40,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "toa",
       "source_label": "Tombs of Amascut",
       "item": "Elidinis’ ward",
       "lookup_key": "elidinis' ward",
-      "website_floor_m": 40,
+      "website_floor_m": 25,
       "bot_floor_m": 25,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 40,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "toa",
@@ -316,26 +345,30 @@
       "source_label": "Tombs of Amascut",
       "item": "Masori body",
       "lookup_key": "masori pieces",
-      "website_floor_m": 100,
+      "website_floor_m": 60,
       "bot_floor_m": 60,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 100,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "toa",
       "source_label": "Tombs of Amascut",
       "item": "Masori chaps",
       "lookup_key": "masori pieces",
-      "website_floor_m": 80,
+      "website_floor_m": 60,
       "bot_floor_m": 60,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 80,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "toa",
@@ -355,52 +388,60 @@
       "source_label": "The Fractured Archive",
       "item": "Rondache",
       "lookup_key": "rondache",
-      "website_floor_m": 50,
+      "website_floor_m": 30,
       "bot_floor_m": 30,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 50,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "tfa",
       "source_label": "The Fractured Archive",
       "item": "Zorya’s tome",
       "lookup_key": "zorya's tome",
-      "website_floor_m": 75,
+      "website_floor_m": 50,
       "bot_floor_m": 50,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 75,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "tfa",
       "source_label": "The Fractured Archive",
       "item": "Horn of Bran",
-      "lookup_key": null,
-      "website_floor_m": 100,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "lookup_key": "horn of bran",
+      "website_floor_m": 200,
+      "bot_floor_m": 200,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 100,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "tfa",
       "source_label": "The Fractured Archive",
       "item": "Ascension crossbows",
-      "lookup_key": null,
+      "lookup_key": "ascension crossbows",
       "website_floor_m": 150,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "bot_floor_m": 150,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 150,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "tfa",
@@ -419,40 +460,46 @@
       "source": "doom",
       "source_label": "Doom of Mokhaiotl",
       "item": "Mokhaiotl cloth",
-      "lookup_key": null,
+      "lookup_key": "mokhaiotl cloth",
       "website_floor_m": 50,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "bot_floor_m": 50,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": true,
+      "historical_website_floor_m": 50,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "doom",
       "source_label": "Doom of Mokhaiotl",
       "item": "Eye of Ayak",
-      "lookup_key": null,
-      "website_floor_m": 75,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "lookup_key": "eye of ayak",
+      "website_floor_m": 50,
+      "bot_floor_m": 50,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 75,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "doom",
       "source_label": "Doom of Mokhaiotl",
       "item": "Avernic treads",
-      "lookup_key": null,
+      "lookup_key": "avernic treads",
       "website_floor_m": 150,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "bot_floor_m": 150,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 150,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "nex",
@@ -523,14 +570,16 @@
       "source": "nex",
       "source_label": "Nex",
       "item": "Nihil horn",
-      "lookup_key": null,
-      "website_floor_m": 150,
-      "bot_floor_m": null,
-      "review_state": "missing_bot_floor",
+      "lookup_key": "nihil horn",
+      "website_floor_m": 300,
+      "bot_floor_m": 300,
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 150,
+      "floor_decision": "owner_confirmed_missing_floor_2026_12_18"
     },
     {
       "source": "nightmare",
@@ -550,39 +599,45 @@
       "source_label": "Nightmare / Phosani",
       "item": "Inquisitor’s great helm",
       "lookup_key": "inquisitor's great helm",
-      "website_floor_m": 75,
+      "website_floor_m": 50,
       "bot_floor_m": 50,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 75,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "nightmare",
       "source_label": "Nightmare / Phosani",
       "item": "Inquisitor’s hauberk",
       "lookup_key": "inquisitor's hauberk",
-      "website_floor_m": 100,
+      "website_floor_m": 75,
       "bot_floor_m": 75,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 100,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "nightmare",
       "source_label": "Nightmare / Phosani",
       "item": "Inquisitor’s plateskirt",
       "lookup_key": "inquisitor's plateskirt",
-      "website_floor_m": 100,
+      "website_floor_m": 75,
       "bot_floor_m": 75,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 100,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "nightmare",
@@ -628,39 +683,45 @@
       "source_label": "Nightmare / Phosani",
       "item": "Harmonised orb",
       "lookup_key": "orbs",
-      "website_floor_m": 150,
+      "website_floor_m": 100,
       "bot_floor_m": 100,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 150,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "yama",
       "source_label": "Yama",
       "item": "Soulflame horn",
       "lookup_key": "soulflame horn",
-      "website_floor_m": 40,
+      "website_floor_m": 30,
       "bot_floor_m": 30,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 40,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "yama",
       "source_label": "Yama",
       "item": "Oathplate helm",
       "lookup_key": "oathplate pieces",
-      "website_floor_m": 75,
+      "website_floor_m": 100,
       "bot_floor_m": 100,
-      "review_state": "conflicting_floors",
+      "review_state": "matching_drafts",
       "canonical_item_ids": [],
       "resolved_floor_m": null,
       "source_item_identity_verified": false,
-      "requires_component_review": false
+      "requires_component_review": false,
+      "historical_website_floor_m": 75,
+      "floor_decision": "owner_confirmed_bot_draft_2026_12_18"
     },
     {
       "source": "yama",
@@ -782,6 +843,230 @@
   ],
   "bot_only_floors": [],
   "fixed_rows": [
+    {
+      "reward": "PvM pet",
+      "website_points": 100,
+      "bot_points": 100,
+      "website_retroactive": "No",
+      "bot_retroactive": false,
+      "website_restriction": "Distinct new pet drops",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Skilling pet",
+      "website_points": 50,
+      "bot_points": 50,
+      "website_retroactive": "No",
+      "bot_retroactive": false,
+      "website_restriction": "Distinct new pet drops",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Twisted ancestral kit",
+      "website_points": 50,
+      "bot_points": 50,
+      "website_retroactive": "No",
+      "bot_retroactive": false,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Metamorphic dust",
+      "website_points": 75,
+      "bot_points": 75,
+      "website_retroactive": "No",
+      "bot_retroactive": false,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Sanguine ornament kit",
+      "website_points": 50,
+      "bot_points": 50,
+      "website_retroactive": "No",
+      "bot_retroactive": false,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Holy ornament kit",
+      "website_points": 50,
+      "bot_points": 50,
+      "website_retroactive": "No",
+      "bot_retroactive": false,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Sanguine dust",
+      "website_points": 75,
+      "bot_points": 75,
+      "website_retroactive": "No",
+      "bot_retroactive": false,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Fang ornament kit",
+      "website_points": 100,
+      "bot_points": 100,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Masori crafting kit",
+      "website_points": 50,
+      "bot_points": 50,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Menaphite ornament kit",
+      "website_points": 50,
+      "bot_points": 50,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member (Fortified ward kit)",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false,
+      "historical_aligned_points": 75
+    },
+    {
+      "reward": "Ancient remnant",
+      "website_points": 75,
+      "bot_points": 75,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Remnant of Akkha",
+      "website_points": 75,
+      "bot_points": 75,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Remnant of Ba-Ba",
+      "website_points": 75,
+      "bot_points": 75,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Remnant of Kephri",
+      "website_points": 75,
+      "bot_points": 75,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Remnant of Zebak",
+      "website_points": 75,
+      "bot_points": 75,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Jal-rek Jad (Jad transmog)",
+      "website_points": 50,
+      "bot_points": 50,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Infernal cape",
+      "website_points": 100,
+      "bot_points": 100,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Dizana’s quiver",
+      "website_points": 100,
+      "bot_points": 100,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per member",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Blorva",
+      "website_points": 200,
+      "bot_points": 200,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per complete unlock",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Radiant oathplate",
+      "website_points": 200,
+      "bot_points": 200,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per complete unlock",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Master CA",
+      "website_points": 500,
+      "bot_points": 500,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per tier",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    },
+    {
+      "reward": "Grandmaster CA",
+      "website_points": 1000,
+      "bot_points": 1000,
+      "website_retroactive": "Yes",
+      "bot_retroactive": true,
+      "website_restriction": "Once per tier; stacks with Master",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false
+    }
+  ],
+  "bot_only_fixed_rewards": ["ancient fabric"],
+  "historical_fixed_rows": [
     {
       "reward": "PvM pet",
       "website_points": 100,
@@ -973,13 +1258,9 @@
       "canonical_unlock_verified": false
     }
   ],
-  "bot_only_fixed_rewards": [
-    "ancient remnant",
-    "remnant of akkha",
-    "remnant of ba-ba",
-    "remnant of kephri",
-    "remnant of zebak",
-    "jalrek-jad",
-    "ancient fabric"
+  "unconfigured_fixed_rewards": [
+    "Ava’s assembler ornament kit",
+    "Zulrah mutagen"
   ]
 }
+

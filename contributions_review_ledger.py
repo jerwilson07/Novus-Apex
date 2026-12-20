@@ -10,8 +10,8 @@ import json
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
-from contributions_policy import CATEGORIES, DROPS_CHANNEL_ID, positive_int, stamp
+from datetime import datetime, timezone, timedelta
+from contributions_policy import CATEGORIES, DROPS_CHANNEL_ID, positive_int, stamp, utc, ET
 
 def text(value, limit, name):
     if not isinstance(value,str) or not value.strip() or len(value)>limit:
@@ -31,10 +31,49 @@ def allocation(awards):
         raise ValueError("Invalid recipient or points")
     return json.dumps(sorted(awards.items()),separators=(",",":"))
 
+# This view is a versioned part of the balance policy. CREATE VIEW IF NOT
+# EXISTS alone would silently leave stale reset rules in a migrated database.
+CURRENT_POINTS_VIEW_SQL = """CREATE VIEW IF NOT EXISTS reviewed_current_points AS
+                SELECT p.*, CASE WHEN r.cutoff IS NOT NULL AND p.occurred_at<r.cutoff
+                    THEN 1 ELSE 0 END AS retained_pre_reset
+                FROM reviewed_points p
+                LEFT JOIN (SELECT discord_id, MAX(rejoined_at) AS cutoff
+                    FROM reviewed_rejoin_episodes WHERE resets=1 GROUP BY discord_id) r
+                    ON r.discord_id=p.discord_id
+                WHERE r.cutoff IS NULL OR p.occurred_at>=r.cutoff OR p.category='cosmetics'
+                    OR (p.category='progression' AND p.event_key IN (
+                              'achievement:infernal_cape:' || p.discord_id,
+                              'achievement:dizanas_quiver:' || p.discord_id,
+                              'achievement:fang_ornament_kit:' || p.discord_id,
+                              'achievement:blorva:' || p.discord_id,
+                              'achievement:radiant_oathplate:' || p.discord_id,
+                              'achievement:master_ca:' || p.discord_id,
+                              'achievement:grandmaster_ca:' || p.discord_id,
+                              'achievement:masori_crafting_kit:' || p.discord_id,
+                              'achievement:menaphite_ornament_kit:' || p.discord_id,
+                              'achievement:ancient_remnant:' || p.discord_id,
+                              'achievement:remnant_of_akkha:' || p.discord_id,
+                              'achievement:remnant_of_ba-ba:' || p.discord_id,
+                              'achievement:remnant_of_kephri:' || p.discord_id,
+                              'achievement:remnant_of_zebak:' || p.discord_id,
+                              'achievement:jalrek-jad:' || p.discord_id
+                    ))"""
+
+def current_points_view_matches(db):
+    row=db.execute("SELECT sql FROM sqlite_master WHERE type='view' AND name='reviewed_current_points'").fetchone()
+    if row is None or not isinstance(row[0],str):
+        return False
+    def canonical(sql):
+        return " ".join(sql.replace("CREATE VIEW IF NOT EXISTS ","CREATE VIEW ",1).split()).rstrip(";")
+    return canonical(row[0])==canonical(CURRENT_POINTS_VIEW_SQL)
+
 class ReviewLedger:
     def __init__(self,path):
         self.path=str(path)
         with self.transaction() as db:
+            if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reviewed_points'").fetchone()
+                    and not current_points_view_matches(db)):
+                raise ValueError("Legacy current CP view requires migration reconciliation")
             db.execute("""CREATE TABLE IF NOT EXISTS reviewed_submissions (
                 event_key TEXT PRIMARY KEY, submitter INTEGER NOT NULL,
                 category TEXT NOT NULL, occurred_at TEXT NOT NULL,
@@ -74,6 +113,20 @@ class ReviewLedger:
                 PRIMARY KEY(event_key,discord_id,direction)
             )""")
 
+            # Immutable verified episodes. First grace is consumed even when no reset is due.
+            db.execute("""CREATE TABLE IF NOT EXISTS reviewed_rejoin_episodes (
+                discord_id INTEGER NOT NULL, wom_id INTEGER NOT NULL,
+                departed_at TEXT NOT NULL, rejoined_at TEXT NOT NULL,
+                resets INTEGER NOT NULL CHECK(resets IN (0,1)),
+                evidence_ref TEXT NOT NULL, PRIMARY KEY(discord_id, departed_at)
+            )""")
+            # Explicit permanent achievement event keys, not all progression awards.
+            # Approved cosmetic-category ledger entries are one-time kits/upgrades.
+            # Reversals keep the original occurrence date and are filtered identically.
+            db.execute(CURRENT_POINTS_VIEW_SQL)
+            if not current_points_view_matches(db):
+                raise ValueError("Legacy current CP view requires migration reconciliation")
+
             db.execute("""CREATE TABLE IF NOT EXISTS reviewed_unlock_acquisitions (
                 event_key TEXT PRIMARY KEY REFERENCES reviewed_submissions(event_key),
                 revision INTEGER NOT NULL, acquired_at TEXT NOT NULL,
@@ -101,6 +154,67 @@ class ReviewLedger:
                 PRIMARY KEY(event_key,revision),
                 FOREIGN KEY(event_key,revision) REFERENCES reviewed_message_bindings(event_key,revision)
             )""")
+
+    def _validated_rejoin_episode(self, *, discord_id, wom_id, departed_at, rejoined_at,
+                                    snapshot, now, verified_member_wide, evidence_ref):
+        from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
+        now=utc(now)
+        left,joined=utc(departed_at),utc(rejoined_at)
+        effective=datetime(2026,12,18,tzinfo=ET)
+        if (not positive_int(discord_id) or not positive_int(wom_id)
+                or verified_member_wide is not True
+                or not isinstance(snapshot,MembershipSnapshot)
+                or not 0<=now.timestamp()-snapshot.generated_at<=MAX_AGE_SECONDS
+                or snapshot.primary_wom_ids.get(discord_id)!=wom_id
+                or not effective<=left<joined<=now):
+            raise ValueError("Verified member-wide rejoin evidence required")
+        return discord_id,wom_id,stamp(left),stamp(joined),text(evidence_ref,500,"verified rejoin evidence")
+
+    @staticmethod
+    def _write_rejoin_episode(db, values):
+        discord_id,wom_id,left_s,joined_s,proof=values
+        old=db.execute("""SELECT wom_id,rejoined_at,resets,evidence_ref
+            FROM reviewed_rejoin_episodes WHERE discord_id=? AND departed_at=?""",
+            (discord_id,left_s)).fetchone()
+        if old:
+            if (old["wom_id"],old["rejoined_at"],old["evidence_ref"])!=(wom_id,joined_s,proof):
+                raise ValueError("Conflicting verified rejoin episode")
+            return "duplicate"
+        prior=db.execute("""SELECT COUNT(*) AS n, MAX(rejoined_at) AS latest
+            FROM reviewed_rejoin_episodes WHERE discord_id=?""",(discord_id,)).fetchone()
+        if prior["latest"] is not None and prior["latest"]>=left_s:
+            raise ValueError("Rejoin history must be complete and chronological")
+        left,joined=datetime.fromisoformat(left_s),datetime.fromisoformat(joined_s)
+        reset=prior["n"]>0 or joined-left>timedelta(hours=48)
+        db.execute("INSERT INTO reviewed_rejoin_episodes VALUES (?,?,?,?,?,?)",
+                   (discord_id,wom_id,left_s,joined_s,int(reset),proof))
+        return "reset" if reset else "grace"
+
+    def record_rejoin_episode(self, **evidence):
+        """Trusted offline adapter only; never accept claims from Discord commands."""
+        values=self._validated_rejoin_episode(**evidence)
+        with self.transaction() as db:
+            return self._write_rejoin_episode(db,values)
+
+    def record_rejoin_history(self, episodes, *, snapshot, now):
+        """Atomic replay of a member's complete chronological verified history.
+
+        Incoming evidence must include every existing receipt unchanged. A
+        truncated/late/conflicting history cannot partially modify a balance.
+        """
+        if not isinstance(episodes,list) or not 1<=len(episodes)<=1000:
+            raise ValueError("Bounded complete rejoin history required")
+        values=[self._validated_rejoin_episode(snapshot=snapshot,now=now,
+                verified_member_wide=True,**row) for row in episodes]
+        did=values[0][0]
+        if any(v[0]!=did for v in values) or any(a[3]>=b[2] for a,b in zip(values,values[1:])):
+            raise ValueError("Nonchronological or mixed member history")
+        with self.transaction() as db:
+            prior=db.execute("""SELECT discord_id,wom_id,departed_at,rejoined_at,evidence_ref
+                FROM reviewed_rejoin_episodes WHERE discord_id=?""",(did,)).fetchall()
+            if not {tuple(p) for p in prior}<=set(values):
+                raise ValueError("Incomplete or conflicting prior rejoin history")
+            return [self._write_rejoin_episode(db,v) for v in values]
 
     def bind_message(self,event_key,revision,*,channel_id,message_id,bot_id,original_embed,archive_ref,
                      drop_value_gp=None,fixed_reward=False):
@@ -484,6 +598,7 @@ class ReviewLedger:
         if not positive_int(discord_id):
             raise ValueError("Invalid recipient")
         with self.transaction() as db:
-            rows=db.execute("SELECT category,SUM(direction*points) AS points FROM reviewed_points WHERE discord_id=? GROUP BY category",(discord_id,)).fetchall()
+            rows=db.execute("SELECT category,SUM(direction*points) AS points FROM reviewed_current_points WHERE discord_id=? GROUP BY category",(discord_id,)).fetchall()
         categories={r["category"]:r["points"] for r in rows}
         return {"points":sum(categories.values()),"categories":categories}
+

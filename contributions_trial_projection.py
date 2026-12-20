@@ -11,7 +11,7 @@ from aiohttp import web
 from contributions_membership import fetch_apex_rank_https
 from contributions_policy import positive_int
 from contributions_reports import ContributionReports
-from contributions_review_ledger import ReviewLedger
+from contributions_review_ledger import ReviewLedger, current_points_view_matches
 
 PATH="/contributions/trial-projection"
 
@@ -29,6 +29,9 @@ class ReadOnlyLedger(ReviewLedger):
         if not p.is_file() or p.is_symlink():
             raise ValueError("Existing CP ledger required")
         self.path=str(p.resolve())
+        with self.transaction() as db:
+            if not current_points_view_matches(db):
+                raise ValueError("Legacy current CP view requires migration reconciliation")
 
     @contextmanager
     def transaction(self):
@@ -42,11 +45,13 @@ class ReadOnlyLedger(ReviewLedger):
             db.close()
 
 class TrialProjection:
-    def __init__(self,bot,reports,loader,token,port):
+    def __init__(self,bot,reports,loader,token,port,manual_web=None):
         if not re.fullmatch(r"[0-9a-f]{64}",token):
             raise ValueError("Separate projection credential required")
         self.bot,self.reports,self.loader,self.token,self.port=bot,reports,loader,token,port
         self.snapshot=None
+        self.manual_web=manual_web
+        self.manual_task=None
         self.runner=None
         self.task=None
         self.read_lock=asyncio.Lock()
@@ -60,6 +65,18 @@ class TrialProjection:
                 self.snapshot=None
             await asyncio.sleep(30)
 
+    async def refresh_manual_web(self):
+        # Independent task: a slow proof archive or Council outage must never
+        # block the trial projection refresh or alter any balances.
+        from contributions_manual_web import publish
+        while not self.bot.is_closed():
+            if self.snapshot is not None:
+                try:
+                    await publish(self.manual_web,self.reports,self.snapshot)
+                except Exception:
+                    pass  # The portal expires old evidence; no sensitive logs.
+            await asyncio.sleep(60)
+
     async def handle(self,request):
         supplied=request.headers.get("Authorization","")
         if not hmac.compare_digest(supplied.encode(),("Bearer "+self.token).encode()):
@@ -68,7 +85,7 @@ class TrialProjection:
             raise web.HTTPBadRequest()
         try:
             body=await asyncio.wait_for(request.json(loads=lambda raw:json.loads(raw,object_pairs_hook=unique_fields)),timeout=1.5)
-            if not isinstance(body,dict) or set(body)!={"discord_id","episode_id"} or not all(positive_int(v) for v in body.values()):
+            if not isinstance(body,dict) or set(body) not in ({"discord_id","episode_id"},{"discord_id","episode_id","review_deadline"}) or not all(positive_int(v) for v in body.values()):
                 raise ValueError("Invalid projection request")
         except (ValueError,TypeError,TimeoutError):
             raise web.HTTPBadRequest() from None
@@ -78,8 +95,11 @@ class TrialProjection:
             raise web.HTTPServiceUnavailable()
         async with self.read_lock:
             try:
+                options={"episode_id":body["episode_id"]}
+                if "review_deadline" in body:
+                    options["review_deadline"]=body["review_deadline"]
                 result=await asyncio.to_thread(self.reports.trial_notice_snapshot,
-                    body["discord_id"],self.snapshot,episode_id=body["episode_id"])
+                    body["discord_id"],self.snapshot,**options)
             except (ValueError,PermissionError,sqlite3.Error):
                 raise web.HTTPServiceUnavailable() from None
         return web.json_response(result,headers={"Cache-Control":"no-store"})
@@ -99,8 +119,13 @@ class TrialProjection:
             self.runner=None
             raise
         self.task=asyncio.create_task(self.refresh(),name="cp-trial-projection-read")
+        if self.manual_web is not None:
+            self.manual_task=asyncio.create_task(self.refresh_manual_web(),name="cp-manual-council-read")
 
     async def close(self):
+        if self.manual_task:
+            self.manual_task.cancel()
+            await asyncio.gather(self.manual_task,return_exceptions=True)
         if self.task:
             self.task.cancel()
             await asyncio.gather(self.task,return_exceptions=True)
@@ -127,5 +152,9 @@ def configured_projection(bot,environ=None):
     if not os.path.ismount(root) or (root/"clan_points").is_symlink():
         raise ValueError("Existing persistent CP volume required")
     ledger=ReadOnlyLedger(root/"clan_points"/"review.sqlite3")
+    from contributions_manual_web import configuration
+    manual_web=configuration(env,root/"clan_points")
     return TrialProjection(bot,ContributionReports(ledger),
-        lambda:fetch_apex_rank_https(url,source_token,expected_host=host),token,port)
+        lambda:fetch_apex_rank_https(url,source_token,expected_host=host),token,port,manual_web)
+
+

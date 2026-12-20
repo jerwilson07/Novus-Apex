@@ -208,7 +208,7 @@ class RankingSystemTests(unittest.TestCase):
         self.assertEqual(preview_drop(entry,quote,1,"Vecs",team)["status"],"needs_review")
         self.assertEqual(preview_drop(entry,quote,1,"Vecs",team+[Participant("Unknown",None)],verified_party=True)["status"],"needs_review")
 
-    def test_individual_drop_cap_and_remainder(self):
+    def test_individual_drop_cap_and_rounding(self):
         from contributions_ranking_preview import Participant,preview_drop
         from contributions_valuation import CatalogueEntry,Quote
         entry=CatalogueEntry(123,"fixture")
@@ -228,9 +228,9 @@ class RankingSystemTests(unittest.TestCase):
         from contributions_valuation import CatalogueEntry,Quote
         team=[Participant("Vecs",IDENTITY),Participant("Member2",VerifiedIdentity(MEMBER+1,457,True))]
         result=preview_drop(CatalogueEntry(123,"fixture",minimum_gp=15000000),Quote(123,1000000,1000,1000),1,"Vecs",team,verified_party=True)
-        self.assertEqual(result["awards"],{MEMBER:8,MEMBER+1:7})
+        self.assertEqual(result["awards"],{MEMBER:8,MEMBER+1:8})
         self.assertEqual(preview_drop(CatalogueEntry(123,"fixture",fixed_points=100),None,1,"Vecs",team,verified_party=True)["awards"],{MEMBER:100})
-        self.assertEqual(preview_drop(CatalogueEntry(123,"fixture"),Quote(123,2000000,1000,1000),1,"Vecs",team,verified_party=True)["awards"],{})
+        self.assertEqual(preview_drop(CatalogueEntry(123,"fixture"),Quote(123,2000000,1000,1000),1,"Vecs",team,verified_party=True)["awards"],{MEMBER:1,MEMBER+1:1})
 
     def test_prestige_requires_review(self):
         from contributions_ranking_preview import load_draft,preview_rank
@@ -324,10 +324,12 @@ class RankingSystemTests(unittest.TestCase):
             self.assertEqual(preview_community_reward(activity,**valid)["points"],points)
             self.assertEqual(preview_community_reward(activity,already_awarded=True,**valid)["points"],0)
             self.assertEqual(preview_community_reward(activity,verified_active=True)["status"],"pending_evidence")
-        for activity,kind,minimum in (("botw","standard_boss",25),("botw","long_or_wave_boss",5),("rotw","raid",5)):
+        for activity,kind,minimum in (("botw","standard_boss",10),("botw","long_or_wave_boss",10),("rotw","raid",5)):
             self.assertEqual(preview_community_reward(activity,kc_gained=minimum,content_type=kind,**valid)["points"],25)
             self.assertEqual(preview_community_reward(activity,kc_gained=minimum-1,content_type=kind,**valid)["points"],0)
             self.assertEqual(preview_community_reward(activity,kc_gained=minimum,content_type=kind,won=True,**valid)["points"],50)
+            self.assertEqual(preview_community_reward(activity,kc_gained=minimum+1,content_type=kind,**valid)["points"],25)
+            self.assertEqual(preview_community_reward(activity,kc_gained=1,content_type=kind,won=True,**valid)["points"],50)
             self.assertEqual(preview_community_reward(activity,kc_gained=minimum,content_type=kind,already_awarded=True,**valid)["points"],0)
             self.assertEqual(preview_community_reward(activity,**valid)["status"],"pending_evidence")
             self.assertEqual(preview_community_reward(activity,kc_gained=0,content_type=kind,won=True,**valid)["points"],0)
@@ -345,21 +347,20 @@ class RankingSystemTests(unittest.TestCase):
         raids["cox_cm"]=24
         self.assertEqual(preview_rank("templar",18,8000,verified_active=True,ca_tier="master",raid_kc=raids,config=c)["status"],"not_eligible")
 
-    def test_launch_membership_cap_and_ca_exceptions(self):
+    def test_launch_membership_reset_and_held_skill_preservation(self):
         from contributions_ranking_preview import preview_rank_transition
         active={"held_at_launch":True,"verified_active":True}
-        for rank in ("squire","duellist","inquisitor"):
+        for rank in ("squire","duellist","inquisitor","expert","knight","paladin","templar","sovereign","ascendant"):
+            self.assertEqual(preview_rank_transition(rank,**active),{"status":"migration_evidence_required"})
+        for rank in ("challenger","vanguard","paragon","master","grandmaster"):
             self.assertEqual(preview_rank_transition(rank,**active),{"status":"grandfathered","starting_rank":rank})
-        for rank in ("expert","knight","paladin","templar","sovereign","ascendant"):
-            self.assertEqual(preview_rank_transition(rank,**active),{"status":"launch_cap","starting_rank":"inquisitor"})
-        for rank in ("challenger","vanguard","paragon"):
-            self.assertEqual(preview_rank_transition(rank,**active)["status"],"grandfathered")
+        unheld={"held_at_launch":False,"verified_active":True}
         for rank,points in (("master",2000),("grandmaster",3500)):
-            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points-1,achievement_verified=True,**active)["status"],"not_eligible")
-            self.assertEqual(preview_rank_transition(rank,completed_months=2,points=points,achievement_verified=True,**active)["status"],"not_eligible")
-            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points,achievement_verified=False,**active)["status"],"not_eligible")
-            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points,achievement_verified=True,**active)["status"],"review_required")
-            self.assertEqual(preview_rank_transition(rank,**active)["status"],"pending_policy_or_evidence")
+            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points-1,achievement_verified=True,**unheld)["status"],"not_eligible")
+            self.assertEqual(preview_rank_transition(rank,completed_months=2,points=points,achievement_verified=True,**unheld)["status"],"not_eligible")
+            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points,achievement_verified=False,**unheld)["status"],"not_eligible")
+            self.assertEqual(preview_rank_transition(rank,completed_months=3,points=points,achievement_verified=True,**unheld)["status"],"review_required")
+            self.assertEqual(preview_rank_transition(rank,**unheld)["status"],"pending_policy_or_evidence")
         self.assertEqual(preview_rank_transition("inquisitor",held_at_launch=True)["status"],"pending_policy_or_evidence")
 
     def test_fixed_achievement_transition(self):

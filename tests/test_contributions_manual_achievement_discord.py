@@ -49,3 +49,4 @@ class AchievementComponentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(set(o.value for o in kwargs['view'].children[0].options),set(ACHIEVEMENTS)-{'ancient fabric'})
                 self.assertIn('New Primary', kwargs['embed'].description)
 
+

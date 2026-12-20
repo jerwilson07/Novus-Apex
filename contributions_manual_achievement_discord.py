@@ -232,3 +232,4 @@ class DenyModal(discord.ui.Modal):
         await self.service.decide(interaction,self.owner,self.key,self.revision,'denied',self.reason.value)
 
 
+

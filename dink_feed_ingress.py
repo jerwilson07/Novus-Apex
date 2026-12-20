@@ -7,6 +7,7 @@ import logging
 import re
 import sqlite3
 import time
+import uuid
 from contextlib import closing
 from collections import deque
 from email import policy
@@ -123,13 +124,21 @@ def clean_extra(extra):
     if type(extra.get("duplicate")) is bool:
         result["duplicate"] = extra["duplicate"]
     if isinstance(extra.get("items"), list):
+        if not 1 <= len(extra["items"]) <= 100:
+            result["loot_evidence_invalid"] = True
         items = []
+        seen_ids = set()
         for item in extra["items"][:100]:
             if not isinstance(item, dict):
+                result["loot_evidence_invalid"] = True
                 continue
             ident, quantity = item.get("id"), item.get("quantity")
             if type(ident) is not int or type(quantity) is not int or not (0 < ident <= 2**31-1 and 0 < quantity <= 2**31-1):
+                result["loot_evidence_invalid"] = True
                 continue
+            if ident in seen_ids:
+                result["loot_evidence_invalid"] = True
+            seen_ids.add(ident)
             row = {"id": ident, "quantity": quantity}
             name = clean_text(item.get("name"))
             if name:
@@ -139,16 +148,58 @@ def clean_extra(extra):
                 row["reported_price"] = price
             items.append(row)
         result["items"] = sorted(items, key=lambda row: (row["id"], row["quantity"]))
+    elif "items" in extra:
+        result["loot_evidence_invalid"] = True
     # Preserve the client-reported raid roster only as unverified evidence.
-    if isinstance(extra.get("party"), list) and len(extra["party"]) <= 100:
+    if isinstance(extra.get("party"), list) and 1 <= len(extra["party"]) <= 100:
         from dink_feed_gate import rsn
         try:
             names = sorted(rsn(name) for name in extra["party"])
             if len(names) == len(set(names)):
                 result["reported_party"] = names
+            else:
+                result["loot_evidence_invalid"] = True
         except ValueError:
-            pass
+            result["loot_evidence_invalid"] = True
+    elif extra.get("party") is not None:
+        result["loot_evidence_invalid"] = True
+    raid = extra.get("amascutMetadata")
+    if raid is not None:
+        if not isinstance(raid, dict):
+            result["loot_evidence_invalid"] = True
+        elif raid.get("teamSize") is not None:
+            size = raid["teamSize"]
+            if type(size) is int and 1 <= size <= 100:
+                result["reported_team_size"] = size
+                if "reported_party" in result and len(result["reported_party"]) != size:
+                    result["loot_evidence_invalid"] = True
+            else:
+                result["loot_evidence_invalid"] = True
     return result
+
+def log_loot_diagnostics(event, extra, result, *, private_values=()):
+    """Bounded, allowlisted diagnostic fields for the private loot pilot.
+
+    Prices and threshold flags are client-reported, not Wiki valuations or
+    CP eligibility decisions. Never log credentials, account hashes, raw
+    content, URLs, Discord user metadata, or screenshot bytes.
+    """
+    if event.get("type") != "LOOT":
+        return
+    items = clean_extra(extra).get("items", [])
+    secrets = [value for value in private_values if isinstance(value, str) and value]
+    for row in items:
+        name = row.get("name") or ""
+        if (not re.fullmatch(r"[A-Za-z0-9 .()'’+&/-]{1,80}", name)
+                or any(value.casefold() in name.casefold() for value in secrets)):
+            name = None
+        price = row.get("reported_price")
+        diagnostic = {"rsn": event["rsn"], "item_id": row["id"], "item": name,
+                      "quantity": row["quantity"], "reported_unit_gp": price,
+                      "reported_1m_threshold": None if price is None else price >= 1_000_000,
+                      "outcome": result, "cp_status": "observation_only"}
+        log.info("Dink loot diagnostic %s", json.dumps(diagnostic, ensure_ascii=True, separators=(",", ":")))
+
 
 class ObservationQueue:
     def __init__(self, path):
@@ -161,6 +212,16 @@ class ObservationQueue:
                 metadata TEXT NOT NULL, screenshot BLOB, status TEXT NOT NULL
                 CHECK(status='observation_only'))""")
             db.execute("CREATE INDEX IF NOT EXISTS observations_replay ON observations(fingerprint,received)")
+            # SQLite INTEGER PRIMARY KEY may reuse a deleted highest value.
+            # Persist a stream identity and monotonic high-water mark before
+            # enabling any cross-volume cursor. Existing observations remain.
+            db.execute("""CREATE TABLE IF NOT EXISTS observation_stream (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), stream_id TEXT NOT NULL,
+                last_id INTEGER NOT NULL CHECK(last_id>=0))""")
+            db.execute("""INSERT OR IGNORE INTO observation_stream(singleton,stream_id,last_id)
+                SELECT 1,?,COALESCE(MAX(id),0) FROM observations""",(uuid.uuid4().hex,))
+            db.execute("""UPDATE observation_stream SET last_id=MAX(last_id,
+                (SELECT COALESCE(MAX(id),0) FROM observations)) WHERE singleton=1""")
 
     def record(self, event, extra, screenshot, *, now=None):
         now = int(time.time()) if now is None else now
@@ -185,8 +246,13 @@ class ObservationQueue:
             count, size = db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(metadata)+COALESCE(LENGTH(screenshot),0)),0) FROM observations").fetchone()
             if count >= MAX_QUEUE_ROWS or size+len(identity.encode())+len(screenshot or b"") > MAX_QUEUE_BYTES:
                 raise OverflowError("Observation queue full")
-            db.execute("INSERT INTO observations(fingerprint,received,metadata,screenshot,status) VALUES (?,?,?,?,'observation_only')",
-                       (fingerprint, now, identity, screenshot))
+            last_id=db.execute("SELECT last_id FROM observation_stream WHERE singleton=1").fetchone()[0]
+            if type(last_id) is not int or not 0<=last_id<2**63-1:
+                raise OverflowError("Observation sequence unavailable")
+            next_id=last_id+1
+            db.execute("INSERT INTO observations(id,fingerprint,received,metadata,screenshot,status) VALUES (?,?,?,?,?,'observation_only')",
+                       (next_id,fingerprint, now, identity, screenshot))
+            db.execute("UPDATE observation_stream SET last_id=? WHERE singleton=1",(next_id,))
             return "observed"
 
 def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
@@ -224,11 +290,13 @@ def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
         try:
             payload, screenshot = await asyncio.to_thread(unpack, request.headers.get("Content-Type",""), await request.read())
         except (ValueError, TypeError, UnicodeError, RecursionError):
+            log.info("Dink pilot rejected reason=invalid_notification")
             return web.Response(status=400)
         try:
             snapshot = await asyncio.to_thread(snapshot_loader)
         except Exception:
             # Never admit on missing registry evidence. Dink can retry 503.
+            log.info("Dink pilot deferred reason=membership_registry_unavailable")
             return web.Response(status=503)
         try:
             from dink_feed_gate import membership_index
@@ -238,20 +306,25 @@ def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
         try:
             event = admit(payload, snapshot, hash_key=hash_key)
             if event is None:
+                log.info("Dink pilot ignored reason=unsupported_or_ineligible")
                 return web.Response(status=204)
             if event["wom_id"] != bound_wom_id:
+                log.info("Dink pilot ignored reason=account_mismatch")
                 return web.Response(status=204)
             image = await asyncio.to_thread(checked_image, screenshot) if screenshot is not None else None
             result = await asyncio.to_thread(queue.record, event, payload["extra"], image)
-            # Deliberately omit identities, tokens, URLs, payload text and screenshots.
             if result == "observed":
                 log.info("Dink pilot observation stored screenshot=%s", image is not None)
+                log_loot_diagnostics(event, payload["extra"], result,
+                                     private_values=(token, payload.get("dinkAccountHash")))
             elif result == "duplicate":
                 log.info("Dink pilot duplicate suppressed")
             return web.Response(status=204)
         except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+            log.info("Dink pilot rejected reason=invalid_evidence")
             return web.Response(status=400)
         except (sqlite3.Error, OverflowError):
+            log.info("Dink pilot deferred reason=observation_storage_unavailable")
             return web.Response(status=503)
 
     app.router.add_post("/dink", receive)

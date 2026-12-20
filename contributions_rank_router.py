@@ -90,3 +90,4 @@ def install_rank_commands(bot,pb_preview,environ=None):
         return "council"
     return "disabled"
 
+

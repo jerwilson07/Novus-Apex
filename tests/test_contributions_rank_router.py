@@ -96,3 +96,4 @@ class RankRouterTests(unittest.IsolatedAsyncioTestCase):
         with patch("contributions_report_commands.configured_evidence_loader") as load:
             self.assertIsNone(configured_achievement_service(GUILD_ID,{}))
             load.assert_not_called()
+

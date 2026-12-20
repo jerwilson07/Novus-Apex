@@ -112,3 +112,4 @@ class ClaimsTests(unittest.TestCase):
         row,_=self.claims.submit(snapshot,10,'fang ornament kit',[PNG],now=NOW)
         self.assertEqual(row['wom_id'],1)
         self.assertFalse(self.claims.submit(snapshot,10,'fang ornament kit',[PNG2],now=NOW)[1])
+

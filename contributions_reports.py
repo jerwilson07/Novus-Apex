@@ -25,14 +25,16 @@ class ContributionReports:
             raise ValueError("Membership snapshot expired")
         return snapshot.active_members | snapshot.active_trials
 
-    def _totals(self,now):
+    def _totals(self,now,*,db=None):
+        if db is None:
+            with self.ledger.transaction() as connection:
+                return self._totals(now,db=connection)
         start,end=month_bounds(now)
         as_of=stamp(now)
-        with self.ledger.transaction() as db:
-            rows=db.execute("""SELECT discord_id,category,
+        rows=db.execute("""SELECT discord_id,category,
               SUM(direction*points) AS lifetime,
-              SUM(CASE WHEN occurred_at>=? AND occurred_at<? THEN direction*points ELSE 0 END) AS monthly
-              FROM reviewed_points WHERE occurred_at<=?
+              SUM(CASE WHEN retained_pre_reset=0 AND occurred_at>=? AND occurred_at<? THEN direction*points ELSE 0 END) AS monthly
+              FROM reviewed_current_points WHERE occurred_at<=?
               GROUP BY discord_id,category""",(start,end,as_of)).fetchall()
         totals={}
         for row in rows:
@@ -56,60 +58,72 @@ class ContributionReports:
         acquisition dates; retrospective or first-observed dates alone do not qualify.
         """
         now=utc(now or datetime.now(timezone.utc))
+        with self.ledger.transaction() as db:
+            return self._trial_window_points(db,discord_id,snapshot,started_at=started_at,deadline=deadline,now=now)
+
+    def _trial_window_points(self,db,discord_id,snapshot,*,started_at,deadline,now):
         if (not positive_int(discord_id) or discord_id not in self._eligible(snapshot,now)
                 or discord_id not in snapshot.active_trials):
             raise PermissionError("Current verified trial required")
         start,end=utc(started_at),utc(deadline)
         if not start<=now<end:
             raise ValueError("Current trial window unavailable or expired")
-        with self.ledger.transaction() as db:
-            row=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS points
-                FROM reviewed_points AS p WHERE discord_id=? AND occurred_at>=?
-                AND occurred_at<? AND occurred_at<=?
-                AND p.category <> 'cosmetics'
-                AND (p.category <> 'progression' OR EXISTS (
-                    SELECT 1 FROM reviewed_unlock_acquisitions AS u
-                    JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
-                    WHERE u.event_key=p.event_key AND u.revision=p.revision
-                    AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
-                ))""",
-                (discord_id,stamp(start),stamp(end),stamp(now))).fetchone()
+        row=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS points
+            FROM reviewed_current_points AS p WHERE discord_id=? AND occurred_at>=?
+            AND occurred_at<? AND occurred_at<=?
+            AND p.retained_pre_reset=0 AND p.category <> 'cosmetics'
+            AND (p.category <> 'progression' OR EXISTS (
+                SELECT 1 FROM reviewed_unlock_acquisitions AS u
+                JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
+                WHERE u.event_key=p.event_key AND u.revision=p.revision
+                AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
+            ))""",
+            (discord_id,stamp(start),stamp(end),stamp(now))).fetchone()
         points=row["points"]
         if type(points) is not int or points<0:
             raise ValueError("Invalid net trial CP")
         return points
 
-    def trial_notice_snapshot(self, discord_id, snapshot, *, episode_id, now=None):
+    def trial_notice_snapshot(self, discord_id, snapshot, *, episode_id, now=None, review_deadline=None):
         """Read-only projection for the existing Sync pathway completion notice.
 
         The caller supplies a fresh authenticated rank snapshot, not a member's
         claims. Only the current episode can be displayed; no promotion decision.
         """
         now=utc(now or datetime.now(timezone.utc))
+        with self.ledger.transaction() as db:
+            return self._trial_notice_snapshot(db,discord_id,snapshot,episode_id=episode_id,now=now,review_deadline=review_deadline)
+
+    def _trial_notice_snapshot(self, db, discord_id, snapshot, *, episode_id, now, review_deadline=None):
         if not positive_int(episode_id) or discord_id not in self._eligible(snapshot,now):
             raise ValueError("Current eligible trial episode required")
         evidence=(snapshot.rank_evidence or {}).get(discord_id,{})
-        if evidence.get("trial_episode_id")!=episode_id:
-            raise ValueError("Trial episode mismatch")
         if discord_id not in snapshot.active_trials:
             raise PermissionError("Current verified trial required")
-        start,end=utc(evidence.get("trial_started_at")),utc(evidence.get("trial_deadline"))
-        if not start<=now<end:
-            raise ValueError("Current trial window unavailable or expired")
+        # A staff review must explicitly identify the exact expired deadline.
+        # It can never satisfy a current-window graduation projection.
+        prefix="trial_" if review_deadline is None else "trial_review_"
+        if evidence.get(prefix+"episode_id")!=episode_id:
+            raise ValueError("Trial episode mismatch")
+        start,end=utc(evidence.get(prefix+"started_at")),utc(evidence.get(prefix+"deadline"))
+        if review_deadline is None:
+            if not start<=now<end:
+                raise ValueError("Current trial window unavailable or expired")
+        elif not positive_int(review_deadline) or not start<end<=now or int(end.timestamp())!=review_deadline:
+            raise ValueError("Exact expired trial review deadline required")
         # Both balances must come from one SQLite read snapshot. A concurrent
         # staff approval/reversal cannot leave a mixed-generation projection.
-        with self.ledger.transaction() as db:
-            row=db.execute("""SELECT COALESCE(SUM(p.direction*p.points),0) AS lifetime,
-                COALESCE(SUM(CASE WHEN p.occurred_at>=? AND p.occurred_at<?
-                AND p.category <> 'cosmetics'
-                AND (p.category <> 'progression' OR EXISTS (
-                    SELECT 1 FROM reviewed_unlock_acquisitions AS u
-                    JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
-                    WHERE u.event_key=p.event_key AND u.revision=p.revision
-                    AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
-                )) THEN p.direction*p.points ELSE 0 END),0) AS trial_points
-                FROM reviewed_points AS p WHERE p.discord_id=? AND p.occurred_at<=?""",
-                (stamp(start),stamp(end),discord_id,stamp(now))).fetchone()
+        row=db.execute("""SELECT COALESCE(SUM(p.direction*p.points),0) AS lifetime,
+            COALESCE(SUM(CASE WHEN p.retained_pre_reset=0 AND p.occurred_at>=? AND p.occurred_at<?
+            AND p.category <> 'cosmetics'
+            AND (p.category <> 'progression' OR EXISTS (
+                SELECT 1 FROM reviewed_unlock_acquisitions AS u
+                JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
+                WHERE u.event_key=p.event_key AND u.revision=p.revision
+                AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
+            )) THEN p.direction*p.points ELSE 0 END),0) AS trial_points
+            FROM reviewed_current_points AS p WHERE p.discord_id=? AND p.occurred_at<=?""",
+            (stamp(start),stamp(end),discord_id,stamp(now))).fetchone()
         points,lifetime=row["trial_points"],row["lifetime"]
         if type(points) is not int or type(lifetime) is not int:
             raise ValueError("Invalid CP projection")
@@ -118,15 +132,20 @@ class ContributionReports:
             raise ValueError("Inconsistent trial CP projection")
         return {"guild_id":GUILD_ID,"discord_id":discord_id,"episode_id":episode_id,
                 "observed_at":int(now.timestamp()),"membership_observed_at":snapshot.generated_at,
-                "deadline":int(evidence["trial_deadline"].timestamp()),
+                "deadline":int(end.timestamp()),
                 "trial_points":points,"lifetime_points":lifetime,"required_trial_points":required}
 
     def profile(self, discord_id, snapshot, *, now=None, rank=None, completed_months=None,
                 ca_tier=None, raid_kc=None):
         now=utc(now or datetime.now(timezone.utc))
+        with self.ledger.transaction() as db:
+            return self._profile(db,discord_id,snapshot,now=now,rank=rank,completed_months=completed_months,
+                                 ca_tier=ca_tier,raid_kc=raid_kc)
+
+    def _profile(self,db,discord_id,snapshot,*,now,rank,completed_months,ca_tier,raid_kc):
         if not positive_int(discord_id) or discord_id not in self._eligible(snapshot,now):
             raise PermissionError("Current eligible membership required")
-        totals=self._totals(now).get(discord_id,{"lifetime":0,"monthly":0,"categories":{}})
+        totals=self._totals(now,db=db).get(discord_id,{"lifetime":0,"monthly":0,"categories":{}})
         trial=discord_id in snapshot.active_trials
         return {"discord_id":discord_id,"membership":"trial" if trial else "member",
                 "as_of":stamp(now),**totals,
@@ -135,14 +154,18 @@ class ContributionReports:
                     ca_tier=ca_tier,raid_kc=raid_kc)}
 
     def rank_profile(self,discord_id,snapshot,*,now=None):
-        """Personal rank dashboard from verified identity and approved ledger only."""
+        """Personal rank dashboard from one consistent approved-ledger snapshot."""
         now=utc(now or datetime.now(timezone.utc))
-        if discord_id not in self._eligible(snapshot,now):
+        with self.ledger.transaction() as db:
+            return self._rank_profile(db,discord_id,snapshot,now=now)
+
+    def _rank_profile(self,db,discord_id,snapshot,*,now):
+        if not positive_int(discord_id) or discord_id not in self._eligible(snapshot,now):
             raise PermissionError("Current eligible membership required")
         row=(snapshot.rank_evidence or {}).get(discord_id,{})
         rank=row.get("current_rank")
         months=row.get("completed_months")
-        profile=self.profile(discord_id,snapshot,now=now,rank=rank,completed_months=months,
+        profile=self._profile(db,discord_id,snapshot,now=now,rank=rank,completed_months=months,
             ca_tier=row.get("ca_tier"),raid_kc=row.get("raid_kc"))
         profile.update(username=snapshot.account_names[snapshot.primary_wom_ids[discord_id]],
             current_rank=rank,completed_months=months)
@@ -158,45 +181,63 @@ class ContributionReports:
                 profile["tenure_extra_days"]=days
             else:
                 effective_date=None
-        start=row.get("trial_started_at") if trial else None
+        start=(row.get("trial_started_at") or row.get("trial_review_started_at")) if trial else None
         earliest=now-timedelta(days=28)
         if trial and start is not None:
             earliest=max(earliest,start)
-        # Include earned one-time unlocks only with independently attested
-        # non-retroactive acquisition evidence. First observed/backfilled
-        # unlocks do not qualify. Reversals offset the original award.
-        with self.ledger.transaction() as db:
-            pace=db.execute("""SELECT COALESCE(SUM(direction*points),0) AS net,
-                MIN(CASE WHEN direction=1 THEN occurred_at END) AS first_at,
-                COUNT(DISTINCT CASE WHEN direction=1 THEN substr(occurred_at,1,10) END) AS days
-                FROM reviewed_points AS p WHERE discord_id=? AND occurred_at>=? AND occurred_at<=?
-                AND (category IN ('drops','events','competitions','bingo') OR
-                    (category IN ('cosmetics','progression') AND EXISTS (
-                        SELECT 1 FROM reviewed_unlock_acquisitions AS u
-                        JOIN reviewed_proposals AS r ON r.event_key=u.event_key AND r.revision=u.revision
-                        WHERE u.event_key=p.event_key AND u.revision=p.revision
-                        AND u.acquired_at=p.occurred_at AND u.evidence_ref=r.evidence_ref
-                    )))""",
-                (discord_id,stamp(earliest),stamp(now))).fetchone()
+        # Permanent unlocks (even newly verified ones), pets and one-time
+        # progression can reduce the remaining balance, but they are not
+        # sustainable recurring CP pace. Net each recurring event/revision
+        # first: a fully reversed old award cannot manufacture an activity day.
+        pace=db.execute("""WITH net_events AS (
+                SELECT event_key,revision,occurred_at,SUM(direction*points) AS net
+                FROM reviewed_current_points WHERE discord_id=? AND occurred_at>=? AND occurred_at<=?
+                AND retained_pre_reset=0 AND category IN ('drops','events','competitions','bingo')
+                GROUP BY event_key,revision,occurred_at
+            )
+            SELECT COALESCE(SUM(net),0) AS net,
+                COALESCE(MIN(net),0) AS smallest_net,
+                MIN(CASE WHEN net>0 THEN occurred_at END) AS first_at,
+                COUNT(DISTINCT CASE WHEN net>0 THEN substr(occurred_at,1,10) END) AS days
+                FROM net_events""",(discord_id,stamp(earliest),stamp(now))).fetchone()
+        if pace["smallest_net"]<0:
+            raise ValueError("Invalid net recurring award")
         window_days=(now-earliest).total_seconds()/86400
         # Do not extrapolate from a single day or from very new activity.
         observed_days=(now-datetime.fromisoformat(pace["first_at"])).total_seconds()/86400 if pace["first_at"] else 0
         weekly=pace["net"]*7/window_days if window_days>=7 and observed_days>=7 and pace["days"]>=2 and pace["net"]>0 else None
         profile["weekly_pace"]=weekly
+        # This is an estimated date of eligibility, never a promised promotion.
+        profile["estimated_eligibility_on"]=None
+        profile["estimate_uses_cp_pace"]=False
         if trial:
             profile["current_rank"]="trial member"
             profile["trial_days"]=(now-start).days if start is not None else None
             profile["trial_pathway"]=row.get("trial_pathway")
             profile["trial_pathway_completed"]=row.get("trial_pathway_completed") is True
-            profile["trial_deadline"]=row.get("trial_deadline")
+            review_episode=row.get("trial_review_episode_id")
+            profile["trial_deadline"]=row.get("trial_review_deadline") if review_episode is not None else row.get("trial_deadline")
+            expired=profile["trial_deadline"] is not None and profile["trial_deadline"]<=now
+            profile["trial_deadline_expired"]=expired
             profile["trial_progress"]=None
             if row.get("trial_episode_id") is not None:
                 try:
-                    profile["trial_progress"]=self.trial_notice_snapshot(discord_id,snapshot,episode_id=row["trial_episode_id"],now=now)
+                    profile["trial_progress"]=self._trial_notice_snapshot(db,discord_id,snapshot,episode_id=row["trial_episode_id"],now=now)
                 except (ValueError,PermissionError):
                     pass
+            elif review_episode is not None:
+                try:
+                    deadline=int(profile["trial_deadline"].timestamp())
+                    profile["trial_progress"]=self._trial_notice_snapshot(db,discord_id,snapshot,
+                        episode_id=row["trial_review_episode_id"],now=now,review_deadline=deadline)
+                except (ValueError,PermissionError,AttributeError):
+                    pass
             progress=profile["trial_progress"]
-            if progress is None:
+            if expired:
+                # Historic-window balance is evidence for staff, not active
+                # promotion eligibility or a forecast after trial expiry.
+                estimate="Trial deadline passed; staff review required"
+            elif progress is None:
                 estimate="Trial CP awaiting verification"
             elif not profile["trial_pathway_completed"]:
                 estimate="Pending pathway completion"
@@ -208,8 +249,13 @@ class ContributionReports:
                     estimate="Insufficient recent CP history"
                 else:
                     weeks=max(1,ceil(remaining/weekly))
+                    days=max(1,ceil(remaining*7/weekly))
+                    profile["estimated_eligibility_on"]=(today+timedelta(days=days)).isoformat()
+                    profile["estimate_uses_cp_pace"]=True
                     estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to CP eligibility"
-                    if now+timedelta(weeks=weeks)>=profile["trial_deadline"]:
+                    # Trial windows are exact timestamps; do not imply a
+                    # projected local day guarantees completion before expiry.
+                    if now+timedelta(days=days)>=profile["trial_deadline"]:
                         estimate+="; may need an extension"
             profile["promotion_estimate"]=estimate
             return profile
@@ -239,6 +285,10 @@ class ContributionReports:
                 # Completed calendar months do not specify an exact anniversary.
                 # Estimate conservatively from the remaining whole-month count.
                 weeks=max(1,ceil(max(cp/weekly if cp else 0,tenure_weeks)))
+                cp_days=max(1,ceil(cp*7/weekly)) if cp else 0
+                tenure_days=max(0,(eligible_on-today).days) if effective_date is not None else ceil(tenure_weeks*7)
+                profile["estimated_eligibility_on"]=(today+timedelta(days=max(1,cp_days,tenure_days))).isoformat()
+                profile["estimate_uses_cp_pace"]=bool(cp)
                 estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to eligibility"
                 if req["approval_required"]:
                     estimate+="; staff approval required"
@@ -264,3 +314,4 @@ class ContributionReports:
                            "membership":"trial" if did in snapshot.active_trials else "member"})
             previous=points
         return {"period":period,"as_of":stamp(now),"eligible_count":len(eligible),"entries":result}
+
