@@ -82,3 +82,33 @@ class ClaimsTests(unittest.TestCase):
                 if state=='pending':
                     self.decide(row)
         self.assertEqual(self.claims.verified_for_migration(membership(2),now=NOW),[])
+
+
+    def test_all_whitelisted_achievements_primary_only_and_canonical_keys(self):
+        from contributions_manual_achievement import ACHIEVEMENTS
+        from contributions_ranking_preview import load_draft
+        self.assertEqual(set(ACHIEVEMENTS),set(load_draft()['transition']['retroactive_achievement_keys']))
+        self.assertEqual(len(ACHIEVEMENTS),16)
+        self.assertEqual(event_key(10,"dizana's quiver"),"achievement:dizanas_quiver:10")
+        self.assertEqual(ACHIEVEMENTS["menaphite ornament kit"][1],50)
+        for item in ACHIEVEMENTS:
+            row,created=self.claims.submit(self.snapshot,10,item,[PNG],now=NOW)
+            self.assertTrue(created)
+            self.assertEqual(row['wom_id'],1)
+            self.decide(row)
+        self.assertEqual(len(self.claims.verified_for_migration(self.snapshot,now=NOW)),16)
+        for item in ('pvm pet','twisted ancestral kit','metamorphic dust','holy ornament kit','sanguine ornament kit','sanguine dust'):
+            with self.assertRaises(ValueError): self.claims.submit(self.snapshot,10,item,[PNG],now=NOW)
+        self.assertEqual(self.claims.verified_for_migration(membership(2),now=NOW),[])
+
+    def test_registered_clan_alt_drop_identity_does_not_change_achievement_primary(self):
+        from contributions_manual_achievement import primary
+        snapshot=MembershipSnapshot({'schema_version':2,'guild_id':GUILD_ID,'group_id':25802,
+            'generated_at':NOW,'complete':True,'roster':[{'wom_id':1,'rsn':'Main'},{'wom_id':2,'rsn':'Alt'}],
+            'links':[{'wom_id':1,'discord_id':10,'primary':True},{'wom_id':2,'discord_id':10,'primary':False}],
+            'active_discord_ids':[10],'trial_discord_ids':[],'ineligible_wom_ids':[]},now=NOW)
+        self.assertTrue(snapshot.identity(2,now=NOW).eligible_for_cp())
+        self.assertEqual(primary(snapshot,10,NOW)[0],1)
+        row,_=self.claims.submit(snapshot,10,'fang ornament kit',[PNG],now=NOW)
+        self.assertEqual(row['wom_id'],1)
+        self.assertFalse(self.claims.submit(snapshot,10,'fang ornament kit',[PNG2],now=NOW)[1])
