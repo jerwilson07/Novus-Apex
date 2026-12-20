@@ -12,7 +12,7 @@ from contributions_ranking_preview import load_draft
 from contributions_membership import MAX_AGE_SECONDS
 
 URL = "https://novus-council.up.railway.app/migration-manual-ingest"
-MAX_BYTES = 128 * 1024
+MAX_BYTES = 256 * 1024
 SIGN_DOMAIN = b"novus-manual-migration-v1\n"
 # Pinned Council migration rewards (not the live or approved scoring policy).
 MIGRATION_POLICY = "c966a04bc47856e9720dbc6da13c992d3cf087ba"
@@ -70,10 +70,10 @@ def build_packet(archive, reports, snapshot, *, now):
                     credits=db.execute("SELECT discord_id,category,SUM(direction*points) FROM reviewed_points WHERE event_key=? GROUP BY discord_id,category",(key,)).fetchall()
                     if len(credits)==1 and tuple(credits[0])==(did,record[1],amount):
                         status[item]="approved"
-            rows.append({"discord_id":did, "wom_id":wid, "states":status})
+            rows.append({"discord_id":did, "wom_id":wid, "states":status, "proof_states":dict(claims)})
     if len(rows) > 500:
         raise ValueError("Manual evidence cohort exceeds bound")
-    return {"schema_version":2, "policy_commit":MIGRATION_POLICY, "diagnostic_only":True, "generated_at":now,
+    return {"schema_version":3, "policy_commit":MIGRATION_POLICY, "diagnostic_only":True, "generated_at":now,
             "membership_generated_at":snapshot.generated_at, "rows":rows}
 
 def signed_packet(packet, key):
@@ -96,8 +96,11 @@ async def publish(config, reports, snapshot):
             if response.status != 200:
                 raise ValueError("Manual evidence delivery rejected")
     # Aggregate only; no member IDs, names, or proof data in logs.
-    summary={"members":len(packet["rows"]),"approved":0,"approved_cp":0,"verified_unawarded":0,"held":0}
+    summary={"members":len(packet["rows"]),"approved":0,"approved_cp":0,"verified_unawarded":0,"held":0,"manual_pending":0,"manual_denied":0,"manual_verified":0}
     for row in packet["rows"]:
+        for state in row["proof_states"].values():
+            if state in ("pending","denied","verified"):
+                summary["manual_"+state]+=1
         for item,state in row["states"].items():
             if state=="approved":
                 summary["approved"]+=1
@@ -129,3 +132,4 @@ async def run_isolated_feed(bot,config,reports,load):
                 log.warning("Council manual achievement status feed unavailable")
             last=False
         await asyncio.sleep(60)
+
