@@ -61,6 +61,7 @@ class AchievementComponentTests(unittest.IsolatedAsyncioTestCase):
             kwargs=interaction.followup.send.await_args.kwargs
             self.assertEqual({o.value for o in kwargs['view'].children[0].options},{"ancient fabric","radiant oathplate"})
             self.assertIn("14 already verified",kwargs['embed'].description)
+            self.assertIsNone(kwargs['embed'].footer.text)
             service.load_automatic.assert_awaited_once_with(10,2,"Vecs")
             service.load_automatic.side_effect=ValueError("unavailable")
             await AchievementService.picker(service,interaction,10)
