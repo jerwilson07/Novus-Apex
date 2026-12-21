@@ -61,7 +61,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Vecs",card.description)
         self.assertEqual(fields["Current Rank"],rank_label("duellist"))
         self.assertIn("650/1,000",fields["Next Rank • "+rank_label("inquisitor")])
-        self.assertIn("🟩"*6+"⬛"*4+"  65%",fields["Next Rank • "+rank_label("inquisitor")])
+        self.assertIn("🟨"*3+"⬛"*2+"  65%",fields["Next Rank • "+rank_label("inquisitor")])
         self.assertIn("5 weeks",fields["Estimated Promotion"])
         trial=dict(profile,membership="trial",current_rank="trial member",trial_days=8,
             trial_pathway="raid_trial",trial_pathway_completed=True,

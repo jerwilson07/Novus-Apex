@@ -24,6 +24,7 @@ from contributions_tenure_dates import anniversary,local_date
 from novus_brand_palette import CHAMPAGNE
 from novus_emojis import EMOJIS, rank_label, refresh_prestige_rank_icons
 from achievement_sprites import with_achievement_icon
+from contributions_rank_bar import progress_bar
 from contributions_manual_achievement import ACHIEVEMENTS
 
 log=logging.getLogger(__name__)
@@ -265,11 +266,9 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
             cp=req["points"]; ten=req["tenure"]
             cp_status=(f"{EMOJIS['neoncheck']} CP requirement met" if cp["remaining"]==0 and complete else
                        f"{cp['remaining']:,} CP remaining" if complete else "Partial evidence")
-            filled=min(10,max(0,int(cp["fraction"]*10)))
-            pct=min(100,max(0,int(cp["fraction"]*100)))
-            bar=("🟩" if complete else "🟨")*filled+"⬛"*(10-filled)
+            bar=progress_bar(cp["current"],cp["required"],evidence_complete=complete)
             lines=[f"**{cp['current']:,} / {cp['required']:,} CP**",
-                   f"{bar}  {pct}%"+(" (partial)" if not complete else ""),
+                   bar,
                    cp_status,
                    f"Tenure: **{ten['current']} / {ten['required']} months**"]
             lines.extend(outstanding_rank_requirements(req))
