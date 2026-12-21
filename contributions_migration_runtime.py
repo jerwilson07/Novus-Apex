@@ -220,8 +220,8 @@ def install(bot,env):
                 ticket=await read_attachment(approval)
                 ticket_actor(ticket,"rank_placement",review,actor)
                 async with exclusive():
-                    ledger=await asyncio.to_thread(existing_ledger,root)
                     validate_recovery(env,review)
+                    ledger=await asyncio.to_thread(existing_ledger,root)
                     if await confirm() is not True:raise ValueError("Exclusive rank ownership not verified")
                     catalogue=launch_catalogue()
                     transport=DiscordRankTransport(interaction.guild,bot.user.id,catalogue,load_primary,confirm)
