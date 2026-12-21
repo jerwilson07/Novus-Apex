@@ -13,6 +13,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
             "categories":{"drops":{"lifetime":250,"monthly":100}},
             "rank_progress":{"status":"preview","next_rank":"duellist","next_requirements":{
                 "points":{"current":250,"required":300},"tenure":{"current":1,"required":1}}}})
+        self.assertIsNone(embed.footer.text)
         self.assertEqual(embed.fields[0].value,"250")
         self.assertEqual(embed.fields[1].value,"100")
         self.assertIn("250 / 300",embed.fields[-1].value)
@@ -22,6 +23,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         embed=standings_embed({"period":"monthly","entries":[
             {"rank":1,"discord_id":10,"points":100,"membership":"member"},
             {"rank":1,"discord_id":20,"points":100,"membership":"trial"}]})
+        self.assertIsNone(embed.footer.text)
         self.assertIn("**1.** <@10>",embed.description)
         self.assertIn("**1.** <@20>",embed.description)
         self.assertIn("Trial",embed.description)
@@ -68,7 +70,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fields["Clan Points"],"**650 CP**")
         self.assertIn("January 18, 2027",fields["Estimated Rank Up"])
         self.assertIn("~100 CP/week",fields["Estimated Rank Up"])
-        self.assertIn("Awarded CP",card.footer.text)
+        self.assertIsNone(card.footer.text)
         pending=dict(profile,estimated_eligibility_on=None,promotion_estimate="Insufficient recent CP history")
         self.assertIn("Pending",{f.name:f.value for f in rank_embed(pending).fields}["Estimated Rank Up"])
         self.assertNotIn("January 18",{f.name:f.value for f in rank_embed(pending).fields}["Estimated Rank Up"])
