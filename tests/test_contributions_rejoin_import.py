@@ -6,6 +6,7 @@ from contributions_policy import GUILD_ID,stamp
 from contributions_membership import MembershipSnapshot
 from contributions_review_ledger import ReviewLedger
 from contributions_rejoin_import import validate_document,ingest,settings
+from contributions_rejoin_transport import validate_departures
 
 class RejoinTransportTests(unittest.TestCase):
     def setUp(self):
@@ -74,3 +75,42 @@ class RejoinTransportTests(unittest.TestCase):
         env["CP_COHORT_PILOT_TOKEN"]="a"*64
         with self.assertRaises(ValueError):
             settings(env)
+
+    def departure(self,offset,*,did=10,wid=101):
+        left=self.left+dt.timedelta(hours=offset)
+        return {"discord_id":did,"wom_id":wid,"departed_at":stamp(left),
+            "verified_at":stamp(left+dt.timedelta(minutes=10)),"account_ids":[wid],
+            "account_events":[[wid,stamp(left)]],
+            "evidence_ref":f"sync:wom-departure:{GUILD_ID}:{did}:{wid}:{stamp(left)}"}
+    def doc_v3(self,episodes,departures):
+        return dict(self.doc(episodes),schema_version=3,held_members=0,hold_reasons={},
+                    recorded_bindings=1,departures=departures)
+    def test_departures_validated_separately_from_completed_episodes(self):
+        first,second=self.departure(0),self.departure(4)
+        document=self.doc_v3([self.row(0,1)],[first,second])
+        histories=validate_document(document,self.nonce,self.at)
+        receipts=validate_departures(document,self.at,histories)
+        self.assertEqual(len(histories[10]),1)
+        self.assertEqual(len(receipts[10]),2)
+        self.assertEqual(receipts[10][1]["departed_at"],self.left+dt.timedelta(hours=4))
+        self.assertEqual(self.ledger.totals(10)["points"],100)
+    def test_last_member_account_departure_required(self):
+        receipt=self.departure(4)
+        receipt["account_ids"]=[101,102]
+        receipt["account_events"]=[[101,stamp(self.left)],[102,receipt["departed_at"]]]
+        doc=self.doc_v3([],[receipt])
+        self.assertEqual(validate_departures(doc,self.at,validate_document(doc,self.nonce,self.at))[10][0]["account_ids"],(101,102))
+        receipt["account_events"][1][1]=stamp(self.left)
+        with self.assertRaises(ValueError):
+            validate_document(doc,self.nonce,self.at)
+    def test_malformed_or_conflicting_departures_rejected(self):
+        r=self.departure(4)
+        for rows in ([r,r],[dict(r,evidence_ref="untrusted")],[dict(r,account_ids=[101,102])],
+                     [dict(r,verified_at=stamp(self.now+dt.timedelta(seconds=1)))],
+                     [self.departure(4),self.departure(2)],[dict(r,account_ids=[True,101])],
+                     [self.departure(4),self.departure(5,wid=102)]):
+            with self.subTest(rows=rows),self.assertRaises(ValueError):
+                validate_document(self.doc_v3([],rows),self.nonce,self.at)
+        with self.assertRaises(ValueError):
+            validate_document(self.doc_v3([self.row(0,6)],[r]),self.nonce,self.at)
+        self.assertEqual(self.ledger.totals(10)["points"],100)
