@@ -50,3 +50,20 @@ class AchievementComponentTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(set(o.value for o in kwargs['view'].children[0].options),set(ACHIEVEMENTS)-{'ancient fabric'})
                 self.assertIn('New Primary', kwargs['embed'].description)
 
+
+    async def test_picker_hides_automatic_positives_and_preserves_manual_fallback(self):
+        automatic=set(ACHIEVEMENTS)-{"ancient fabric","radiant oathplate"}
+        service=Obj(member=AsyncMock(return_value=Obj()),claims=Obj(current=Mock(return_value={})),
+            load_automatic=AsyncMock(return_value=automatic))
+        interaction=Obj(response=Obj(defer=AsyncMock()),followup=Obj(send=AsyncMock()))
+        with patch('contributions_manual_achievement_discord.primary',return_value=(2,'Vecs')):
+            await AchievementService.picker(service,interaction,10)
+            kwargs=interaction.followup.send.await_args.kwargs
+            self.assertEqual({o.value for o in kwargs['view'].children[0].options},{"ancient fabric","radiant oathplate"})
+            self.assertIn("14 already verified",kwargs['embed'].description)
+            service.load_automatic.assert_awaited_once_with(10,2,"Vecs")
+            service.load_automatic.side_effect=ValueError("unavailable")
+            await AchievementService.picker(service,interaction,10)
+            kwargs=interaction.followup.send.await_args.kwargs
+            self.assertEqual({o.value for o in kwargs['view'].children[0].options},set(ACHIEVEMENTS))
+            self.assertIn("RuneProfile unavailable",kwargs['embed'].description)
