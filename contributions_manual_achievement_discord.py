@@ -109,7 +109,6 @@ class AchievementService:
                     block.append(line)
                 if block:
                     embed.add_field(name=status,value='\n'.join(block),inline=False)
-            embed.set_footer(text='One-time achievement credit • Sprites: OSRS Wiki')
             view=AchievementPicker(self,owner,options,expected_wid=wid) if options else None
             await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=NONE,**({"view":view} if view is not None else {}))
         except Exception:
