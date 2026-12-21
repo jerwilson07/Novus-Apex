@@ -33,7 +33,7 @@ def allocation(awards):
 
 # This view is a versioned part of the balance policy. CREATE VIEW IF NOT
 # EXISTS alone would silently leave stale reset rules in a migrated database.
-CURRENT_POINTS_VIEW_SQL = """CREATE VIEW IF NOT EXISTS reviewed_current_points AS
+LEGACY_POINTS_VIEW_SQL = """CREATE VIEW IF NOT EXISTS reviewed_current_points AS
                 SELECT p.*, CASE WHEN r.cutoff IS NOT NULL AND p.occurred_at<r.cutoff
                     THEN 1 ELSE 0 END AS retained_pre_reset
                 FROM reviewed_points p
@@ -59,21 +59,31 @@ CURRENT_POINTS_VIEW_SQL = """CREATE VIEW IF NOT EXISTS reviewed_current_points A
                               'achievement:jalrek-jad:' || p.discord_id
                     ))"""
 
-def current_points_view_matches(db):
+CURRENT_POINTS_VIEW_SQL = LEGACY_POINTS_VIEW_SQL.replace(
+    "SELECT discord_id, MAX(rejoined_at) AS cutoff\n                    FROM reviewed_rejoin_episodes WHERE resets=1 GROUP BY discord_id",
+    """SELECT discord_id,MAX(reset_at) AS cutoff FROM (
+                    SELECT discord_id,rejoined_at AS reset_at FROM reviewed_rejoin_episodes WHERE resets=1
+                    UNION ALL SELECT discord_id,departed_at AS reset_at FROM reviewed_departure_resets
+                    ) GROUP BY discord_id""")
+
+def current_points_view_matches(db, *, legacy=False):
     row=db.execute("SELECT sql FROM sqlite_master WHERE type='view' AND name='reviewed_current_points'").fetchone()
     if row is None or not isinstance(row[0],str):
         return False
     def canonical(sql):
         return " ".join(sql.replace("CREATE VIEW IF NOT EXISTS ","CREATE VIEW ",1).split()).rstrip(";")
-    return canonical(row[0])==canonical(CURRENT_POINTS_VIEW_SQL)
+    return canonical(row[0])==canonical(LEGACY_POINTS_VIEW_SQL if legacy else CURRENT_POINTS_VIEW_SQL)
 
 class ReviewLedger:
-    def __init__(self,path):
+    def __init__(self,path,*,allow_departure_schema_upgrade=False):
         self.path=str(path)
         with self.transaction() as db:
-            if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reviewed_points'").fetchone()
-                    and not current_points_view_matches(db)):
+            existing=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reviewed_points'").fetchone()
+            upgrade=bool(existing and allow_departure_schema_upgrade is True and current_points_view_matches(db,legacy=True))
+            if existing and not current_points_view_matches(db) and not upgrade:
                 raise ValueError("Legacy current CP view requires migration reconciliation")
+            if upgrade and db.execute("SELECT 1 FROM sqlite_master WHERE name='reviewed_departure_resets'").fetchone():
+                raise ValueError("Unexpected departure reset schema during migration")
             db.execute("""CREATE TABLE IF NOT EXISTS reviewed_submissions (
                 event_key TEXT PRIMARY KEY, submitter INTEGER NOT NULL,
                 category TEXT NOT NULL, occurred_at TEXT NOT NULL,
@@ -123,6 +133,15 @@ class ReviewLedger:
             # Explicit permanent achievement event keys, not all progression awards.
             # Approved cosmetic-category ledger entries are one-time kits/upgrades.
             # Reversals keep the original occurrence date and are filtered identically.
+            db.execute("""CREATE TABLE IF NOT EXISTS reviewed_departure_resets (
+                discord_id INTEGER NOT NULL, wom_id INTEGER NOT NULL,
+                departed_at TEXT NOT NULL, verified_at TEXT NOT NULL,
+                evidence_ref TEXT NOT NULL, reason TEXT NOT NULL CHECK(reason IN ('repeat','first_grace_expired')),
+                PRIMARY KEY(discord_id,departed_at))""")
+            if upgrade:
+                # Exact recognized old view + empty new table: identical balances.
+                # Explicit offline schema-upgrade authorization is required.
+                db.execute("DROP VIEW reviewed_current_points")
             db.execute(CURRENT_POINTS_VIEW_SQL)
             if not current_points_view_matches(db):
                 raise ValueError("Legacy current CP view requires migration reconciliation")
@@ -215,6 +234,99 @@ class ReviewLedger:
             if not {tuple(p) for p in prior}<=set(values):
                 raise ValueError("Incomplete or conflicting prior rejoin history")
             return [self._write_rejoin_episode(db,v) for v in values]
+
+
+    def record_departure_history(self, episodes, departures, *, snapshot, now):
+        """Atomic authenticated v3 member history, including confirmed open exits.
+
+        The dedicated transport supplies validated WOM history and a stable
+        prior ownership binding. An absent Discord member need not be in the
+        active membership snapshot. Conflicting current ownership still holds.
+        Never infer a continuous 48-hour absence from wall-clock time alone.
+        """
+        from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
+        from contributions_policy import GUILD_ID
+        now=utc(now)
+        effective=datetime(2026,12,18,tzinfo=ET)
+        if (not isinstance(snapshot,MembershipSnapshot)
+                or not 0<=now.timestamp()-snapshot.generated_at<=MAX_AGE_SECONDS
+                or not isinstance(episodes,list) or len(episodes)>1000
+                or not isinstance(departures,list) or not 1<=len(departures)<=1000):
+            raise ValueError("Fresh authenticated member-wide departure history required")
+        did,wid=departures[0]["discord_id"],departures[0]["wom_id"]
+        if (not positive_int(did) or not positive_int(wid)
+                or snapshot.primary_wom_ids.get(did,wid)!=wid):
+            raise ValueError("Conflicting current primary")
+        values=[]
+        for row in episodes:
+            left,joined=utc(row["departed_at"]),utc(row["rejoined_at"])
+            proof=f"sync:wom-rejoin:{GUILD_ID}:{did}:{wid}:{stamp(left)}"
+            if ((row["discord_id"],row["wom_id"])!=(did,wid) or not effective<=left<joined<=now
+                    or row["evidence_ref"]!=proof):
+                raise ValueError("Conflicting authenticated rejoin history")
+            values.append((did,wid,stamp(left),stamp(joined),proof))
+        if any(a[3]>=b[2] for a,b in zip(values,values[1:])):
+            raise ValueError("Nonchronological verified rejoin history")
+        records={}
+        for row in departures:
+            left,verified=utc(row["departed_at"]),utc(row["verified_at"])
+            proof=f"sync:wom-departure:{GUILD_ID}:{did}:{wid}:{stamp(left)}"
+            ids=row["account_ids"]
+            if ((row["discord_id"],row["wom_id"])!=(did,wid) or not effective<=left<=verified<=now
+                    or row["evidence_ref"]!=proof or not isinstance(ids,tuple) or wid not in ids
+                    or any(not positive_int(p) for p in ids)
+                    or any(p in snapshot.identities and snapshot.identities[p].discord_id!=did for p in ids)
+                    or stamp(left) in records):
+                raise ValueError("Conflicting authenticated departure ownership or time")
+            events=row["account_events"]
+            if (not isinstance(events,tuple) or tuple(p for p,_ in events)!=ids
+                    or max(utc(t) for _,t in events)!=left):
+                raise ValueError("Incomplete member-wide departure evidence")
+            records[stamp(left)]=(did,wid,stamp(left),stamp(verified),proof)
+        if list(records)!=sorted(records):
+            raise ValueError("Nonchronological departure history")
+        completed={v[2]:v for v in values}
+        open_records=[r for l,r in records.items() if l not in completed]
+        if (len(open_records)>1 or any(values and r[2]<=values[-1][3] for r in open_records)
+                or any(r[3]>=completed[l][3] for l,r in records.items() if l in completed)):
+            raise ValueError("Incomplete or conflicting return history")
+        with self.transaction() as db:
+            prior=db.execute("""SELECT discord_id,wom_id,departed_at,rejoined_at,evidence_ref
+                FROM reviewed_rejoin_episodes WHERE discord_id=?""",(did,)).fetchall()
+            if not {tuple(p) for p in prior}<=set(values):
+                raise ValueError("Incomplete or conflicting prior rejoin history")
+            previous=db.execute("""SELECT discord_id,wom_id,departed_at,verified_at,evidence_ref,reason
+                FROM reviewed_departure_resets WHERE discord_id=?""",(did,)).fetchall()
+            for row in previous:
+                saved=tuple(row)
+                if records.get(saved[2])!=saved[:5]:
+                    raise ValueError("Incomplete or changed prior departure receipt")
+            outcomes=[self._write_rejoin_episode(db,v) for v in values]
+            # A recorded reset subsequently matched to a rejoin may only move
+            # the cutoff forward, never reinstate forfeited CP.
+            for row in previous:
+                if row["departed_at"] in completed and not db.execute(
+                    "SELECT resets FROM reviewed_rejoin_episodes WHERE discord_id=? AND departed_at=?",
+                    (did,row["departed_at"])).fetchone()[0]:
+                    raise ValueError("Completed return contradicts recorded departure reset")
+            for r in open_records:
+                if any(tuple(row)[:5]==r for row in previous):
+                    outcomes.append("duplicate")
+                    continue
+                left,verified=map(datetime.fromisoformat,r[2:4])
+                if values:
+                    reason="repeat"
+                elif verified-left>timedelta(hours=48):
+                    reason="first_grace_expired"
+                else:
+                    outcomes.append("awaiting_grace_evidence")
+                    continue
+                if db.execute("""SELECT 1 FROM reviewed_departure_resets
+                    WHERE wom_id=? AND departed_at=? AND discord_id<>?""",(wid,r[2],did)).fetchone():
+                    raise ValueError("Departure receipt already attributed to another member")
+                db.execute("INSERT INTO reviewed_departure_resets VALUES (?,?,?,?,?,?)",(*r,reason))
+                outcomes.append("reset")
+            return outcomes
 
     def bind_message(self,event_key,revision,*,channel_id,message_id,bot_id,original_embed,archive_ref,
                      drop_value_gp=None,fixed_reward=False):

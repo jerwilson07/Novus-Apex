@@ -5,7 +5,7 @@ from pathlib import Path
 from contributions_policy import GUILD_ID,stamp
 from contributions_membership import MembershipSnapshot
 from contributions_review_ledger import ReviewLedger
-from contributions_rejoin_import import validate_document,ingest,settings
+from contributions_rejoin_import import validate_document,ingest,ingest_v3,settings
 from contributions_rejoin_transport import validate_departures
 
 class RejoinTransportTests(unittest.TestCase):
@@ -114,3 +114,67 @@ class RejoinTransportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_document(self.doc_v3([self.row(0,6)],[r]),self.nonce,self.at)
         self.assertEqual(self.ledger.totals(10)["points"],100)
+
+    def absent_snapshot(self):
+        return MembershipSnapshot({"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+            "generated_at":self.at,"complete":True,"roster":[],"links":[],
+            "active_discord_ids":[],"trial_discord_ids":[],"ineligible_wom_ids":[]},now=self.at)
+    def apply_v3(self,episodes,departures,snapshot=None):
+        document=self.doc_v3(episodes,departures)
+        histories=validate_document(document,self.nonce,self.at)
+        return ingest_v3(self.ledger,histories,document,snapshot or self.absent_snapshot(),now=self.now)
+    def approved(self,key,category,points,at=None):
+        self.ledger.submit(key,10,category,at or self.left-dt.timedelta(minutes=1),{10:points},"test-policy","fixture")
+        self.ledger.decide(key,"approve:"+key,99,"approve",1,staff_ids={99},
+            active_recipient_ids={10},approved_policy_versions={"test-policy"})
+    def test_second_departure_resets_while_absent_and_retains_achievements(self):
+        self.approved("pet","pets",75)
+        self.approved("kit","cosmetics",50)
+        self.approved("achievement:infernal_cape:10","progression",100)
+        self.approved("pb:old","progression",20)
+        first,second=self.departure(0),self.departure(4)
+        self.assertEqual(self.apply_v3([self.row(0,1)],[first,second])["reset"],1)
+        self.assertEqual(self.ledger.totals(10)["points"],150)
+        self.assertEqual(self.apply_v3([self.row(0,1)],[first,second])["duplicate"],2)
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_departure_resets").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],5)
+        # Completing the return advances the cutoff to the verified join;
+        # a new award at rejoin is retained, never a pre-return award.
+        self.approved("during","drops",30,self.left+dt.timedelta(hours=4,minutes=30))
+        self.assertEqual(self.apply_v3([self.row(0,1),self.row(4,1)],[first,second],self.snapshot)["reset"],1)
+        self.approved("after","drops",40,self.left+dt.timedelta(hours=5))
+        self.assertEqual(self.ledger.totals(10)["points"],190)
+    def test_grace_expiry_requires_proven_absence_not_wall_clock(self):
+        first=self.departure(0)
+        self.assertEqual(self.apply_v3([],[first])["awaiting_grace_evidence"],1)
+        self.assertEqual(self.ledger.totals(10)["points"],100)
+        exactly=dict(first,verified_at=stamp(self.left+dt.timedelta(hours=48)))
+        self.assertEqual(self.apply_v3([],[exactly])["awaiting_grace_evidence"],1)
+        expired=dict(first,verified_at=stamp(self.left+dt.timedelta(hours=48,seconds=1)))
+        self.assertEqual(self.apply_v3([],[expired])["reset"],1)
+        self.assertEqual(self.ledger.totals(10)["points"],0)
+    def test_first_return_at_48_hours_retains_then_repeat_resets(self):
+        first=self.departure(0)
+        self.assertEqual(self.apply_v3([self.row(0,48)],[first],self.snapshot)["grace"],1)
+        self.assertEqual(self.ledger.totals(10)["points"],100)
+        second=self.departure(50)
+        self.assertEqual(self.apply_v3([self.row(0,48)],[first,second])["reset"],1)
+        self.assertEqual(self.ledger.totals(10)["points"],0)
+    def test_missing_return_history_or_identity_conflict_holds_without_writing(self):
+        first,second=self.departure(0),self.departure(4)
+        self.assertEqual(self.apply_v3([],[first,second])["conflicts"],1)
+        self.assertEqual(self.ledger.totals(10)["points"],100)
+        wrong=MembershipSnapshot({"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+            "generated_at":self.at,"complete":True,"roster":[{"wom_id":101,"rsn":"Main"}],
+            "links":[{"wom_id":101,"discord_id":20,"primary":True}],
+            "active_discord_ids":[20],"trial_discord_ids":[],"ineligible_wom_ids":[]},now=self.at)
+        self.assertEqual(self.apply_v3([self.row(0,1)],[first,second],wrong)["conflicts"],1)
+        self.assertEqual(self.ledger.totals(10)["points"],100)
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_rejoin_episodes").fetchone()[0],0)
+    def test_truncated_history_does_not_reinstate_forfeited_points(self):
+        first,second=self.departure(0),self.departure(4)
+        self.apply_v3([self.row(0,1)],[first,second])
+        self.assertEqual(self.apply_v3([],[second])["conflicts"],1)
+        self.assertEqual(self.ledger.totals(10)["points"],0)
