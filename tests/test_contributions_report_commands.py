@@ -62,7 +62,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Vecs",card.description)
         self.assertEqual(fields["Current Rank"],rank_label("duellist"))
         self.assertIn("650/1,000",fields["Next Rank • "+rank_label("inquisitor")])
-        self.assertIn("🟩"*6+"⬛"*4+"  65%",fields["Next Rank • "+rank_label("inquisitor")])
+        self.assertIn("🟨"*3+"⬛"*2+"  65%",fields["Next Rank • "+rank_label("inquisitor")])
         self.assertNotIn("Tenure",fields)
         self.assertEqual(fields["Clan Points"],"**650 CP**")
         self.assertIn("January 18, 2027",fields["Estimated Rank Up"])

@@ -62,7 +62,7 @@ class CouncilRankTests(unittest.TestCase):
         overview=render(p,board,ach,row,None)
         self.assertIn("Inquisitor",overview.fields[0].value)
         self.assertNotIn("■",overview.fields[-2].value)
-        self.assertIn("🟩",next(f.value for f in overview.fields if f.name=="Next Rank"))
+        self.assertIn("🟨",next(f.value for f in overview.fields if f.name=="Next Rank"))
         self.assertTrue(all(f.value.endswith("\n\u200b") for f in overview.fields if f.name in ("Current Rank","Projected Clan Points","Next Rank")))
         self.assertEqual(cooldown_message(3.2),"Rank progress is available again in 4s.")
         self.assertEqual(next(f.value for f in overview.fields if f.name=="Estimated Rank Up"),"Pending")
@@ -73,7 +73,7 @@ class CouncilRankTests(unittest.TestCase):
         self.assertIn("Combat Achievements · **500 CP**",breakdown.fields[0].value)
         self.assertIn("Personal Bests · **10 CP**",breakdown.fields[0].value)
         full=render({**p}, {**board,"cp":2000},ach,row,None)
-        self.assertIn("🟩"*10+"  100%",full.fields[-2].value)
+        self.assertIn("🟩"*5+"  100%",full.fields[-2].value)
 
     def test_estimated_rank_up_later_of_pace_and_tenure(self):
         today=date(2026,12,16)
