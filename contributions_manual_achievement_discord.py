@@ -12,11 +12,29 @@ from achievement_sprites import achievement_icon, with_achievement_icon
 
 NONE=discord.AllowedMentions.none()
 
+async def automatic_keys(service,owner,wid,rsn):
+    loader=getattr(service,"load_automatic",None)
+    if loader is None:
+        return None
+    try:
+        keys=await asyncio.wait_for(loader(owner,wid,rsn),timeout=30)
+        if not isinstance(keys,(set,frozenset)) or not keys<=set(ACHIEVEMENTS):
+            raise ValueError("Unexpected achievement keys")
+        return keys
+    except Exception:
+        return None
+
+def display_label(item,label):
+    if item=="jalrek-jad":
+        return "JalRek-Jad"
+    return label.title().replace(" Of "," of ").replace("'S","'s")
+
 class AchievementService:
-    def __init__(self,claims,load_membership):
+    def __init__(self,claims,load_membership,load_automatic=None):
         if not isinstance(claims,AchievementClaims) or not callable(load_membership):
             raise TypeError("Explicit private evidence archive required")
         self.claims,self.load_membership=claims,load_membership
+        self.load_automatic=load_automatic
 
     async def member(self,interaction,owner):
         if (interaction.guild_id!=GUILD_ID or interaction.guild is None
@@ -50,13 +68,19 @@ class AchievementService:
             snapshot=await self.member(interaction,owner)
             wid,rsn=primary(snapshot,owner,int(time.time()))
             current=await asyncio.to_thread(self.claims.current,owner)
+            automatic=await automatic_keys(self,owner,wid,rsn)
+            automatically_verified=0
             groups={"Verified":[],"Pending review":[],"Available to submit":[],"Denied / resubmit":[],"Primary changed · Staff review required":[]}
             options=[]
             for item,(label,points,_) in ACHIEVEMENTS.items():
                 row=current.get(item)
-                display=f'{with_achievement_icon(item,label)} · **{points} CP**'
+                label=display_label(item,label)
+                display=f'{with_achievement_icon(item,label)} · **{points:,} CP**'
                 if row is not None and row['wom_id']!=wid:
                     groups["Primary changed · Staff review required"].append(display)
+                    continue
+                if automatic is not None and item in automatic and (row is None or row["state"]=="denied"):
+                    automatically_verified+=1
                     continue
                 status='Available to submit' if row is None else {'pending':'Pending review','verified':'Verified','denied':'Denied / resubmit'}[row['state']]
                 if row and row['state']=='denied':
@@ -65,10 +89,14 @@ class AchievementService:
                 if row is None or row['state']=='denied':
                     icon=achievement_icon(item)
                     options.append(discord.SelectOption(label=label,value=item,
-                        description=f'{points} CP • {ACHIEVEMENTS[item][2]}'[:100],
+                        description=f'{points:,} CP • {ACHIEVEMENTS[item][2]}'[:100],
                         emoji=discord.PartialEmoji.from_str(icon) if icon else None))
             embed=discord.Embed(title='NOVUS | Submit Achievement',
                 description=f'**{discord.utils.escape_markdown(rsn)}** · Verified primary',colour=CHAMPAGNE)
+            if automatic is None:
+                embed.description+='\nRuneProfile unavailable. Submit proof manually.'
+            elif automatically_verified:
+                embed.description+=f'\n{automatically_verified} already verified through RuneProfile.'
             for status,lines in groups.items():
                 if not lines:
                     continue
@@ -82,7 +110,7 @@ class AchievementService:
                 if block:
                     embed.add_field(name=status,value='\n'.join(block),inline=False)
             embed.set_footer(text='One-time achievement credit • Sprites: OSRS Wiki')
-            view=AchievementPicker(self,owner,options) if options else None
+            view=AchievementPicker(self,owner,options,expected_wid=wid) if options else None
             await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=NONE,**({"view":view} if view is not None else {}))
         except Exception:
             await interaction.followup.send('Achievement submissions unavailable. Check your verified RSN and try again.',ephemeral=True)
@@ -179,22 +207,23 @@ def rank_tools_view(interaction,service=None,*,council_callback=None,member=None
 
 
 class AchievementPicker(OwnerView):
-    def __init__(self,service,owner,options):
+    def __init__(self,service,owner,options,*,expected_wid=None):
         super().__init__(service,owner)
         select=discord.ui.Select(placeholder='Choose an achievement',options=options)
         async def choose(interaction):
             item=select.values[0]
-            if item not in ACHIEVEMENTS:
+            if item not in {o.value for o in options}:
                 await interaction.response.send_message('Invalid achievement.',ephemeral=True)
                 return
-            await interaction.response.send_modal(ProofModal(service,owner,item))
+            await interaction.response.send_modal(ProofModal(service,owner,item,expected_wid=expected_wid))
         select.callback=choose
         self.add_item(select)
 
 class ProofModal(discord.ui.Modal):
-    def __init__(self,service,owner,item):
+    def __init__(self,service,owner,item,*,expected_wid=None):
         super().__init__(title='Submit Achievement',timeout=300)
         self.service,self.owner,self.item=service,owner,item
+        self.expected_wid=expected_wid
         self.proof=discord.ui.FileUpload(required=True,min_values=1,max_values=4)
         self.add_item(discord.ui.Label(text='Screenshot proof',description=('Primary RSN visible. '+ACHIEVEMENTS[item][2])[:100],component=self.proof))
     async def on_submit(self,interaction):
@@ -203,8 +232,15 @@ class ProofModal(discord.ui.Modal):
             return
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
-            images=await read_screenshots(self.proof.values)
             snapshot=await self.service.member(interaction,self.owner)
+            wid,rsn=primary(snapshot,self.owner,int(time.time()))
+            if self.expected_wid is not None and wid!=self.expected_wid:
+                raise ValueError('Primary changed')
+            automatic=await automatic_keys(self.service,self.owner,wid,rsn)
+            if automatic is not None and self.item in automatic:
+                await interaction.followup.send('This achievement is already verified through RuneProfile.',ephemeral=True,allowed_mentions=NONE)
+                return
+            images=await read_screenshots(self.proof.values)
             task=asyncio.create_task(asyncio.to_thread(self.service.claims.submit,snapshot,self.owner,self.item,images))
             try:
                 row,created=await asyncio.shield(task)

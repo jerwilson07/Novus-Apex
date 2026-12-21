@@ -278,10 +278,12 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         if not complete:
             field("Evidence status","Some sources are unavailable. Missing evidence is not zero.")
     elif section=="breakdown":
-        field("Projected Total",f"**{total_label}**")
+        e.description+=f"\n**{total_label}** projected"
         ca=sum(x["cp"] for x in achievement["items"] if x["achievement"] in ("master ca","grandmaster ca")) if achievement else None
+        lines=[]
         for label,value in (("Combat Achievements",ca),("Personal Bests",pb),("Cosmetics & Unlocks",ach-ca if ach is not None else None)):
-            field(label,f"{value:,} CP" if value is not None else "Unavailable")
+            lines.append(f"{label} · **{value:,} CP**" if value is not None else f"{label} · Unavailable")
+        field("Contributions","\n".join(lines))
         field("Awarded CP",f"{profile['lifetime']:,} CP (recorded separately)")
         pace=profile.get("weekly_pace")
         field("Recent CP Pace",f"~{pace:,.0f} CP/week" if pace is not None else "Insufficient recent history")
@@ -300,7 +302,7 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
             for label,rows in (("Combat Achievements",ca),("Gear & Kits",gear),("Pet Transmogs",transmogs)):
                 if rows:
                     field(label+" · "+f"{sum(x['cp'] for x in rows):,} CP","\n".join(
-                        f"{achievement_label(x['achievement'])} • **{x['cp']:,} CP**" for x in rows))
+                        f"{achievement_label(x['achievement'])} • **{x['cp']:,} CP**" for x in rows)+"\n\u200b")
             if not ca and not cosmetics:
                 field("Unlocks","No qualifying unlocks observed.")
             missing=achievement["unverified_unlocks"]
