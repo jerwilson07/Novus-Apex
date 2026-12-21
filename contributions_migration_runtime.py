@@ -116,10 +116,14 @@ def install(bot,env):
             ticket=await read_attachment(approval)
             ticket_actor(ticket,"council_approval",review,actor)
             async with exclusive():
+                from contributions_migration_backup import capture_checkpoint
+                checkpoint=await asyncio.to_thread(capture_checkpoint,root,review.fingerprint)
                 ledger=await asyncio.to_thread(existing_ledger,root)
                 out=await apply_authorized(ledger,interaction.guild,doc,review.policy,ticket=ticket,
                     key=review.key,load_fresh_evidence=load_proofs)
-            await send_json(interaction,out,"cp-batch-result.json","Historical CP batch returned the attached result. No rank roles were changed.")
+            await send_json(interaction,out,"cp-batch-result.json",
+                "Historical CP batch returned the attached result. Verified local checkpoint: "+
+                checkpoint["checkpoint_id"]+". No rank roles were changed.")
         except Exception:
             await failure(interaction)
 

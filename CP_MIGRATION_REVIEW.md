@@ -62,6 +62,15 @@ job executes a batch or rank change.
 * `/migrationexecute cp`: the Council signatory uploads the exact manifest and
   their signed CP approval and explicitly types APPLY CP. The batch is atomic
   and rechecks current primary roster, evidence, policy, ledger and reviewers.
+  Under the exclusive maintenance lock, each CP execution attempt first makes a
+  fresh, private SQLite checkpoint of the existing review ledger and manual
+  achievements archive. The checkpoint includes WAL commits, hashes and a
+  scratch restoration check; failure prevents opening the ledger writer.
+  The result reports the checkpoint ID. Up to eight local checkpoints are
+  retained without automatic deletion. This is same-volume recovery only:
+  an independently retained off-volume backup and current Discord role/tenure
+  snapshot are still required before production activation. Never restore
+  these files over live databases while services are running.
 * Rank maintenance is an additional opt-in
   `CP_MIGRATION_RANK_EXECUTION_ENABLED=true`. It requires the approved policy
   to enable promotion, and every actual role write requires freshly authenticated

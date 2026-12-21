@@ -60,3 +60,36 @@ class MigrationRuntimeTests(TestCase):
             self.assertEqual({c.name for c in group.commands},{"cp","preview","sign_rank","rank"})
             self.assertIsNone(bot.tree.get_command("migrationexecute"))
             self.assertFalse((root/"clan_points"/"review.sqlite3").exists())
+
+
+    def test_cp_command_fails_before_writer_when_backup_unavailable(self):
+        import asyncio
+        import discord
+        from discord import app_commands
+        from types import SimpleNamespace as NS
+        from unittest.mock import AsyncMock
+        from contributions_policy import GUILD_ID
+        client=discord.Client(intents=discord.Intents.none())
+        bot=NS(tree=app_commands.CommandTree(client))
+        async def load():
+            raise AssertionError("No live evidence read expected")
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/"clan_points").mkdir()
+            (root/"clan_points"/"manual_achievements.sqlite3").touch()
+            with patch("contributions_report_commands.configured_evidence_loader",return_value=(root,load)):
+                self.assertTrue(install(bot,self.env))
+            group=bot.tree.get_command("migrationexecute",guild=discord.Object(id=GUILD_ID))
+            cmd=next(c for c in group.commands if c.name=="cp")
+            interaction=NS(response=NS(defer=AsyncMock()),followup=NS(send=AsyncMock()),guild=NS())
+            with patch("contributions_migration_runtime._actor",new=AsyncMock(return_value=(None,99))), \
+                 patch("contributions_migration_runtime.read_attachment",new=AsyncMock(side_effect=[{},{}])), \
+                 patch("contributions_migration_discord.MigrationReview.validate"), \
+                 patch("contributions_migration_runtime.ticket_actor"), \
+                 patch("contributions_migration_backup.capture_checkpoint",side_effect=OSError("No backup space")) as backup, \
+                 patch("contributions_migration_runtime.existing_ledger") as ledger, \
+                 patch("contributions_migration_runtime.apply_authorized",new=AsyncMock()) as apply:
+                asyncio.run(cmd.callback(interaction,None,None,"APPLY CP"))
+                backup.assert_called_once_with(root,self.env["CP_MIGRATION_REVIEW_FINGERPRINT"])
+                ledger.assert_not_called()
+                apply.assert_not_awaited()
+                interaction.followup.send.assert_awaited_once()
