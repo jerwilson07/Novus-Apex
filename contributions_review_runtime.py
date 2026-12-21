@@ -276,12 +276,12 @@ def configured_runtime(bot, environ=None, *, pb_db_path=None, pb_validate=None):
                 await asyncio.gather(pending,return_exceptions=True)
                 raise
         async def observe_rejoins():
-            from contributions_rejoin_import import fetch_document,ingest
-            histories,held=await asyncio.to_thread(fetch_document,*rejoin_config)
+            from contributions_rejoin_import import fetch_document_details,ingest_v3
+            histories,document=await asyncio.to_thread(fetch_document_details,*rejoin_config,version=3)
             snapshot=await load()
             from datetime import timezone
             # Complete the bounded transaction before releasing the runtime lease.
-            pending=asyncio.create_task(asyncio.to_thread(ingest,ledger,histories,held,snapshot,
+            pending=asyncio.create_task(asyncio.to_thread(ingest_v3,ledger,histories,document,snapshot,
                 now=datetime.now(timezone.utc)))
             try:
                 return await asyncio.shield(pending)

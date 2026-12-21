@@ -11,6 +11,7 @@ REQUIRED={
     "reviewed_unlock_acquisitions":{"event_key","revision","acquired_at","evidence_ref"},
     "reviewed_submissions":{"event_key","state","revision"},
     "reviewed_rejoin_episodes":{"discord_id","wom_id","departed_at","rejoined_at","resets","evidence_ref"},
+    "reviewed_departure_resets":{"discord_id","wom_id","departed_at","verified_at","evidence_ref","reason"},
 }
 
 def inspect_ledger(root=Path("/data"),*,require_mount=True):
@@ -30,6 +31,9 @@ def inspect_ledger(root=Path("/data"),*,require_mount=True):
             for table,columns in REQUIRED.items():
                 actual={row[1] for row in db.execute("PRAGMA table_info("+table+")")}
                 if not columns<=actual:
+                    if (table=="reviewed_departure_resets" and not actual
+                            and current_points_view_matches(db,legacy=True)):
+                        return {"status":"departure_schema_upgrade_required"}
                     return {"status":"schema_incomplete"}
             if not current_points_view_matches(db):
                 return {"status":"reset_view_incompatible"}

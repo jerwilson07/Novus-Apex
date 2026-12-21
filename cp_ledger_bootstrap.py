@@ -11,7 +11,7 @@ from cp_ledger_preflight import inspect_ledger
 BLOCKED_FLAGS=("CP_REVIEW_RUNTIME_ENABLED","CP_TRIAL_PROJECTION_ENABLED",
                "CP_RANK_REPORTS_ENABLED","CP_WEEKLY_OBSERVATION_ENABLED",
                "CP_CA_OBSERVATION_ENABLED","CP_PB_OBSERVATION_ENABLED",
-               "CP_EVENT_NOTIFICATION_RECOVERY_ENABLED")
+               "CP_EVENT_NOTIFICATION_RECOVERY_ENABLED","CP_REJOIN_IMPORT_ENABLED")
 
 def initialize_schema(environ=None,*,root=Path("/data"),require_mount=True):
     env=os.environ if environ is None else environ
@@ -26,6 +26,14 @@ def initialize_schema(environ=None,*,root=Path("/data"),require_mount=True):
     if existing["status"]=="readable_schema":
         # Never alter a previously initialized database, even if it has rows.
         return {"status":"existing_preserved"}
+    if existing["status"]=="departure_schema_upgrade_required":
+        if env.get("CP_DEPARTURE_SCHEMA_UPGRADE_ENABLED")!="true":
+            raise ValueError("Explicit departure schema upgrade approval required")
+        ReviewLedger(root/"clan_points"/"review.sqlite3",allow_departure_schema_upgrade=True)
+        result=inspect_ledger(root,require_mount=require_mount)
+        if result["status"]!="readable_schema":
+            raise ValueError("Departure schema upgrade readback failed")
+        return {"status":"departure_schema_upgraded"}
     if existing["status"]!="ledger_absent":
         raise ValueError("Existing CP storage requires reconciliation")
     directory=root/"clan_points"
