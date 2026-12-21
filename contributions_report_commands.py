@@ -76,7 +76,7 @@ def rank_embed(profile,*,avatar_url=None):
     if extra_days is not None and months is not None:
         tenure=f"{months} month"+("s" if months!=1 else "")+f", {extra_days} day"+("s" if extra_days!=1 else "")
     embed.add_field(name="Tenure",value=tenure,inline=True)
-    embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**\n\u200b",inline=False)
+    embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**",inline=False)
     if profile.get("categories"):
         embed.add_field(name="CP Breakdown",value="\n".join(
             f"{name.replace('_',' ').title()} · **{values['lifetime']:,} CP**"
