@@ -291,7 +291,7 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         if achievement is None:
             field("RuneProfile","Evidence unavailable. Try /rank again later.")
         else:
-            e.description+=f"\n**{ach:,} CP** from verified achievements"
+            e.description+=f"\n**{ach:,} CP** projected from verified achievements"
             ca_keys=("master ca","grandmaster ca")
             ca=[x for key in ca_keys for x in achievement["items"] if x["achievement"]==key]
             cosmetics=[x for x in achievement["items"] if x["achievement"] not in ca_keys]
@@ -314,7 +314,7 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         if board is None:
             field("PB board","Evidence unavailable.")
         else:
-            e.description+=f"\n**{pb:,} CP** from placements"
+            e.description+=f"\n**{pb:,} CP** projected from placements"
             items=board["items"]
             lines=[]
             for n,suffix in ((1,"st"),(2,"nd"),(3,"rd"),(4,"th"),(5,"th")):
@@ -325,7 +325,6 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
                 if count:
                     lines.append(f"{label} × {count} · **{points:,} CP**")
             field("Placements","\n".join(lines) or "No qualifying placements.")
-    e.set_footer(text="Projected CP • Not awarded"+(" • Sprites: OSRS Wiki" if section=="achievements" else ""))
     return e
 
 class RankView(discord.ui.View):
