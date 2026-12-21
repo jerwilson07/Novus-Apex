@@ -24,6 +24,7 @@ from contributions_tenure_dates import anniversary,local_date
 from novus_brand_palette import CHAMPAGNE
 from novus_emojis import EMOJIS, rank_label, refresh_prestige_rank_icons
 from achievement_sprites import with_achievement_icon
+from contributions_manual_achievement import ACHIEVEMENTS
 
 log=logging.getLogger(__name__)
 PATH="/contributions/council-rank-preview"
@@ -195,6 +196,11 @@ class EvidenceAuditView(discord.ui.View):
             view=EvidenceAuditView(self.owner,self.issues,page,self.renderer,self.audit_loader,self.loaded_at),
             allowed_mentions=discord.AllowedMentions.none())
         self.stop()
+
+
+def achievement_projection_policy(policy):
+    """Read-only projections use the pinned migration catalogue, not the legacy drop draft."""
+    return {**policy, "fixed_points": {**policy["fixed_points"], **{key: row[1] for key, row in ACHIEVEMENTS.items()}}}
 
 
 def achievement_label(key):
@@ -423,7 +429,7 @@ def configured_council_handler(pb_preview,environ=None):
                 achievement=board=None
                 if evidence is not None:
                     try:
-                        achievement=score_achievements(evidence,policy,expected_name=profile["username"])
+                        achievement=score_achievements(evidence,achievement_projection_policy(policy),expected_name=profile["username"])
                     except Exception:
                         log.warning("Council rank RuneProfile evidence unavailable")
                 try:

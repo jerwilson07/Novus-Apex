@@ -56,9 +56,9 @@ class AchievementService:
                 row=current.get(item)
                 display=f'{with_achievement_icon(item,label)} · **{points} CP**'
                 if row is not None and row['wom_id']!=wid:
-                    groups["Primary changed · Staff reconciliation required"].append(display)
+                    groups["Primary changed · Staff review required"].append(display)
                     continue
-                status='Not submitted' if row is None else {'pending':'Pending review','verified':'Verified','denied':'Denied / resubmit'}[row['state']]
+                status='Available to submit' if row is None else {'pending':'Pending review','verified':'Verified','denied':'Denied / resubmit'}[row['state']]
                 if row and row['state']=='denied':
                     display+='\n'+discord.utils.escape_markdown((row['reason'] or 'Staff requested new proof.')[:80])
                 groups[status].append(display)

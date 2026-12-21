@@ -16,7 +16,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(embed.fields[0].value,"250")
         self.assertEqual(embed.fields[1].value,"100")
         self.assertIn("250 / 300",embed.fields[-1].value)
-        self.assertIn("proposed",embed.fields[-1].name.lower())
+        self.assertEqual("Next Rank",embed.fields[-1].name)
 
     def test_standings_and_empty_state(self):
         embed=standings_embed({"period":"monthly","entries":[

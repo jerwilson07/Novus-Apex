@@ -3,11 +3,18 @@ from unittest.mock import AsyncMock
 import discord
 from types import SimpleNamespace as NS
 from datetime import date
-from cp_council_rank_pilot import allowed,render,validate_document,estimated_rank_up,validate_audit_document,audit_embed,audit_page_count,RankView,EvidenceAuditView,fresh_council
+from cp_council_rank_pilot import allowed,render,validate_document,estimated_rank_up,validate_audit_document,audit_embed,audit_page_count,RankView,EvidenceAuditView,fresh_council,achievement_projection_policy
 from contributions_policy import GUILD_ID
 from novus_roles import COUNCIL_IDS
 
 class CouncilRankTests(unittest.TestCase):
+    def test_projection_uses_pinned_manual_values_without_mutating_draft(self):
+        policy={'fixed_points':{'menaphite ornament kit':75,'unrelated':10}}
+        projected=achievement_projection_policy(policy)
+        self.assertEqual(projected['fixed_points']['menaphite ornament kit'],50)
+        self.assertEqual(projected['fixed_points']['unrelated'],10)
+        self.assertEqual(policy['fixed_points']['menaphite ornament kit'],75)
+
     def test_access(self):
         for role in COUNCIL_IDS:
             user=NS(id=1,bot=False,roles=[NS(id=role)])
