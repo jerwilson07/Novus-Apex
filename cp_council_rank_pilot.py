@@ -25,7 +25,7 @@ from novus_brand_palette import CHAMPAGNE
 from novus_emojis import EMOJIS, rank_label, refresh_prestige_rank_icons
 from achievement_sprites import with_achievement_icon
 from contributions_rank_bar import progress_bar
-from contributions_manual_achievement import ACHIEVEMENTS
+from contributions_manual_achievement import validate_achievement_policy
 
 log=logging.getLogger(__name__)
 PATH="/contributions/council-rank-preview"
@@ -200,8 +200,9 @@ class EvidenceAuditView(discord.ui.View):
 
 
 def achievement_projection_policy(policy):
-    """Read-only projections use the pinned migration catalogue, not the legacy drop draft."""
-    return {**policy, "fixed_points": {**policy["fixed_points"], **{key: row[1] for key, row in ACHIEVEMENTS.items()}}}
+    """Use the canonical draft; fail closed if the manual catalogue disagrees."""
+    validate_achievement_policy(policy)
+    return {**policy, "fixed_points": dict(policy["fixed_points"])}
 
 
 def achievement_label(key):
