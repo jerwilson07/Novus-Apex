@@ -11,10 +11,12 @@ import re
 import os
 import fcntl
 import sqlite3
+from datetime import datetime,timezone,timedelta
 from contextlib import asynccontextmanager
 from pathlib import Path
-from contributions_policy import GUILD_ID
-from contributions_migration_discord import configuration,read_attachment
+from contributions_policy import GUILD_ID,stamp
+from contributions_migration_discord import configuration,read_attachment,parse_json
+from contributions_migration_executor import digest
 from contributions_migration_authorization import _actor,_open,_now,_canonical,EXECUTION_TTL,apply_authorized
 from contributions_migration_evidence import configured_loader
 from contributions_final_placement import configured_plan_loader,issue_placement,apply_placement
@@ -24,6 +26,46 @@ from contributions_discord_rank_transport import DiscordRankTransport,launch_cat
 from novus_roles import COUNCIL_IDS
 
 WRITERS=("CP_REVIEW_RUNTIME_ENABLED","CP_DROP_PILOT_ENABLED","CP_PB_OBSERVATION_ENABLED","CP_DINK_RETAINED_IMPORT_ENABLED")
+
+def validate_recovery(env,review,*,now=None):
+    """Require current operator-attested independent recovery evidence.
+
+    This checks the attestation, not the remote storage provider or its contents.
+    The operator must independently verify restorability before recording it.
+    """
+    raw=env.get("CP_MIGRATION_RECOVERY_ATTESTATION","")
+    if not isinstance(raw,str) or not 0<len(raw)<=4096:
+        raise ValueError("Independent recovery attestation required")
+    try:
+        doc=parse_json(raw.encode())
+        if not isinstance(doc,dict) or set(doc)!={
+            "manifest_fingerprint","policy_digest","verified_at",
+            "apex_backup_ref","sync_backup_ref","role_snapshot_sha256",
+            "off_volume_restore_verified","role_snapshot_verified"
+        }:
+            raise ValueError("Invalid recovery attestation")
+        if (doc["manifest_fingerprint"]!=review.fingerprint
+                or doc["policy_digest"]!=digest(review.policy)
+                or doc["off_volume_restore_verified"] is not True
+                or doc["role_snapshot_verified"] is not True):
+            raise ValueError("Recovery evidence not bound to this review")
+        refs=[doc[k] for k in ("apex_backup_ref","sync_backup_ref")]
+        if any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{7,199}",v)
+               or v.startswith(("/","file:","local:","same-volume:")) for v in refs) or refs[0]==refs[1]:
+            raise ValueError("Distinct independent backup references required")
+        h=doc["role_snapshot_sha256"]
+        if not isinstance(h,str) or not re.fullmatch(r"[0-9a-f]{64}",h) or h in (
+                review.fingerprint,digest(review.policy)) or len(set(h))<8:
+            raise ValueError("Independent role snapshot hash required")
+        verified=datetime.fromisoformat(doc["verified_at"])
+        now=now or datetime.now(timezone.utc)
+        if (verified.tzinfo is None or stamp(verified)!=doc["verified_at"]
+                or not datetime.fromisoformat(review.cutoff)<=verified<=now
+                or now-verified>timedelta(hours=24)):
+            raise ValueError("Fresh recovery evidence required")
+    except (TypeError,KeyError,AttributeError,ValueError) as exc:
+        raise ValueError("Independent recovery attestation missing, invalid or stale") from exc
+    return doc
 
 def validate_environment(env):
     if env.get("CP_MIGRATION_EXECUTION_ENABLED")!="true":
@@ -37,6 +79,7 @@ def validate_environment(env):
     if (not re.fullmatch(r"[0-9a-f]{64}",proof)
             or any(proof==v for k,v in env.items() if k!="CP_MIGRATION_EXECUTOR_READ_TOKEN")):
         raise ValueError("Independent historical evidence credential required")
+    validate_recovery(env,review)
     return review,proof
 
 def existing_ledger(root):
@@ -117,7 +160,9 @@ def install(bot,env):
             ticket_actor(ticket,"council_approval",review,actor)
             async with exclusive():
                 from contributions_migration_backup import capture_checkpoint
+                validate_recovery(env,review)
                 checkpoint=await asyncio.to_thread(capture_checkpoint,root,review.fingerprint)
+                validate_recovery(env,review)
                 ledger=await asyncio.to_thread(existing_ledger,root)
                 out=await apply_authorized(ledger,interaction.guild,doc,review.policy,ticket=ticket,
                     key=review.key,load_fresh_evidence=load_proofs)
@@ -175,6 +220,7 @@ def install(bot,env):
                 ticket=await read_attachment(approval)
                 ticket_actor(ticket,"rank_placement",review,actor)
                 async with exclusive():
+                    validate_recovery(env,review)
                     ledger=await asyncio.to_thread(existing_ledger,root)
                     if await confirm() is not True:raise ValueError("Exclusive rank ownership not verified")
                     catalogue=launch_catalogue()
