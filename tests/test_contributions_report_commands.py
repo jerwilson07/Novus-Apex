@@ -13,6 +13,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
             "categories":{"drops":{"lifetime":250,"monthly":100}},
             "rank_progress":{"status":"preview","next_rank":"duellist","next_requirements":{
                 "points":{"current":250,"required":300},"tenure":{"current":1,"required":1}}}})
+        self.assertIsNone(embed.footer.text)
         self.assertEqual(embed.fields[0].value,"250")
         self.assertEqual(embed.fields[1].value,"100")
         self.assertIn("250 / 300",embed.fields[-1].value)
@@ -22,6 +23,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         embed=standings_embed({"period":"monthly","entries":[
             {"rank":1,"discord_id":10,"points":100,"membership":"member"},
             {"rank":1,"discord_id":20,"points":100,"membership":"trial"}]})
+        self.assertIsNone(embed.footer.text)
         self.assertIn("**1.** <@10>",embed.description)
         self.assertIn("**1.** <@20>",embed.description)
         self.assertIn("Trial",embed.description)
@@ -57,6 +59,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
                 "points":{"current":650,"required":1000,"remaining":350},
                 "tenure":{"current":2,"required":3},"approval_required":False}}}
         card=rank_embed(profile)
+        self.assertIsNone(card.footer.text)
         fields={f.name:f.value for f in card.fields}
         self.assertIn("Vecs",card.description)
         self.assertEqual(fields["Current Rank"],rank_label("duellist"))
