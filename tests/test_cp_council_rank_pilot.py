@@ -65,7 +65,10 @@ class CouncilRankTests(unittest.TestCase):
         self.assertEqual(next(f.value for f in overview.fields if f.name=="Estimated Rank Up"),"Pending")
         self.assertNotIn("Approved CP",[f.name for f in overview.fields])
         self.assertNotIn("Awarded CP",[f.name for f in overview.fields])
-        self.assertIn("Awarded CP",[f.name for f in render(p,board,ach,row,None,"breakdown").fields])
+        breakdown=render(p,board,ach,row,None,"breakdown")
+        self.assertIn("Awarded CP",[f.name for f in breakdown.fields])
+        self.assertIn("Combat Achievements · **500 CP**",breakdown.fields[0].value)
+        self.assertIn("Personal Bests · **10 CP**",breakdown.fields[0].value)
         full=render({**p}, {**board,"cp":2000},ach,row,None)
         self.assertIn("▰"*10+"  100%",full.fields[-2].value)
 

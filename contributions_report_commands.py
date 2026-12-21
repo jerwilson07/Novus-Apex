@@ -77,6 +77,10 @@ def rank_embed(profile,*,avatar_url=None):
         tenure=f"{months} month"+("s" if months!=1 else "")+f", {extra_days} day"+("s" if extra_days!=1 else "")
     embed.add_field(name="Tenure",value=tenure,inline=True)
     embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**",inline=False)
+    if profile.get("categories"):
+        embed.add_field(name="CP Breakdown",value="\n".join(
+            f"{name.replace('_',' ').title()} · **{values['lifetime']:,} CP**"
+            for name,values in sorted(profile["categories"].items())),inline=False)
     def bar(n,d):
         filled=10 if d==0 else max(0,min(10,n*10//d))
         return "🟩"*filled+"⬛"*(10-filled)
@@ -290,7 +294,8 @@ def configured_achievement_service(guild_id,environ=None,*,source=None):
     archive=root/"clan_points"/"manual_achievements.sqlite3"
     if archive.is_symlink() or not archive.parent.is_dir():
         raise ValueError("Private persistent achievement archive required")
-    return AchievementService(AchievementClaims(archive),load)
+    from contributions_achievement_lookup import configured_automatic_lookup
+    return AchievementService(AchievementClaims(archive),load,configured_automatic_lookup(env))
 
 
 def configured_report_commands(guild_id,environ=None,*,council_callback=None):
