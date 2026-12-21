@@ -8,12 +8,18 @@ from contributions_policy import GUILD_ID
 from novus_roles import COUNCIL_IDS
 
 class CouncilRankTests(unittest.TestCase):
-    def test_projection_uses_pinned_manual_values_without_mutating_draft(self):
-        policy={'fixed_points':{'menaphite ornament kit':75,'unrelated':10}}
-        projected=achievement_projection_policy(policy)
-        self.assertEqual(projected['fixed_points']['menaphite ornament kit'],50)
-        self.assertEqual(projected['fixed_points']['unrelated'],10)
-        self.assertEqual(policy['fixed_points']['menaphite ornament kit'],75)
+    def test_projection_uses_canonical_values_and_rejects_drift(self):
+        from contributions_ranking_preview import load_draft
+        from contributions_manual_achievement import ACHIEVEMENTS
+        policy = load_draft()
+        projected = achievement_projection_policy(policy)
+        self.assertEqual(projected["fixed_points"]["menaphite ornament kit"], 50)
+        for key, row in ACHIEVEMENTS.items():
+            self.assertEqual(projected["fixed_points"][key], row[1])
+        projected["fixed_points"]["menaphite ornament kit"] = 75
+        self.assertEqual(policy["fixed_points"]["menaphite ornament kit"], 50)
+        with self.assertRaisesRegex(ValueError, "Manual achievement policy drift"):
+            achievement_projection_policy(projected)
 
     def test_access(self):
         for role in COUNCIL_IDS:
