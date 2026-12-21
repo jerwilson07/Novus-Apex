@@ -9,7 +9,6 @@ import io
 from urllib.parse import quote
 
 import aiohttp
-from PIL import Image
 from novus_emojis import EMOJIS
 
 # Canonical award keys, namespaced application emoji, OSRS Wiki image filename.
@@ -49,6 +48,7 @@ def bind_application_sprites(emojis):
     return tuple(key for key in WIKI_SPRITES if key not in SPRITES)
 
 def validate_sprite(data):
+    from PIL import Image
     if not isinstance(data,bytes) or not 0<len(data)<=MAX_BYTES:
         raise ValueError("Unsupported sprite size")
     with Image.open(io.BytesIO(data)) as img:
