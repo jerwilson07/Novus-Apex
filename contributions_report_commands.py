@@ -68,7 +68,7 @@ def rank_embed(profile,*,avatar_url=None):
     if avatar_url:
         embed.set_thumbnail(url=avatar_url)
     embed.add_field(name="Current Rank",value=rank_name(profile.get("current_rank")),inline=True)
-    embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**\n\u200b",inline=True)
+    embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**",inline=True)
     if profile.get("categories"):
         embed.add_field(name="CP Breakdown",value="\n".join(
             f"{name.replace('_',' ').title()} · **{values['lifetime']:,} CP**"

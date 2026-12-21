@@ -64,7 +64,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("650/1,000",fields["Next Rank • "+rank_label("inquisitor")])
         self.assertIn("🟩"*6+"⬛"*4+"  65%",fields["Next Rank • "+rank_label("inquisitor")])
         self.assertNotIn("Tenure",fields)
-        self.assertEqual(fields["Clan Points"],"**650 CP**\n\u200b")
+        self.assertEqual(fields["Clan Points"],"**650 CP**")
         self.assertIn("January 18, 2027",fields["Estimated Rank Up"])
         self.assertIn("~100 CP/week",fields["Estimated Rank Up"])
         self.assertIn("Awarded CP",card.footer.text)
