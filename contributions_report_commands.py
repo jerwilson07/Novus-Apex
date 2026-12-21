@@ -63,11 +63,11 @@ def rank_embed(profile,*,avatar_url=None):
     """One concise private dashboard. Never present a projected date as guaranteed."""
     def rank_name(value):
         return rank_label(value,fallback="Awaiting verification")
-    embed=discord.Embed(title="NOVUS | Rank Progress",colour=discord.Colour(CHAMPAGNE),
+    embed=discord.Embed(title="NOVUS | Rank Progression",colour=discord.Colour(CHAMPAGNE),
         description=f"**{discord.utils.escape_markdown(profile['username'])}**")
     if avatar_url:
         embed.set_thumbnail(url=avatar_url)
-    embed.add_field(name="Current Rank",value=rank_name(profile.get("current_rank")),inline=True)
+    embed.add_field(name="Current Rank",value=rank_name("squire" if profile["membership"]=="trial" else profile.get("current_rank")),inline=True)
     embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**",inline=True)
     if profile.get("categories"):
         embed.add_field(name="CP Breakdown",value="\n".join(
@@ -80,7 +80,7 @@ def rank_embed(profile,*,avatar_url=None):
         if trial:
             n,d=trial["trial_points"],trial["required_trial_points"]
             lines.append(f"**{n:,}/{d:,} trial CP**\n{bar(n,d)}")
-            lines.append(f"{max(0,d-n):,} CP remaining")
+            lines.append("CP requirement met" if n>=d else f"{d-n:,} CP remaining")
         else:
             lines.append("Trial CP awaiting verification")
         pathway=profile.get("trial_pathway")
@@ -94,7 +94,7 @@ def rank_embed(profile,*,avatar_url=None):
             day=local_date(deadline)
             deadline_label="Deadline passed" if profile.get("trial_deadline_expired") else "Deadline"
             lines.append(f"{deadline_label}: {day:%b} {day.day}, {day.year}")
-        lines.append("-# Retroactive credit is lifetime CP only.")
+        lines.append("-# Cosmetic and retroactive CP count toward lifetime CP only, not trial graduation.")
         embed.add_field(name="Next Rank • Full Membership",value=rank_label("duellist")+"\n"+"\n".join(lines)+"\n\u200b",inline=False)
         outstanding=[]
         if not profile.get("trial_pathway_completed"):
@@ -107,7 +107,7 @@ def rank_embed(profile,*,avatar_url=None):
             req=progress["next_requirements"]
             cp=req["points"];tenure_req=req["tenure"]
             lines=[f"**{cp['current']:,}/{cp['required']:,} CP**\n{bar(cp['current'],cp['required'])}",
-                   f"{cp['remaining']:,} CP remaining",
+                   ("CP requirement met" if cp["remaining"]==0 else f"{cp['remaining']:,} CP remaining"),
                    f"Tenure: {tenure_req['current']}/{tenure_req['required']} months"]
             if profile.get("tenure_eligible_on") and tenure_req["remaining"]:
                 from datetime import date

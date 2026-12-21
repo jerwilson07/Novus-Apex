@@ -60,6 +60,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         card=rank_embed(profile)
         fields={f.name:f.value for f in card.fields}
         self.assertIn("Vecs",card.description)
+        self.assertEqual(card.title,"NOVUS | Rank Progression")
         self.assertEqual(fields["Current Rank"],rank_label("duellist"))
         self.assertIn("650/1,000",fields["Next Rank • "+rank_label("inquisitor")])
         self.assertIn("🟨"*3+"⬛"*2+"  65%",fields["Next Rank • "+rank_label("inquisitor")])
@@ -78,6 +79,19 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(rank_label("duellist"),fields["Next Rank • Full Membership"])
         self.assertIn("250/300",fields["Next Rank • Full Membership"])
         self.assertIn("50 CP remaining",fields["Next Rank • Full Membership"])
+        self.assertEqual(fields["Current Rank"],rank_label("squire"))
+        self.assertIn("Cosmetic and retroactive CP count toward lifetime CP only",fields["Next Rank • Full Membership"])
+        met=dict(trial,trial_progress={"trial_points":350,"required_trial_points":300})
+        met_fields={f.name:f.value for f in rank_embed(met).fields}
+        self.assertIn("CP requirement met",met_fields["Next Rank • Full Membership"])
+        self.assertNotIn("0 CP remaining",met_fields["Next Rank • Full Membership"])
+        self.assertIn("Staff approval",met_fields["Outstanding Requirements"])
+        member_met=dict(profile,rank_progress={"status":"preview","next_rank":"inquisitor","next_requirements":{
+            "points":{"current":1100,"required":1000,"remaining":0},
+            "tenure":{"current":2,"required":3},"approval_required":False}})
+        completed={f.name:f.value for f in rank_embed(member_met).fields}["Next Rank • "+rank_label("inquisitor")]
+        self.assertIn("CP requirement met",completed)
+        self.assertIn("Tenure: 2/3 months",completed)
         self.assertIn("650 CP",fields["Clan Points"])
         from datetime import datetime,timezone
         expired=dict(trial,trial_deadline=datetime(2026,12,18,18,tzinfo=timezone.utc),
