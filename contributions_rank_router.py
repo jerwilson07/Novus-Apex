@@ -61,6 +61,13 @@ def start_isolated_feed(bot,env,service):
 def install_rank_commands(bot,pb_preview,environ=None):
     """Select one registration; manual-only mode never opens the award ledger."""
     env=os.environ if environ is None else environ
+    if env.get("CP_MIGRATION_REVIEW_ENABLED")=="true":
+        try:
+            from contributions_migration_discord import install as install_migration_review
+            install_migration_review(bot.tree,env)
+            log.info("Private CP migration authorization available; no execution")
+        except Exception:
+            log.warning("Private CP migration authorization unavailable; no execution")
     council=None
     try:
         council=configured_council_handler(pb_preview,env)

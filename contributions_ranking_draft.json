@@ -290,7 +290,9 @@
   "transition": {
     "membership_launch_mode": "squire_retroactive_placement",
     "preserve_held_skill_ranks": true,
-    "grandfather": true,
+    "grandfather": false,
+    "preserve_tenure": true,
+    "require_cp_all_membership_ranks": true,
     "retroactive_achievements": true,
     "prior_pets": false,
     "repeat_pets_kits": {
@@ -300,11 +302,6 @@
     "historical_drops": false,
     "historical_kc": false,
     "historical_events": false,
-    "grandfather_membership_max_rank": "inquisitor",
-    "grandfather_exceptions": [
-      "master",
-      "grandmaster"
-    ],
     "retroactive_achievement_keys": [
       "infernal cape",
       "dizana's quiver",

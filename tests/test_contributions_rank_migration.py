@@ -69,6 +69,17 @@ class RankMigrationTests(IsolatedAsyncioTestCase):
             with self.assertRaises((ValueError,PermissionError)):
                 await self.apply(p,{**self.a,"placement_digest":digest(p)})
         self.assertFalse(self.api.calls)
+    async def test_lower_rank_requalification_preserves_other_roles(self):
+        p={**self.p,"to_rank":"squire"}
+        a={**self.a,"placement_digest":digest(p),"allow_lower_rank":True}
+        with self.assertRaises(PermissionError):
+            await self.apply(p,a)
+        self.policy["transition"]={"grandfather":False,"preserve_tenure":True,
+                                   "require_cp_all_membership_ranks":True}
+        a["policy_digest"]=digest(self.policy)
+        await self.apply(p,a)
+        self.assertEqual(self.api.roles,self.protected|{self.catalogue["squire"]})
+        self.assertEqual(self.api.calls,[("add",self.catalogue["squire"]),("remove",self.old)])
     async def test_primary_or_rank_drift_holds_without_mutation(self):
         self.api.wid=101
         with self.assertRaises(ValueError):await self.apply()

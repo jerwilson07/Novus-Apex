@@ -77,8 +77,13 @@ class RankMigration:
         if (not positive_int(did) or not positive_int(wid) or old not in self.roles or new not in self.roles
                 or old==new or placement["final"] is not True or placement["holds"]!=[]):
             raise ValueError("Only distinct, unheld final placements are executable")
-        if RANKS.index(new)<RANKS.index(old) and approval["allow_lower_rank"] is not True:
-            raise PermissionError("Lower rank requires explicit separate approval")
+        if RANKS.index(new)<RANKS.index(old):
+            transition=approved_policy.get("transition",{})
+            if (approval["allow_lower_rank"] is not True
+                    or transition.get("grandfather") is not False
+                    or transition.get("preserve_tenure") is not True
+                    or transition.get("require_cp_all_membership_ranks") is not True):
+                raise PermissionError("Lower rank requires explicit approval and CP requalification policy")
         if type(approval["allow_lower_rank"]) is not bool:
             raise ValueError("Explicit lower-rank decision required")
         record={"placement":placement,"approval":approval,"role_ids":self.roles}
