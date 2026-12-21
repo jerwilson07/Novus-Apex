@@ -2,7 +2,36 @@
 
 **Do not merge or activate until the scoring/reward schedule and verified live integration have been reviewed.** This branch is separate from PBs, PvM Diary, Bingo, GEOTW and native ticketing.
 
-## Current release checkpoint (December 18, 2026)
+## Current release checkpoint (December 21, 2026 ET)
+
+**Release candidate is not authorized for live awards, promotion or migration.** This section supersedes the older checkpoint and historical notes below. The candidate is `integration/ranking-prelaunch-dec20`; the Council portal's structured rank and reward data on main and its ranking branch matched at this review. Use the current candidate `contributions_ranking_draft.json` for values. Use `CP_MIGRATION_REVIEW.md` for the separate private authorization and execution sequence.
+
+### Verified live readback (11:12 AM ET, before the latest Clan Friend change)
+
+- Apex main `bf73e4f20c62fa6bcf5d054e1157fcd778540417` deployed SUCCESS. Member-facing rank/achievement panels no longer have redundant footers; release integration includes the same cleanup.
+- Authenticated cohort 200 and unauthenticated 404. 115 full members compared, five linked trials, no missing rank or tenure among the evaluated full members; two full-member primary holds (one missing, one invalid), four verified trial windows and one unverified start. This is a rank/tenure-only observation, not a post-migration placement distribution.
+- All nine tenure/prestige roles and the bot's hierarchy were verified, no privileged rank roles, zero role or CP writes. Reviewed CP ledger schema was readable with zero reviewed point rows. Empty ledger does not establish zero earned historical credit.
+- Council audit identities remain private. A newly approved member may have no WOM primary until joining/linking; a Clan Friend who also retains Member for access is intentionally excluded from CP and tenure candidates. The owner has assigned Clan Friend to the access-only account; rerun the private audit before asserting the new counts. A trial with no trustworthy role-event start remains held; do not backdate it.
+- The real retained Dink screenshot was separately preserved in Apex and verified byte-for-byte on December 18. It is not a canonical verified game event or approved party allocation. Do not score it from a client-reported price.
+
+### Current staged policy (not activation approval)
+
+- Existing full members: preserve verified tenure and non-tenure roles; no grandfathered tenure ranks. Squire-based launch placement uses the highest consecutive qualifying rank after verified permanent migration credit. Missing or stale evidence is held, not zero. Direct full membership entry and successful trial graduation grant Duellist when the new membership workflow is activated.
+- Trial graduation: current verified episode, completed pathway, 300 qualifying reviewed CP (cosmetic CP is lifetime-only), staff approval. At deadline, pathway-complete CP shortfall stays trial pending staff extension. No automatic extension or promotion.
+- Prestige: Templar 18 months/8,000 CP/Master CA/25 KC each; Sovereign 24 months/12,000 CP/Master CA/50 each; Ascendant 24 months/20,000 CP/Grandmaster CA/100 each. CoX CM, ToB HM, ToA Expert and TFA; staff review for each. All lower gates remain in the draft.
+- Only the 16 explicitly approved primary-bound permanent achievement keys may receive retroactive migration credit. Master + Grandmaster stack once each, Menaphite/Fortified ward is one 50 CP reward. Historical PB, drops, pets, KC and events are not migration credit. Displayed PB projections are not awarded balances.
+- Drop rule remains 1M effective GP per CP, individual half-up rounding, 1 CP minimum and 250 CP cap per eligible owner; exclude verified guests from the divisor. PB new placement schedule remains 50/35/25/10/10; BOTW/ROTW 25 participation at 10/5 KC or 50 winner instead.
+
+### Remaining launch gates, in order
+
+1. Refresh Council evidence audit and primary/trial link records; hold individual unresolved cases rather than guessing account ownership or trial dates.
+2. Reconcile main ancestry into the actual Apex and Sync integration branches and Raider/Council candidates. The recent reviewed Apex and Sync main changes are present in their candidate files (intentional staged policy/runtime differences remain); branch ancestry still diverges. Verify Raider and Council production drift separately. Full candidate CI and readback are required.
+3. Revalidate the private retained Dink and manual proof paths, source-backed competition/attendance/recruitment/PB eligibility and authenticated trial deadline-extension/rejoin transport. Do not treat fixture validation or retained screenshots as actual independent acquisition/party evidence.
+4. Freeze the exact approved policy digest and cutoff, generate a fresh private migration manifest, reconcile current ledger and canonical permanent evidence; review held cases and exact staff scopes. Back up the ledger and record current role/tenure snapshot, verify restoration. The older retain/cap cohort preview is not the selected migration plan.
+5. Explicit Council approval for the exact CP batch, maintenance window and role authority handoff; execute only the separately authorized steps in CP_MIGRATION_REVIEW.md. Review actual ledger balances before generating role placements; no demotion based on missing or lower-bound evidence.
+6. Confirm end-to-end application approvals, trial graduation/extension, /rank, reviews, event receipts and rollback; activate award/promotion/publication separately after explicit release authorization. Do not enable all flags merely because CI passed.
+
+## Historical release checkpoint (December 18, 2026)
 
 This is the current **inactive** proposal. Historical development notes below are retained for traceability and may describe superseded decisions. Use `contributions_ranking_draft.json` on `development/ranking-launch` for today's draft values, not the older prose or earlier PDF. The Council website proposal is on its separate `feature/ranking-system` branch.
 
