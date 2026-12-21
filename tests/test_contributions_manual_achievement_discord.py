@@ -44,8 +44,8 @@ class AchievementComponentTests(unittest.IsolatedAsyncioTestCase):
                     await AchievementService.picker(service,interaction,10)
                 kwargs=interaction.followup.send.await_args.kwargs
                 self.assertTrue(kwargs['ephemeral'])
-                self.assertIn('Primary changed • Staff reconciliation required',kwargs['embed'].description)
-                self.assertNotIn('old reason',kwargs['embed'].description)
+                self.assertIn('Primary changed · Staff reconciliation required',[f.name for f in kwargs['embed'].fields])
+                self.assertNotIn('old reason','\n'.join(f.value for f in kwargs['embed'].fields))
                 self.assertEqual(set(o.value for o in kwargs['view'].children[0].options),set(ACHIEVEMENTS)-{'ancient fabric'})
                 self.assertIn('New Primary', kwargs['embed'].description)
 
