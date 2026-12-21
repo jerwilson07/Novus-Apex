@@ -363,6 +363,11 @@ class ReviewLedger:
             db.close()
 
     def submit(self,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref,*,attestor_id=None,drop_valuation=None,verified_unlock_acquisition=False,retroactive_unlock=False):
+        """Perform a single review operation in its own transaction."""
+        with self.transaction() as db:
+            return self._submit_in_transaction(db,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref,attestor_id=attestor_id,drop_valuation=drop_valuation,verified_unlock_acquisition=verified_unlock_acquisition,retroactive_unlock=retroactive_unlock)
+
+    def _submit_in_transaction(self,db,event_key,submitter,category,occurred_at,awards,policy_version,evidence_ref,*,attestor_id=None,drop_valuation=None,verified_unlock_acquisition=False,retroactive_unlock=False):
         """A replay cannot replace the original proposal or award any points.
 
         verified_unlock_acquisition is reserved for independently attested
@@ -399,31 +404,30 @@ class ReviewLedger:
                 raise ValueError("Drop valuation too large")
             retained=(hashlib.sha256(raw.encode()).hexdigest(),raw)
         at=stamp(occurred_at)
-        with self.transaction() as db:
-            old=db.execute("SELECT * FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
-            if old:
-                prior=db.execute("SELECT allocation,policy_version,evidence_ref FROM reviewed_proposals WHERE event_key=? AND revision=1",(event_key,)).fetchone()
-                if (old["submitter"],old["category"],old["occurred_at"])!=(submitter,category,at) or tuple(prior)!=proposal:
-                    raise ValueError("Conflicting duplicate evidence")
-                existing=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
-                if (existing[0] if existing else None)!=attestor_id:
-                    raise ValueError("Conflicting source attestor")
-                saved=db.execute("SELECT digest,record_json FROM reviewed_drop_valuations WHERE event_key=?",(event_key,)).fetchone()
-                if (tuple(saved) if saved else None)!=retained:
-                    raise ValueError("Conflicting drop valuation evidence")
-                acquisition=db.execute("SELECT revision,acquired_at,evidence_ref FROM reviewed_unlock_acquisitions WHERE event_key=?",(event_key,)).fetchone()
-                if (tuple(acquisition) if acquisition else None)!=((1,at,proposal[2]) if verified_unlock_acquisition else None):
-                    raise ValueError("Conflicting unlock acquisition evidence")
-                return old["state"]
-            db.execute("INSERT INTO reviewed_submissions VALUES (?,?,?,?,'pending',1)",(event_key,submitter,category,at))
-            db.execute("INSERT INTO reviewed_proposals VALUES (?,1,?,?,?)",(event_key,*proposal))
-            if attestor_id is not None:
-                db.execute("INSERT INTO reviewed_source_attestors VALUES (?,?)",(event_key,attestor_id))
-            if retained is not None:
-                db.execute("INSERT INTO reviewed_drop_valuations VALUES (?,?,?)",(event_key,*retained))
-            if verified_unlock_acquisition:
-                db.execute("INSERT INTO reviewed_unlock_acquisitions VALUES (?,1,?,?)",(event_key,at,proposal[2]))
-            return "pending"
+        old=db.execute("SELECT * FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
+        if old:
+            prior=db.execute("SELECT allocation,policy_version,evidence_ref FROM reviewed_proposals WHERE event_key=? AND revision=1",(event_key,)).fetchone()
+            if (old["submitter"],old["category"],old["occurred_at"])!=(submitter,category,at) or tuple(prior)!=proposal:
+                raise ValueError("Conflicting duplicate evidence")
+            existing=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
+            if (existing[0] if existing else None)!=attestor_id:
+                raise ValueError("Conflicting source attestor")
+            saved=db.execute("SELECT digest,record_json FROM reviewed_drop_valuations WHERE event_key=?",(event_key,)).fetchone()
+            if (tuple(saved) if saved else None)!=retained:
+                raise ValueError("Conflicting drop valuation evidence")
+            acquisition=db.execute("SELECT revision,acquired_at,evidence_ref FROM reviewed_unlock_acquisitions WHERE event_key=?",(event_key,)).fetchone()
+            if (tuple(acquisition) if acquisition else None)!=((1,at,proposal[2]) if verified_unlock_acquisition else None):
+                raise ValueError("Conflicting unlock acquisition evidence")
+            return old["state"]
+        db.execute("INSERT INTO reviewed_submissions VALUES (?,?,?,?,'pending',1)",(event_key,submitter,category,at))
+        db.execute("INSERT INTO reviewed_proposals VALUES (?,1,?,?,?)",(event_key,*proposal))
+        if attestor_id is not None:
+            db.execute("INSERT INTO reviewed_source_attestors VALUES (?,?)",(event_key,attestor_id))
+        if retained is not None:
+            db.execute("INSERT INTO reviewed_drop_valuations VALUES (?,?,?)",(event_key,*retained))
+        if verified_unlock_acquisition:
+            db.execute("INSERT INTO reviewed_unlock_acquisitions VALUES (?,1,?,?)",(event_key,at,proposal[2]))
+        return "pending"
 
     def drop_valuation(self,event_key):
         """Read the immutable valuation captured with the original proposal."""
@@ -483,6 +487,11 @@ class ReviewLedger:
             return revision
 
     def decide(self,event_key,action_id,actor,decision,expected_revision,*,staff_ids,active_recipient_ids,reason="",approved_policy_versions=(),bound_message=None,reviewer_name=None,expected_evidence_ref=None,require_unbound=False):
+        """Perform a single review operation in its own transaction."""
+        with self.transaction() as db:
+            return self._decide_in_transaction(db,event_key,action_id,actor,decision,expected_revision,staff_ids=staff_ids,active_recipient_ids=active_recipient_ids,reason=reason,approved_policy_versions=approved_policy_versions,bound_message=bound_message,reviewer_name=reviewer_name,expected_evidence_ref=expected_evidence_ref,require_unbound=require_unbound)
+
+    def _decide_in_transaction(self,db,event_key,action_id,actor,decision,expected_revision,*,staff_ids,active_recipient_ids,reason="",approved_policy_versions=(),bound_message=None,reviewer_name=None,expected_evidence_ref=None,require_unbound=False):
         """Atomic explicit staff decision. Authorization is supplied by a trusted adapter.
         No self-approval; no awarding under a draft/unapproved policy.
         """
@@ -496,77 +505,76 @@ class ReviewLedger:
         elif reason:
             reason=text(reason,500,"review reason")
         now=stamp(datetime.now(timezone.utc))
-        with self.transaction() as db:
-            prior=db.execute("SELECT * FROM reviewed_actions WHERE action_id=?",(action_id,)).fetchone()
-            if prior:
-                if (prior["event_key"],prior["actor"],prior["action"],prior["revision"],prior["reason"])!=(event_key,actor,decision,expected_revision,reason):
-                    raise ValueError("Conflicting action replay")
-                return "duplicate"
-            row=db.execute("SELECT * FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
-            if not row or row["revision"]!=expected_revision:
-                raise ValueError("Unknown or stale review")
-            proposal=db.execute("SELECT * FROM reviewed_proposals WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
-            binding=db.execute("SELECT * FROM reviewed_message_bindings WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
-            if type(require_unbound) is not bool or (require_unbound and binding is not None):
-                raise ValueError("Review must remain unbound")
-            if expected_evidence_ref is not None and proposal["evidence_ref"]!=expected_evidence_ref:
-                raise ValueError("Review evidence changed")
-            if decision in ("approve","deny") and (binding is not None or bound_message is not None):
-                if binding is None or bound_message!=(binding["channel_id"],binding["message_id"],binding["bot_id"]):
-                    raise ValueError("Review does not match bound message")
-                reviewer_name=text(reviewer_name,100,"reviewer name")
-            elif bound_message is not None:
-                raise ValueError("Unexpected bound message")
-            awards=dict(json.loads(proposal["allocation"]))
-            valuation=db.execute("SELECT digest,record_json FROM reviewed_drop_valuations WHERE event_key=?",(event_key,)).fetchone()
-            if valuation:
-                if hashlib.sha256(valuation[1].encode()).hexdigest()!=valuation[0]:
-                    raise ValueError("Drop valuation integrity mismatch")
-                record=json.loads(valuation[1])
-                if (record["policy_version"]!=proposal["policy_version"]
-                        or record["evidence_ref"]!=proposal["evidence_ref"]
-                        or record["awards"]!=json.loads(proposal["allocation"])):
-                    raise ValueError("Retained drop valuation differs from proposal")
-                if any(p[1]==actor for p in record["party"]):
-                    raise PermissionError("Reviewer cannot be a participant in this drop")
-            attestor=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
-            if proposal["evidence_ref"].startswith(("event-attestation:","competition-evidence:")) and attestor is None:
-                raise ValueError("Unbound source attestation; reconcile before review")
-            if actor==row["submitter"] or actor in awards or (attestor is not None and actor==attestor[0]):
-                raise PermissionError("Reviewer cannot be submitter, recipient or source attestor")
-            if decision=="reverse":
-                if row["state"]!="approved":
-                    raise ValueError("Only an approved award can be reversed")
-                original=db.execute("SELECT * FROM reviewed_points WHERE event_key=? AND direction=1",(event_key,)).fetchall()
-                if not original:
-                    raise ValueError("Missing original award")
-                for entry in original:
-                    db.execute("INSERT INTO reviewed_points VALUES (?,?,?,-1,?,?,?,?)",
-                        (event_key,entry["discord_id"],entry["category"],entry["points"],entry["revision"],entry["occurred_at"],entry["policy_version"]))
-                state="reversed"
-            else:
-                if row["state"]!="pending":
-                    raise ValueError("Only pending submissions can be reviewed")
-                state={"approve":"approved","deny":"denied","correction":"correction"}[decision]
-                if decision=="approve":
-                    if (proposal["policy_version"].startswith(("council-draft-", "draft-"))
-                            or proposal["policy_version"] not in approved_policy_versions):
-                        raise ValueError("Policy is not approved")
-                    if not set(awards)<=set(active_recipient_ids):
-                        raise ValueError("Recipient eligibility changed; request correction")
-                    for recipient,points in awards.items():
-                        db.execute("INSERT INTO reviewed_points VALUES (?,?,?,1,?,?,?,?)",
-                            (event_key,recipient,row["category"],points,expected_revision,row["occurred_at"],proposal["policy_version"]))
-            db.execute("INSERT INTO reviewed_actions VALUES (?,?,?,?,?,?,?)",
-                (event_key,action_id,expected_revision,decision,actor,reason,now))
-            db.execute("UPDATE reviewed_submissions SET state=? WHERE event_key=?",(state,event_key))
-            if binding is not None and decision in ("approve","deny"):
-                db.execute("INSERT INTO reviewed_delivery VALUES (?,?,?,?,?,?,?)",
-                           (action_id,event_key,expected_revision,decision,reviewer_name,
-                            "pending" if decision=="deny" else "not_required","pending"))
-            if binding is None and decision in ("approve","deny","correction") and proposal["evidence_ref"].startswith("event-attestation:"):
-                db.execute("INSERT INTO reviewed_event_notifications VALUES (?,'pending')",(action_id,))
-            return state
+        prior=db.execute("SELECT * FROM reviewed_actions WHERE action_id=?",(action_id,)).fetchone()
+        if prior:
+            if (prior["event_key"],prior["actor"],prior["action"],prior["revision"],prior["reason"])!=(event_key,actor,decision,expected_revision,reason):
+                raise ValueError("Conflicting action replay")
+            return "duplicate"
+        row=db.execute("SELECT * FROM reviewed_submissions WHERE event_key=?",(event_key,)).fetchone()
+        if not row or row["revision"]!=expected_revision:
+            raise ValueError("Unknown or stale review")
+        proposal=db.execute("SELECT * FROM reviewed_proposals WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
+        binding=db.execute("SELECT * FROM reviewed_message_bindings WHERE event_key=? AND revision=?",(event_key,expected_revision)).fetchone()
+        if type(require_unbound) is not bool or (require_unbound and binding is not None):
+            raise ValueError("Review must remain unbound")
+        if expected_evidence_ref is not None and proposal["evidence_ref"]!=expected_evidence_ref:
+            raise ValueError("Review evidence changed")
+        if decision in ("approve","deny") and (binding is not None or bound_message is not None):
+            if binding is None or bound_message!=(binding["channel_id"],binding["message_id"],binding["bot_id"]):
+                raise ValueError("Review does not match bound message")
+            reviewer_name=text(reviewer_name,100,"reviewer name")
+        elif bound_message is not None:
+            raise ValueError("Unexpected bound message")
+        awards=dict(json.loads(proposal["allocation"]))
+        valuation=db.execute("SELECT digest,record_json FROM reviewed_drop_valuations WHERE event_key=?",(event_key,)).fetchone()
+        if valuation:
+            if hashlib.sha256(valuation[1].encode()).hexdigest()!=valuation[0]:
+                raise ValueError("Drop valuation integrity mismatch")
+            record=json.loads(valuation[1])
+            if (record["policy_version"]!=proposal["policy_version"]
+                    or record["evidence_ref"]!=proposal["evidence_ref"]
+                    or record["awards"]!=json.loads(proposal["allocation"])):
+                raise ValueError("Retained drop valuation differs from proposal")
+            if any(p[1]==actor for p in record["party"]):
+                raise PermissionError("Reviewer cannot be a participant in this drop")
+        attestor=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
+        if proposal["evidence_ref"].startswith(("event-attestation:","competition-evidence:")) and attestor is None:
+            raise ValueError("Unbound source attestation; reconcile before review")
+        if actor==row["submitter"] or actor in awards or (attestor is not None and actor==attestor[0]):
+            raise PermissionError("Reviewer cannot be submitter, recipient or source attestor")
+        if decision=="reverse":
+            if row["state"]!="approved":
+                raise ValueError("Only an approved award can be reversed")
+            original=db.execute("SELECT * FROM reviewed_points WHERE event_key=? AND direction=1",(event_key,)).fetchall()
+            if not original:
+                raise ValueError("Missing original award")
+            for entry in original:
+                db.execute("INSERT INTO reviewed_points VALUES (?,?,?,-1,?,?,?,?)",
+                    (event_key,entry["discord_id"],entry["category"],entry["points"],entry["revision"],entry["occurred_at"],entry["policy_version"]))
+            state="reversed"
+        else:
+            if row["state"]!="pending":
+                raise ValueError("Only pending submissions can be reviewed")
+            state={"approve":"approved","deny":"denied","correction":"correction"}[decision]
+            if decision=="approve":
+                if (proposal["policy_version"].startswith(("council-draft-", "draft-"))
+                        or proposal["policy_version"] not in approved_policy_versions):
+                    raise ValueError("Policy is not approved")
+                if not set(awards)<=set(active_recipient_ids):
+                    raise ValueError("Recipient eligibility changed; request correction")
+                for recipient,points in awards.items():
+                    db.execute("INSERT INTO reviewed_points VALUES (?,?,?,1,?,?,?,?)",
+                        (event_key,recipient,row["category"],points,expected_revision,row["occurred_at"],proposal["policy_version"]))
+        db.execute("INSERT INTO reviewed_actions VALUES (?,?,?,?,?,?,?)",
+            (event_key,action_id,expected_revision,decision,actor,reason,now))
+        db.execute("UPDATE reviewed_submissions SET state=? WHERE event_key=?",(state,event_key))
+        if binding is not None and decision in ("approve","deny"):
+            db.execute("INSERT INTO reviewed_delivery VALUES (?,?,?,?,?,?,?)",
+                       (action_id,event_key,expected_revision,decision,reviewer_name,
+                        "pending" if decision=="deny" else "not_required","pending"))
+        if binding is None and decision in ("approve","deny","correction") and proposal["evidence_ref"].startswith("event-attestation:"):
+            db.execute("INSERT INTO reviewed_event_notifications VALUES (?,'pending')",(action_id,))
+        return state
 
     def event_notification(self,action_id):
         with self.transaction() as db:
@@ -601,4 +609,5 @@ class ReviewLedger:
             rows=db.execute("SELECT category,SUM(direction*points) AS points FROM reviewed_current_points WHERE discord_id=? GROUP BY category",(discord_id,)).fetchall()
         categories={r["category"]:r["points"] for r in rows}
         return {"points":sum(categories.values()),"categories":categories}
+
 
