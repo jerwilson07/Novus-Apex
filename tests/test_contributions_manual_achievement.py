@@ -113,3 +113,14 @@ class ClaimsTests(unittest.TestCase):
         self.assertEqual(row['wom_id'],1)
         self.assertFalse(self.claims.submit(snapshot,10,'fang ornament kit',[PNG2],now=NOW)[1])
 
+
+    def test_private_verified_reference_collector(self):
+        from contributions_manual_achievement import read_manual_migration
+        pending,_=self.claims.submit(self.snapshot,10,'ancient fabric',[PNG],now=NOW)
+        refs={}
+        self.assertEqual(read_manual_migration(self.path,self.snapshot,now=NOW,verified_refs=refs)[10]['ancient fabric'],'pending')
+        self.assertEqual(refs,{})
+        verified=self.decide(pending)
+        self.assertEqual(read_manual_migration(self.path,self.snapshot,now=NOW,verified_refs=refs)[10]['ancient fabric'],'verified')
+        self.assertEqual(refs,{verified['event_key']:verified['archive_ref']})
+        self.assertEqual(read_manual_migration(self.path,self.snapshot,now=NOW),{10:{'ancient fabric':'verified'}})
