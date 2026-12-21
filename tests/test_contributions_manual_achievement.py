@@ -91,6 +91,8 @@ class ClaimsTests(unittest.TestCase):
         self.assertEqual(len(ACHIEVEMENTS),16)
         self.assertEqual(event_key(10,"dizana's quiver"),"achievement:dizanas_quiver:10")
         self.assertEqual(ACHIEVEMENTS["menaphite ornament kit"][1],50)
+        self.assertEqual({key: row[1] for key, row in ACHIEVEMENTS.items()},
+                         {key: load_draft()["fixed_points"][key] for key in ACHIEVEMENTS})
         for item in ACHIEVEMENTS:
             row,created=self.claims.submit(self.snapshot,10,item,[PNG],now=NOW)
             self.assertTrue(created)
