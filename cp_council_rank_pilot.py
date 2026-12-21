@@ -255,9 +255,9 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
     def field(label,value,inline=False):
         e.add_field(name=label,value=value,inline=inline)
     if section=="overview":
-        field("Current Rank",rank_label(profile.get("current_rank")),True)
+        field("Current Rank",rank_label(profile.get("current_rank"))+"\n\u200b")
         months=profile.get("completed_months")
-        field("Projected Clan Points",f"**{total_label}**")
+        field("Projected Clan Points",f"**{total_label}**\n\u200b")
         tier=achievement.get("ca_tier") if achievement else None
         progress=preview_member_progress(profile.get("current_rank"),months,total,verified_active=True,ca_tier=tier.lower() if tier else None)
         if progress.get("next_rank"):
@@ -267,13 +267,13 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
                        f"{cp['remaining']:,} CP remaining" if complete else "Partial evidence")
             filled=min(10,max(0,int(cp["fraction"]*10)))
             pct=min(100,max(0,int(cp["fraction"]*100)))
-            bar="▰"*filled+"▱"*(10-filled)
+            bar=("🟩" if complete else "🟨")*filled+"⬛"*(10-filled)
             lines=[f"**{cp['current']:,} / {cp['required']:,} CP**",
                    f"{bar}  {pct}%"+(" (partial)" if not complete else ""),
                    cp_status,
                    f"Tenure: **{ten['current']} / {ten['required']} months**"]
             lines.extend(outstanding_rank_requirements(req))
-            field("Next Rank",rank_label(progress["next_rank"])+"\n"+"\n".join(lines))
+            field("Next Rank",rank_label(progress["next_rank"])+"\n"+"\n".join(lines)+"\n\u200b")
             field("Estimated Rank Up",estimated_rank_up(req,profile,snapshot_row,complete=complete))
         if not complete:
             field("Evidence status","Some sources are unavailable. Missing evidence is not zero.")
@@ -349,7 +349,7 @@ class RankView(discord.ui.View):
                 self.add_item(audit)
         else:
             s=discord.ui.Select(placeholder="View CP breakdown",options=[discord.SelectOption(label=label,value=value,default=section==value) for label,value in (
-                ("CP Overview","breakdown"),("Achievements","achievements"),("Personal Bests","pbs"))])
+                ("CP Breakdown","breakdown"),("Achievements","achievements"),("Personal Bests","pbs"))])
             async def choose(interaction):
                 await self.show(interaction,s.values[0])
             s.callback=choose
@@ -382,6 +382,10 @@ class RankView(discord.ui.View):
                 view=RankView(self.owner,self.renderer,section,self.audit_loader),allowed_mentions=discord.AllowedMentions.none())
         self.stop()
 
+def cooldown_message(seconds):
+    return f"Rank progress is available again in {max(1,ceil(seconds))}s."
+
+
 def configured_council_handler(pb_preview,environ=None):
     """Build the same private preview for a slash command or owner-bound button."""
     env=os.environ if environ is None else environ
@@ -412,7 +416,8 @@ def configured_council_handler(pb_preview,environ=None):
             if expiry<=now:
                 next_allowed.pop(uid,None)
         if did in next_allowed or len(next_allowed)>=500:
-            await interaction.followup.send("Please wait before requesting rank progress.",ephemeral=True)
+            remaining=next_allowed.get(did,min(next_allowed.values(),default=now+1))-now
+            await interaction.followup.send(cooldown_message(remaining),ephemeral=True)
             return
         next_allowed[did]=now+45
         async def audit_loader(component):
@@ -472,7 +477,7 @@ def install(bot,pb_preview,*,handler=None,environ=None):
     @cmd.error
     async def on_error(interaction,error):
         if isinstance(error,app_commands.CommandOnCooldown):
-            await interaction.response.send_message("Please wait before requesting rank progress.",ephemeral=True)
+            await interaction.response.send_message(cooldown_message(error.retry_after),ephemeral=True)
         else:
             log.warning("Council rank interaction failed")
     bot.tree.add_command(cmd,guild=guild)
