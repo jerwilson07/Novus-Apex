@@ -143,8 +143,8 @@ async def queue_retained_geotw(guild,ledger,snapshot,receipts,*,historical_prima
             or not positive_int(record["event_id"]) or not positive_int(record["reviewer_id"])
             or hashlib.sha256(proof).hexdigest()!=record["proof_sha256"]):
         raise ValueError("Invalid canonical Raider record")
-    signatures={"image/png":proof.startswith(b"\\x89PNG\\r\\n\\x1a\\n"),
-                "image/jpeg":proof.startswith(b"\\xff\\xd8\\xff"),
+    signatures={"image/png":proof.startswith(b"\x89PNG\r\n\x1a\n"),
+                "image/jpeg":proof.startswith(b"\xff\xd8\xff"),
                 "image/webp":proof[:4]==b"RIFF" and proof[8:12]==b"WEBP"}
     if not isinstance(media,str) or not signatures.get(media,False):
         raise ValueError("Invalid retained screenshot")
@@ -171,7 +171,7 @@ async def queue_retained_geotw(guild,ledger,snapshot,receipts,*,historical_prima
         lines=(event.description or "").splitlines()
         # The release layout must match the immutable Raider binding. Hold
         # legacy or edited events for staff reconciliation rather than guessing.
-        heading=re.fullmatch(r"(?:<a?:[A-Za-z0-9_]+:\\d+> )?\\*\\*([^*\\n]+)\\*\\*",lines[0]) if lines else None
+        heading=re.fullmatch(r"(?:<a?:[A-Za-z0-9_]+:\d+> )?\*\*([^*\n]+)\*\*",lines[0]) if lines else None
         if (event.name!="Group Event of the Week" or event.creator_id!=raider_bot_id
                 or not heading or heading[1]!=activity
                 or event.start_time.isoformat()!=record["event_start"]
