@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 import discord
 from types import SimpleNamespace as NS
 from datetime import date
-from cp_council_rank_pilot import allowed,render,validate_document,estimated_rank_up,validate_audit_document,audit_embed,audit_page_count,RankView,EvidenceAuditView,fresh_council,achievement_projection_policy
+from cp_council_rank_pilot import allowed,render,validate_document,estimated_rank_up,validate_audit_document,audit_embed,audit_page_count,RankView,EvidenceAuditView,fresh_council,achievement_projection_policy,cooldown_message
 from contributions_policy import GUILD_ID
 from novus_roles import COUNCIL_IDS
 
@@ -39,6 +39,7 @@ class CouncilRankTests(unittest.TestCase):
         self.assertIn("3,565 CP",e.fields[1].value)
         e=render(p,board,None,row,None)
         self.assertIn("partial",e.fields[2].value)
+        self.assertIn("🟨",e.fields[2].value)
         self.assertIn("Missing evidence is not zero",e.fields[-1].value)
 
     def test_mobile_format_and_no_leaderboard_score(self):
@@ -61,7 +62,9 @@ class CouncilRankTests(unittest.TestCase):
         overview=render(p,board,ach,row,None)
         self.assertIn("Inquisitor",overview.fields[0].value)
         self.assertNotIn("■",overview.fields[-2].value)
-        self.assertIn("▰",next(f.value for f in overview.fields if f.name=="Next Rank"))
+        self.assertIn("🟩",next(f.value for f in overview.fields if f.name=="Next Rank"))
+        self.assertTrue(all(f.value.endswith("\n\u200b") for f in overview.fields if f.name in ("Current Rank","Projected Clan Points","Next Rank")))
+        self.assertEqual(cooldown_message(3.2),"Rank progress is available again in 4s.")
         self.assertEqual(next(f.value for f in overview.fields if f.name=="Estimated Rank Up"),"Pending")
         self.assertNotIn("Approved CP",[f.name for f in overview.fields])
         self.assertNotIn("Awarded CP",[f.name for f in overview.fields])
@@ -70,7 +73,7 @@ class CouncilRankTests(unittest.TestCase):
         self.assertIn("Combat Achievements · **500 CP**",breakdown.fields[0].value)
         self.assertIn("Personal Bests · **10 CP**",breakdown.fields[0].value)
         full=render({**p}, {**board,"cp":2000},ach,row,None)
-        self.assertIn("▰"*10+"  100%",full.fields[-2].value)
+        self.assertIn("🟩"*10+"  100%",full.fields[-2].value)
 
     def test_estimated_rank_up_later_of_pace_and_tenure(self):
         today=date(2026,12,16)
