@@ -251,7 +251,7 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
     if section=="overview":
         field("Current Rank",rank_label(profile.get("current_rank")),True)
         months=profile.get("completed_months")
-        field("Simulated Clan Points",f"**{total_label}**")
+        field("Projected Clan Points",f"**{total_label}**")
         tier=achievement.get("ca_tier") if achievement else None
         progress=preview_member_progress(profile.get("current_rank"),months,total,verified_active=True,ca_tier=tier.lower() if tier else None)
         if progress.get("next_rank"):
@@ -272,18 +272,18 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         if not complete:
             field("Evidence status","Some sources are unavailable. Missing evidence is not zero.")
     elif section=="breakdown":
-        field("Simulated Total",f"**{total_label}**")
+        field("Projected Total",f"**{total_label}**")
         ca=sum(x["cp"] for x in achievement["items"] if x["achievement"] in ("master ca","grandmaster ca")) if achievement else None
         for label,value in (("Combat Achievements",ca),("Personal Bests",pb),("Cosmetics & Unlocks",ach-ca if ach is not None else None)):
             field(label,f"{value:,} CP" if value is not None else "Unavailable")
-        field("Awarded CP",f"{profile['lifetime']:,} CP (not included in simulation)")
+        field("Awarded CP",f"{profile['lifetime']:,} CP (recorded separately)")
         pace=profile.get("weekly_pace")
         field("Recent CP Pace",f"~{pace:,.0f} CP/week" if pace is not None else "Insufficient recent history")
     elif section=="achievements":
         if achievement is None:
             field("RuneProfile","Evidence unavailable. Try /rank again later.")
         else:
-            e.description+=f"\n**{ach:,} CP** verified preview"
+            e.description+=f"\n**{ach:,} CP** from verified achievements"
             ca_keys=("master ca","grandmaster ca")
             ca=[x for key in ca_keys for x in achievement["items"] if x["achievement"]==key]
             cosmetics=[x for x in achievement["items"] if x["achievement"] not in ca_keys]
@@ -306,7 +306,7 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         if board is None:
             field("PB board","Evidence unavailable.")
         else:
-            e.description+=f"\n**{pb:,} CP** simulated"
+            e.description+=f"\n**{pb:,} CP** from placements"
             items=board["items"]
             lines=[]
             for n,suffix in ((1,"st"),(2,"nd"),(3,"rd"),(4,"th"),(5,"th")):
@@ -317,7 +317,7 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
                 if count:
                     lines.append(f"{label} × {count} · **{points:,} CP**")
             field("Placements","\n".join(lines) or "No qualifying placements.")
-    e.set_footer(text="Council Preview • Simulation only"+(" • Sprites: OSRS Wiki" if section=="achievements" else ""))
+    e.set_footer(text="Projected CP • Not awarded"+(" • Sprites: OSRS Wiki" if section=="achievements" else ""))
     return e
 
 class RankView(discord.ui.View):
@@ -353,7 +353,7 @@ class RankView(discord.ui.View):
             self.add_item(b)
     async def interaction_check(self,interaction):
         if interaction.user.id!=self.owner or not allowed(interaction):
-            await interaction.response.send_message("This private Council preview is not available to you.",ephemeral=True)
+            await interaction.response.send_message("This rank projection is restricted to authorized staff.",ephemeral=True)
             return False
         return True
     async def show(self,interaction,section):
@@ -389,22 +389,22 @@ def configured_council_handler(pb_preview,environ=None):
     next_allowed={}
     async def rank(interaction:discord.Interaction):
         if not allowed(interaction):
-            await interaction.response.send_message("Rank preview is currently limited to Founder and Council.",ephemeral=True)
+            await interaction.response.send_message("Rank projections are restricted to authorized staff.",ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True,thinking=True)
         did=interaction.user.id
         if not await fresh_council(interaction,did):
-            await interaction.followup.send("Council preview is no longer available to you.",ephemeral=True)
+            await interaction.followup.send("Rank projection is no longer available to you.",ephemeral=True)
             return
         if lock.locked():
-            await interaction.followup.send("Another preview is loading. Try again shortly.",ephemeral=True)
+            await interaction.followup.send("Rank progress is loading. Try again shortly.",ephemeral=True)
             return
         now=time.monotonic()
         for uid, expiry in list(next_allowed.items()):
             if expiry<=now:
                 next_allowed.pop(uid,None)
         if did in next_allowed or len(next_allowed)>=500:
-            await interaction.followup.send("Please wait before requesting another rank preview.",ephemeral=True)
+            await interaction.followup.send("Please wait before requesting rank progress.",ephemeral=True)
             return
         next_allowed[did]=now+45
         async def audit_loader(component):
@@ -460,11 +460,11 @@ def install(bot,pb_preview,*,handler=None,environ=None):
     guild=discord.Object(id=GUILD_ID)
     if bot.tree.get_command("rank",guild=guild) or bot.tree.get_command("rank"):
         raise ValueError("Rank command already registered")
-    cmd=app_commands.Command(name="rank",description="View your private Council rank and Clan Points preview",callback=rank)
+    cmd=app_commands.Command(name="rank",description="View your rank progress and Clan Points projection",callback=rank)
     @cmd.error
     async def on_error(interaction,error):
         if isinstance(error,app_commands.CommandOnCooldown):
-            await interaction.response.send_message("Please wait before requesting another rank preview.",ephemeral=True)
+            await interaction.response.send_message("Please wait before requesting rank progress.",ephemeral=True)
         else:
             log.warning("Council rank interaction failed")
     bot.tree.add_command(cmd,guild=guild)

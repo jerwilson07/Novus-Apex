@@ -33,8 +33,8 @@ def profile_embed(profile):
         if req.get("approval_required"):
             lines.append("Staff approval required")
         else:
-            lines.append("Proposed requirements; no automatic promotion")
-        embed.add_field(name="Next rank (proposed)",value="\n".join(lines),inline=False)
+            lines.append("Promotion requires all conditions to be met")
+        embed.add_field(name="Next Rank",value="\n".join(lines),inline=False)
     embed.set_footer(text="Approved contributions only")
     return embed
 
@@ -121,7 +121,7 @@ def rank_embed(profile,*,avatar_url=None):
     pace=profile.get("weekly_pace")
     if pace is not None:
         embed.add_field(name="Recent CP Pace",value=f"~{pace:,.0f} CP/week",inline=False)
-    embed.set_footer(text="Draft ranking rules • Estimate only • Approved CP")
+    embed.set_footer(text="Approved CP • Promotion dates are estimates")
     return embed
 
 def standings_embed(report):
@@ -184,7 +184,7 @@ class ReportCommands:
             avatar=getattr(getattr(interaction.user,"display_avatar",None),"url",None)
             embed=rank_embed(profile,avatar_url=avatar)
             if self.achievement_service is not None:
-                embed.add_field(name="Achievement evidence",value="Sync RuneProfile on your verified primary for automatic tracking, or use Submit Achievement for private staff review. Primary-only, one-time credit.",inline=False)
+                embed.add_field(name="Achievements",value="Sync RuneProfile or select **Submit Achievement**. Primary account only; one-time credit.",inline=False)
         except Exception:
             await interaction.followup.send("Rank progress is unavailable for your current membership.",
                 ephemeral=True,allowed_mentions=discord.AllowedMentions.none(),**self._rank_tools(interaction,can_submit=False))

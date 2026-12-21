@@ -26,7 +26,7 @@ class CouncilRankTests(unittest.TestCase):
         row={"effective_tenure_date":date(2026,8,6)}
         for section in ("overview","breakdown","achievements","pbs"):
             embed=render(p,board,ach,row,None,section)
-            self.assertIn("Simulation only",embed.footer.text)
+            self.assertIn("Projected CP • Not awarded",embed.footer.text)
             self.assertTrue(len(embed.fields)>0)
         e=render(p,board,ach,row,None)
         self.assertIn("3,565 CP",e.fields[1].value)

@@ -58,8 +58,7 @@ class AchievementClaims(EvidenceArchive):
             raise ValueError("Manual migration whitelist drift")
         for item,(_,points,_) in ACHIEVEMENTS.items():
             configured=policy['fixed_points'].get(item)
-            # Pinned migration policy is 50 CP; the legacy general draft is 75.
-            if configured!=points and not (item=="menaphite ornament kit" and configured==75 and points==50):
+            if configured!=points:
                 raise ValueError("Manual achievement policy drift")
         with self.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS manual_achievement_claims(

@@ -50,7 +50,7 @@ class AchievementService:
             snapshot=await self.member(interaction,owner)
             wid,rsn=primary(snapshot,owner,int(time.time()))
             current=await asyncio.to_thread(self.claims.current,owner)
-            groups={"Verified":[],"Pending review":[],"Not submitted":[],"Denied / resubmit":[],"Primary changed · Staff reconciliation required":[]}
+            groups={"Verified":[],"Pending review":[],"Available to submit":[],"Denied / resubmit":[],"Primary changed · Staff review required":[]}
             options=[]
             for item,(label,points,_) in ACHIEVEMENTS.items():
                 row=current.get(item)
@@ -81,7 +81,7 @@ class AchievementService:
                     block.append(line)
                 if block:
                     embed.add_field(name=status,value='\n'.join(block),inline=False)
-            embed.set_footer(text='One-time CP • Pending launch • Sprites: OSRS Wiki')
+            embed.set_footer(text='One-time achievement credit • Sprites: OSRS Wiki')
             view=AchievementPicker(self,owner,options) if options else None
             await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=NONE,**({"view":view} if view is not None else {}))
         except Exception:
@@ -129,7 +129,7 @@ class AchievementService:
         except Exception:
             await interaction.followup.send('Review not saved. Check claim status, current membership and proof.',ephemeral=True)
             return
-        await interaction.followup.send('Proof verified. CP remains pending ranking launch.' if decision=='verified' else 'Proof denied. The reason is visible to the member under /rank.',ephemeral=True)
+        await interaction.followup.send('Achievement verified. Claim saved; CP is awarded separately.' if decision=='verified' else 'Proof denied. The reason is visible to the member under /rank.',ephemeral=True)
 
 class OwnerView(discord.ui.View):
     def __init__(self,service,owner):
@@ -149,7 +149,7 @@ class AchievementRankView(OwnerView):
         if service is None or not staff:
             self.remove_item(self.review)
         if council_callback is not None:
-            button=discord.ui.Button(label="Council Preview",style=discord.ButtonStyle.secondary)
+            button=discord.ui.Button(label="Rank Progress",style=discord.ButtonStyle.secondary)
             async def open_council(interaction):
                 # The shared handler independently revalidates current Council
                 # roles, ownership and throttles the preview before reading data.
