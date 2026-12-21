@@ -110,6 +110,12 @@ async def run_probe(bot,environ=None):
         return
     await bot.wait_until_ready()
     try:
+        from cp_role_preflight import live_role_preflight
+        result=await live_role_preflight(bot)
+        log.info("CP live rank preflight summary=%s",json.dumps(result,sort_keys=True))
+    except Exception as exc:
+        log.warning("CP live rank preflight withheld reason=%s",type(exc).__name__)
+    try:
         retained=retained_scope(os.environ if environ is None else environ)
         if retained is not None:
             if not os.path.ismount("/data"):

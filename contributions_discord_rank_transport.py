@@ -42,25 +42,8 @@ class DiscordRankTransport:
         return m
 
     async def _catalogue(self):
-        roles=await asyncio.wait_for(self.guild.fetch_roles(),timeout=8)
-        by_id={role.id:role for role in roles}
-        me=await self._member(self.bot_id)
-        if not getattr(me,"bot",False) or not me.guild_permissions.manage_roles:
-            raise PermissionError("Bot lacks role-management capability")
-        top=max((by_id[r.id] for r in me.roles if r.id in by_id),default=None)
-        selected={}
-        for rid,name in self.by_id.items():
-            role=by_id.get(rid)
-            if (role is None or role.name.strip().casefold()!=name or role.managed or role.is_default()
-                    or top is None or not role<top):
-                raise PermissionError("Missing, renamed, managed or unassignable tenure role")
-            # Tenure roles must not grant server moderation/management privileges.
-            perms=role.permissions
-            if any(getattr(perms,p,False) for p in ("administrator","manage_roles","manage_guild",
-                    "manage_channels","ban_members","kick_members","moderate_members","manage_webhooks")):
-                raise PermissionError("Privileged role cannot be treated as a tenure rank")
-            selected[rid]=role
-        return selected
+        from cp_role_preflight import verify_catalogue
+        return await verify_catalogue(self.guild,self.bot_id)
 
     async def preflight(self):
         """Read-only Discord hierarchy check, safe before authority handoff."""
