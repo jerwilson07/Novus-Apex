@@ -8,6 +8,7 @@ from contributions_proof_discord import eligible_roles, read_screenshots
 from contributions_policy import GUILD_ID
 from novus_roles import STAFF_IDS, COUNCIL_IDS
 from novus_brand_palette import CHAMPAGNE
+from achievement_sprites import achievement_icon, with_achievement_icon
 
 NONE=discord.AllowedMentions.none()
 
@@ -49,21 +50,38 @@ class AchievementService:
             snapshot=await self.member(interaction,owner)
             wid,rsn=primary(snapshot,owner,int(time.time()))
             current=await asyncio.to_thread(self.claims.current,owner)
-            lines=[]
+            groups={"Verified":[],"Pending review":[],"Not submitted":[],"Denied / resubmit":[],"Primary changed · Staff reconciliation required":[]}
             options=[]
             for item,(label,points,_) in ACHIEVEMENTS.items():
                 row=current.get(item)
+                display=f'{with_achievement_icon(item,label)} · **{points} CP**'
                 if row is not None and row['wom_id']!=wid:
-                    lines.append(f'**{label}** · {points} CP\nPrimary changed • Staff reconciliation required')
+                    groups["Primary changed · Staff reconciliation required"].append(display)
                     continue
-                status='Not submitted' if row is None else {'pending':'Pending review','verified':'Verified • CP pending launch','denied':'Denied • resubmit'}[row['state']]
-                lines.append(f'**{label}** · {points} CP\n{status}')
+                status='Not submitted' if row is None else {'pending':'Pending review','verified':'Verified','denied':'Denied / resubmit'}[row['state']]
                 if row and row['state']=='denied':
-                    lines.append(discord.utils.escape_markdown((row['reason'] or 'Staff requested new proof.')[:80]))
+                    display+='\n'+discord.utils.escape_markdown((row['reason'] or 'Staff requested new proof.')[:80])
+                groups[status].append(display)
                 if row is None or row['state']=='denied':
-                    options.append(discord.SelectOption(label=label,value=item,description=f'{points} CP • {ACHIEVEMENTS[item][2]}'[:100]))
-            embed=discord.Embed(title='NOVUS | Achievements',description=f'**Verified primary:** {discord.utils.escape_markdown(rsn)}\nOnly this account qualifies.\n\n'+'\n\n'.join(lines),colour=CHAMPAGNE)
-            embed.set_footer(text='One-time achievement CP • No awards before launch')
+                    icon=achievement_icon(item)
+                    options.append(discord.SelectOption(label=label,value=item,
+                        description=f'{points} CP • {ACHIEVEMENTS[item][2]}'[:100],
+                        emoji=discord.PartialEmoji.from_str(icon) if icon else None))
+            embed=discord.Embed(title='NOVUS | Submit Achievement',
+                description=f'**{discord.utils.escape_markdown(rsn)}** · Verified primary',colour=CHAMPAGNE)
+            for status,lines in groups.items():
+                if not lines:
+                    continue
+                # Keep fields below Discord's 1024-character limit, including emoji markup.
+                block=[]
+                for line in lines:
+                    if block and len('\n'.join(block+[line]))>960:
+                        embed.add_field(name=status,value='\n'.join(block),inline=False)
+                        block=[]
+                    block.append(line)
+                if block:
+                    embed.add_field(name=status,value='\n'.join(block),inline=False)
+            embed.set_footer(text='One-time CP • Pending launch • Sprites: OSRS Wiki')
             view=AchievementPicker(self,owner,options) if options else None
             await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=NONE,**({"view":view} if view is not None else {}))
         except Exception:
@@ -75,7 +93,8 @@ class AchievementService:
             await self.reviewer(interaction,owner)
             rows=await asyncio.to_thread(self.claims.pending,exclude=owner)
             if not rows:
-                await interaction.followup.send('No pending achievement proofs available for your review.',ephemeral=True)
+                embed=discord.Embed(title='NOVUS | Achievement Review',description='No pending proofs to review.',colour=CHAMPAGNE)
+                await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=NONE)
                 return
             embed=discord.Embed(title='NOVUS | Achievement Review',description='Choose an independent member claim to review. Reopen /rank for the next batch.',colour=CHAMPAGNE)
             await interaction.followup.send(embed=embed,view=ReviewPicker(self,owner,rows),ephemeral=True,allowed_mentions=NONE)
@@ -93,7 +112,7 @@ class AchievementService:
             files=[discord.File(io.BytesIO(img.data),filename=f'proof-{i+1}.{ {"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[img.media_type]}') for i,img in enumerate(images)]
             label,points,rule=ACHIEVEMENTS[row['item']]
             embed=discord.Embed(title='NOVUS | Achievement Review',colour=CHAMPAGNE,
-                description=f'**{label}** · {points} CP\nMember: <@{row["discord_id"]}>\nVerified RSN: **{discord.utils.escape_markdown(row["rsn"])}**\n\n{rule}')
+                description=f'**{with_achievement_icon(row["item"],label)}** · {points} CP\nMember: <@{row["discord_id"]}>\nVerified RSN: **{discord.utils.escape_markdown(row["rsn"])}**\n\n{rule}')
             embed.set_footer(text='Verify this exact primary RSN and unlock; alt proof is invalid. No points awarded.')
             await self.reviewer(interaction,owner)
             await interaction.followup.send(embed=embed,files=files,view=ReviewActions(self,owner,key,revision),ephemeral=True,allowed_mentions=NONE)
