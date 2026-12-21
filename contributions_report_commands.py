@@ -73,10 +73,7 @@ def rank_embed(profile,*,avatar_url=None):
         embed.add_field(name="CP Breakdown",value="\n".join(
             f"{name.replace('_',' ').title()} · **{values['lifetime']:,} CP**"
             for name,values in sorted(profile["categories"].items()))+"\n\u200b",inline=False)
-    def bar(n,d):
-        filled=10 if d==0 else max(0,min(10,n*10//d))
-        pct=100 if d==0 else max(0,min(100,n*100//d))
-        return "🟩"*filled+"⬛"*(10-filled)+f"  {pct}%"
+    from contributions_rank_bar import progress_bar as bar
     if profile["membership"]=="trial":
         trial=profile.get("trial_progress")
         lines=[]

@@ -1734,6 +1734,12 @@ async def on_ready():
     logging.info("Achievement sprite provisioning results=%s missing=%s",results,",".join(missing) or "none")
    except Exception as exc:
     logging.warning("Achievement sprite provisioning unavailable: %s",type(exc).__name__)
+   from contributions_rank_bar import provision_rank_bar
+   try:
+    results,missing=await provision_rank_bar(bot)
+    logging.info("Rank bar emoji provisioning results=%s missing=%s",results,",".join(missing) or "none")
+   except Exception as exc:
+    logging.warning("Rank bar emoji provisioning unavailable: %s",type(exc).__name__)
   start_logged_task(load_rank_sprites(),name="achievement-sprite-provisioning")
  start_check_migration(bot)
  start_logged_task(clean_cosmetic_apex_footers(),name="apex-cosmetic-footer-cleanup")
