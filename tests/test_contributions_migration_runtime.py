@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
 from datetime import datetime,timezone,timedelta
-from contributions_migration_runtime import validate_environment,existing_ledger,existing_archive,install,WRITERS
+from contributions_migration_runtime import validate_environment,validate_recovery,existing_ledger,existing_archive,install,WRITERS
 from contributions_migration_executor import digest
 from contributions_policy import stamp
 
@@ -20,6 +20,13 @@ class MigrationRuntimeTests(TestCase):
                   "CP_MIGRATION_APPROVED_POLICY_JSON":json.dumps(self.policy),
                   "CP_MIGRATION_CUTOFF":stamp(datetime.now(timezone.utc)-timedelta(days=1)),
                   "CP_MIGRATION_EXECUTOR_READ_TOKEN":"1234567890abcdef"*4}
+        self.attestation={"manifest_fingerprint":self.env["CP_MIGRATION_REVIEW_FINGERPRINT"],
+                          "policy_digest":digest(self.policy),"verified_at":stamp(datetime.now(timezone.utc)),
+                          "apex_backup_ref":"fixture:apex-volume-checkpoint",
+                          "sync_backup_ref":"fixture:sync-volume-checkpoint",
+                          "role_snapshot_sha256":"abcdef0123456789"*4,
+                          "off_volume_restore_verified":True,"role_snapshot_verified":True}
+        self.env["CP_MIGRATION_RECOVERY_ATTESTATION"]=json.dumps(self.attestation)
     def test_disabled_by_default(self):
         self.assertIsNone(validate_environment({}))
         self.assertFalse(install(None,{}))
@@ -29,6 +36,27 @@ class MigrationRuntimeTests(TestCase):
                         {"CP_MIGRATION_EXECUTOR_READ_TOKEN":self.env["CP_MIGRATION_SIGNING_KEY"]}]+[{k:"true"} for k in WRITERS]:
             with self.subTest(changes=changes):
                 with self.assertRaises(ValueError): validate_environment({**self.env,**changes})
+    def test_recovery_attestation_checks_scope_freshness_and_independence(self):
+        review,_=validate_environment(self.env)
+        self.assertEqual(validate_recovery(self.env,review),self.attestation)
+        bad=[{"manifest_fingerprint":"e"*64},{"policy_digest":"e"*64},
+             {"off_volume_restore_verified":False},{"role_snapshot_verified":False},
+             {"apex_backup_ref":"local:/data/checkpoint"},
+             {"sync_backup_ref":self.attestation["apex_backup_ref"]},
+             {"role_snapshot_sha256":"e"*64},
+             {"verified_at":stamp(datetime.now(timezone.utc)+timedelta(minutes=1))},
+             {"verified_at":stamp(datetime.now(timezone.utc)-timedelta(days=2))}]
+        for change in bad:
+            with self.subTest(change=change):
+                with self.assertRaises(ValueError):
+                    validate_environment({**self.env,"CP_MIGRATION_RECOVERY_ATTESTATION":
+                                          json.dumps({**self.attestation,**change})})
+        for raw in ("","{}","[]","not json","x"*4097):
+            with self.assertRaises(ValueError):
+                validate_environment({**self.env,"CP_MIGRATION_RECOVERY_ATTESTATION":raw})
+        with self.assertRaises(ValueError):
+            validate_recovery(self.env,review,now=datetime.now(timezone.utc)+timedelta(hours=25))
+
     def test_never_creates_missing_ledger_or_archive(self):
         with TemporaryDirectory() as tmp:
             root=Path(tmp);(root/"clan_points").mkdir()
