@@ -68,6 +68,13 @@ def install_rank_commands(bot,pb_preview,environ=None):
             log.info("Private CP migration authorization available; no execution")
         except Exception:
             log.warning("Private CP migration authorization unavailable; no execution")
+    if env.get("CP_MIGRATION_EXECUTION_ENABLED")=="true":
+        try:
+            from contributions_migration_runtime import install as install_migration_execution
+            install_migration_execution(bot,env)
+            log.info("Private migration maintenance commands installed; no startup execution")
+        except Exception:
+            log.warning("Private migration maintenance unavailable; no execution")
     council=None
     try:
         council=configured_council_handler(pb_preview,env)

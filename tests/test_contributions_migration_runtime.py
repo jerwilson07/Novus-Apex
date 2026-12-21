@@ -1,0 +1,62 @@
+from unittest import TestCase
+from unittest.mock import patch
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+from datetime import datetime,timezone,timedelta
+from contributions_migration_runtime import validate_environment,existing_ledger,existing_archive,install,WRITERS
+from contributions_migration_executor import digest
+from contributions_policy import stamp
+
+class MigrationRuntimeTests(TestCase):
+    def setUp(self):
+        self.policy=json.loads((Path(__file__).parent.parent/"contributions_ranking_draft.json").read_text())
+        self.policy.update(approved=True,version="approved-fixture-only")
+        self.policy["activation"].update(award=True,promote=True)
+        self.env={"CP_MIGRATION_EXECUTION_ENABLED":"true","CP_MIGRATION_MAINTENANCE":"true",
+                  "CP_MIGRATION_REVIEW_ENABLED":"true","CP_MIGRATION_REVIEW_FINGERPRINT":"a"*64,
+                  "CP_MIGRATION_APPROVED_POLICY_DIGEST":digest(self.policy),
+                  "CP_MIGRATION_SIGNING_KEY":"0123456789abcdef"*4,
+                  "CP_MIGRATION_APPROVED_POLICY_JSON":json.dumps(self.policy),
+                  "CP_MIGRATION_CUTOFF":stamp(datetime.now(timezone.utc)-timedelta(days=1)),
+                  "CP_MIGRATION_EXECUTOR_READ_TOKEN":"1234567890abcdef"*4}
+    def test_disabled_by_default(self):
+        self.assertIsNone(validate_environment({}))
+        self.assertFalse(install(None,{}))
+    def test_explicit_maintenance_and_secret(self):
+        self.assertIsNotNone(validate_environment(self.env))
+        for changes in [{"CP_MIGRATION_MAINTENANCE":"false"},{"CP_MIGRATION_REVIEW_ENABLED":"false"},
+                        {"CP_MIGRATION_EXECUTOR_READ_TOKEN":self.env["CP_MIGRATION_SIGNING_KEY"]}]+[{k:"true"} for k in WRITERS]:
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError): validate_environment({**self.env,**changes})
+    def test_never_creates_missing_ledger_or_archive(self):
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/"clan_points").mkdir()
+            with self.assertRaises(ValueError): existing_ledger(root)
+            with self.assertRaises(ValueError): existing_archive(root)
+            self.assertEqual(list((root/"clan_points").iterdir()),[])
+            blank=root/"clan_points"/"review.sqlite3"
+            blank.touch()
+            with self.assertRaises(ValueError): existing_ledger(root)
+            self.assertEqual(blank.stat().st_size,0)
+    def test_registration_if_discord_available(self):
+        from importlib.util import find_spec
+        if find_spec("discord") is None:self.skipTest("discord.py not installed locally")
+        import discord
+        from discord import app_commands
+        from types import SimpleNamespace as NS
+        from contributions_policy import GUILD_ID
+        client=discord.Client(intents=discord.Intents.none())
+        bot=NS(tree=app_commands.CommandTree(client))
+        async def load():raise AssertionError("No startup data access")
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/"clan_points").mkdir()
+            (root/"clan_points"/"manual_achievements.sqlite3").touch()
+            with patch("contributions_report_commands.configured_evidence_loader",return_value=(root,load)),patch(
+                    "contributions_report_commands.configured_manual_membership",return_value=(root,load)):
+                env={**self.env,"CP_MIGRATION_RANK_EXECUTION_ENABLED":"true","CP_MANUAL_MEMBERSHIP_TOKEN":"f"*64}
+                self.assertTrue(install(bot,env))
+            group=bot.tree.get_command("migrationexecute",guild=discord.Object(id=GUILD_ID))
+            self.assertEqual({c.name for c in group.commands},{"cp","preview","sign_rank","rank"})
+            self.assertIsNone(bot.tree.get_command("migrationexecute"))
+            self.assertFalse((root/"clan_points"/"review.sqlite3").exists())

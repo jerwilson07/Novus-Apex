@@ -44,3 +44,46 @@ roles and the exact pinned policy before applying the batch. Rebuild the review
 if the source changes. A separately approved placement plan must recalculate
 lifetime CP after the batch, retain tenure, check all actual gates, and defer
 unresolved members. No automatic activation is implied by signing.
+
+## Separate execution maintenance (disabled by default)
+
+The release candidate adds an independent `/migrationexecute` group. The
+production deployment should not enable it until Council approves the exact
+policy and review, backs up the existing ledger, stops other CP writers, and
+confirms a single maintenance replica. All responses are private. No startup
+job executes a batch or rank change.
+
+* `CP_MIGRATION_EXECUTION_ENABLED=true` plus
+  `CP_MIGRATION_MAINTENANCE=true` is a separate opt-in. Running review/drop/PB
+  capture and retained import writers block it.
+* `CP_MIGRATION_EXECUTOR_READ_TOKEN` is independently generated and scoped to
+  the authenticated retained migration audit on Sync. The existing rank
+  evidence transport and verified manual screenshot archive must be available.
+* `/migrationexecute cp`: the Council signatory uploads the exact manifest and
+  their signed CP approval and explicitly types APPLY CP. The batch is atomic
+  and rechecks current primary roster, evidence, policy, ledger and reviewers.
+* Rank maintenance is an additional opt-in
+  `CP_MIGRATION_RANK_EXECUTION_ENABLED=true`. It requires the approved policy
+  to enable promotion, and every actual role write requires freshly authenticated
+  exclusive Apex rank ownership from Sync. Leave the legacy owner unchanged
+  until final release approval.
+* `/migrationexecute preview`: the actual post-batch lifetime ledger and fresh
+  Sync rank/tenure evidence generate a private JSON plan. It includes no role
+  authorization. Held rows remain held; manually backed lower-bound evidence
+  cannot independently authorize a demotion.
+* `/migrationexecute sign_rank`: Council reviews a specific member and enters
+  the expected rank and CP; a lower placement or prestige rank additionally
+  needs explicit confirmation. Self-signoff is prohibited.
+* `/migrationexecute rank`: only the current Council signatory may execute
+  their unexpired single-member approval; the server re-derives the exact row
+  before applying and journals only the tenure-role transition. No tenure or
+  membership changes are made. A shared-volume lock prevents simultaneous
+  migration operations.
+
+A role API interruption may leave a prepared journal change. Do not blindly
+retry after the member's observed roles have changed: the fresh placement check
+will fail closed, and the recorded transition must be reconciled/recovered
+using the tested journal before another change. CP reversal and role journal
+recovery are separate administrative decisions, not part of a normal execution
+command. The approved policy and release configuration remain inactive until
+the actual launch decision.
