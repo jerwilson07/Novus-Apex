@@ -6,7 +6,7 @@
     "apex_draft": "460c491bac404c8aa05b83a91fd0a9428d5db54b",
     "council_website": "6e59c293dd21eda8cf78ed2a6cade4cda7bfa998"
   },
-  "note": "Comparison only. Matching proposals are not approved policy. No item ID, floor resolution, component conversion or automatic reward eligibility is inferred.",
+  "note": "Comparison only. Matching proposals are not approved policy. No item ID, floor resolution, component conversion or automatic reward eligibility is inferred. Menaphite row updated to the current Council website and staged 50 CP policy; the original source blobs remain historical for other rows.",
   "valuation": {
     "maximum_points_per_person_per_drop": 250,
     "cap_scope": "per_eligible_person_after_split"
@@ -894,13 +894,15 @@
     },
     {
       "reward": "Menaphite ornament kit",
-      "website_points": 25,
-      "bot_points": 75,
-      "website_retroactive": "Yes*",
+      "website_points": 50,
+      "bot_points": 50,
+      "website_retroactive": "Yes",
       "bot_retroactive": true,
-      "website_restriction": "Once per verified distinct unlock",
-      "review_state": "conflicting_points",
-      "canonical_unlock_verified": false
+      "website_restriction": "Once per member (Fortified ward kit)",
+      "review_state": "matching_drafts",
+      "canonical_unlock_verified": false,
+      "historical_aligned_points": 75,
+      "council_website_blob": "f09f1e14dfefe766e794db37c52509901a9c1f31"
     },
     {
       "reward": "Remnants of Akkha, Ba-Ba, Kephri, Zebak",

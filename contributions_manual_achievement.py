@@ -50,17 +50,21 @@ def event_key(did,item):
     return "achievement:"+item.replace(chr(39),"").replace(" ","_")+":"+str(did)
 
 
+def validate_achievement_policy(policy):
+    """Reject disagreement between the approved migration whitelist and draft."""
+    if set(ACHIEVEMENTS) != set(policy["transition"]["retroactive_achievement_keys"]):
+        raise ValueError("Manual migration whitelist drift")
+    for item, (_, points, _) in ACHIEVEMENTS.items():
+        configured = policy["fixed_points"].get(item)
+        if type(configured) is not int or configured != points:
+            raise ValueError(f"Manual achievement policy drift: {item}")
+
+
 class AchievementClaims(EvidenceArchive):
     def __init__(self,path,**kwargs):
         super().__init__(path,**kwargs)
         policy=load_draft()
-        if set(ACHIEVEMENTS)!=set(policy['transition']['retroactive_achievement_keys']):
-            raise ValueError("Manual migration whitelist drift")
-        for item,(_,points,_) in ACHIEVEMENTS.items():
-            configured=policy['fixed_points'].get(item)
-            # Pinned migration policy is 50 CP; the legacy general draft is 75.
-            if configured!=points and not (item=="menaphite ornament kit" and configured==75 and points==50):
-                raise ValueError("Manual achievement policy drift")
+        validate_achievement_policy(policy)
         with self.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS manual_achievement_claims(
                 event_key TEXT NOT NULL, revision INTEGER NOT NULL, discord_id INTEGER NOT NULL,

@@ -21,6 +21,20 @@ class VecsRankPilotTests(unittest.TestCase):
         self.assertEqual({row["achievement"]:row["cp"] for row in gm["items"]},
                          {"master ca":500,"grandmaster ca":1000})
 
+    def test_menaphite_reward_matches_manual_and_council_projection(self):
+        from contributions_ranking_preview import load_draft
+        from cp_council_rank_pilot import achievement_projection_policy
+        from cp_vecs_profile_pilot import score_achievements
+        policy = load_draft()
+        evidence = {"username": "Vecs", "updated_at": datetime.now(timezone.utc).isoformat(),
+                    "collection_obtained": 123, "items": [{"id": 27255, "name": "menaphite ornament kit"}],
+                    "completed_tasks": [], "ca_tier": "Elite", "ca_points": 500}
+        direct = score_achievements(evidence, policy)
+        projected = score_achievements(evidence, achievement_projection_policy(policy))
+        self.assertEqual(direct, projected)
+        self.assertEqual(direct["cp"], 50)
+        self.assertTrue(direct["diagnostic_only"])
+
     def test_duplicate_cosmetic_aliases_only_award_once(self):
         import json
         from pathlib import Path

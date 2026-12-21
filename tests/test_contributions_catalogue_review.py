@@ -13,7 +13,7 @@ class CatalogueReconciliationTests(unittest.TestCase):
         self.assertEqual(Counter(r["review_state"] for r in review["unique_rows"]),
                          {"matching_drafts":30,"conflicting_floors":23,"missing_bot_floor":6})
         self.assertEqual(Counter(r["review_state"] for r in review["fixed_rows"]),
-                         {"matching_drafts":10,"conflicting_points":6,"missing_bot_reward":3})
+                         {"matching_drafts":11,"conflicting_points":5,"missing_bot_reward":3})
         self.assertEqual(review["valuation"]["maximum_points_per_person_per_drop"],250)
 
     def test_conflicting_values_and_unverified_ids_cannot_become_resolved(self):
@@ -57,6 +57,7 @@ class CatalogueReconciliationTests(unittest.TestCase):
         self.assertIsNone(rows[31109]["proposed_floor_m"])
         rewards={r["reward"]:r for r in proposal["fixed_rewards"]}
         self.assertEqual(rewards["Masori crafting kit"]["proposed_points"],50)
+        self.assertEqual(rewards["Menaphite ornament kit"]["proposed_points"],50)
         self.assertIsNone(rewards["Ava’s assembler ornament kit"]["proposed_retroactive"])
         self.assertTrue(all(not r["approved"] and not r["unlock_verified"] for r in rewards.values()))
         # The original comparison and inactive runtime draft are unchanged.
