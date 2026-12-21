@@ -34,7 +34,6 @@ class PrelaunchRank:
             return
         card=discord.Embed(title="NOVUS | Rank",colour=CHAMPAGNE,
             description="Sync RuneProfile for automatic achievement tracking, or select **Submit Achievement** to upload proof.\n\nVerified primary account only. Each achievement earns credit once.")
-        card.set_footer(text="Achievement verification")
         await interaction.followup.send(embed=card,view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
 def install_prelaunch(tree,service):
