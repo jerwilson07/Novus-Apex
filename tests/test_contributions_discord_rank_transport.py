@@ -29,7 +29,7 @@ class Guild:
 
 class TransportTests(IsolatedAsyncioTestCase):
     def setUp(self):
-        self.ids=launch_catalogue({"templar":1001,"sovereign":1002,"ascendant":1003})
+        self.ids=launch_catalogue()
         self.guild=Guild(self.ids);self.owned=False
         async def snapshot():
             now=int(time.time())
@@ -62,7 +62,9 @@ class TransportTests(IsolatedAsyncioTestCase):
         self.guild.roles[0].permissions.administrator=True
         with self.assertRaises(PermissionError):await self.transport.add(10,self.ids["duellist"],"fixture")
         self.assertFalse(self.guild.calls)
-    async def test_upper_mapping_required(self):
+    async def test_pinned_upper_mapping(self):
+        self.assertEqual({r:self.ids[r] for r in ("templar","sovereign","ascendant")},
+                         {"templar":1581963954723356773,"sovereign":1581964662847836160,"ascendant":1581964748151324762})
         for bad in ({},{"templar":1001,"sovereign":1001,"ascendant":1003},
                     {"templar":MEMBER_ROLE_ID,"sovereign":1002,"ascendant":1003}):
             with self.assertRaises(ValueError):launch_catalogue(bad)

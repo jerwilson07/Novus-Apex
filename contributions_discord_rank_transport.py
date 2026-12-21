@@ -1,32 +1,33 @@
 """Narrow Discord role transport for the migration journal; not registered.
-The six existing IDs are from Novus-Sync/novus_roles.py. The three launch
-roles must be explicitly created and pinned; never guess IDs by display name.
+All nine existing IDs are pinned from the Novus server export; never guess
+IDs by display name or create duplicate roles.
 """
 import asyncio
 from contributions_policy import GUILD_ID,positive_int
 from contributions_membership import MembershipSnapshot
 from contributions_rank_migration import RANKS,PROTECTED
 
-EXISTING={"squire":1532834507705684170,"duellist":1533599400427913236,
-          "inquisitor":1533600455861469205,"expert":1533600535309975675,
-          "knight":1533600636313145505,"paladin":1533600723273781438}
-UPPER={"templar","sovereign","ascendant"}
+from novus_roles import CP_TENURE_ROLE_IDS
+EXISTING={r:CP_TENURE_ROLE_IDS[r] for r in RANKS[:6]}
+UPPER={r:CP_TENURE_ROLE_IDS[r] for r in RANKS[6:]}
 # Additional canonical skill, status and event roles from Sync.
 NON_TENURE=PROTECTED|{1537939642366828574,1537939595977695315,1558352664167972864,
     1555579727031435436,1572838827796463707,1541481222113329192}
 
-def launch_catalogue(upper_ids):
-    if (not isinstance(upper_ids,dict) or set(upper_ids)!=UPPER
-            or any(not positive_int(i) or i in NON_TENURE for i in upper_ids.values())
-            or len(set(upper_ids.values())|set(EXISTING.values()))!=len(RANKS)):
-        raise ValueError("All three launch role IDs must be explicitly pinned")
-    return {**EXISTING,**upper_ids}
+def launch_catalogue(upper_ids=None):
+    if upper_ids is not None and upper_ids!=UPPER:
+        raise ValueError("Upper rank IDs must match the pinned Discord server catalogue")
+    ids=dict(CP_TENURE_ROLE_IDS)
+    if (set(ids)!=set(RANKS) or any(not positive_int(i) or i in NON_TENURE for i in ids.values())
+            or len(set(ids.values()))!=len(RANKS)):
+        raise ValueError("Invalid pinned rank catalogue")
+    return ids
 
 class DiscordRankTransport:
     def __init__(self,guild,bot_id,role_ids,load_membership,confirm_authority):
         if getattr(guild,"id",None)!=GUILD_ID or not positive_int(bot_id):
             raise ValueError("Novus guild and bot identity required")
-        if role_ids!=launch_catalogue({r:role_ids.get(r) for r in UPPER}):
+        if role_ids!=launch_catalogue():
             raise ValueError("Untrusted rank role catalogue")
         if not callable(load_membership) or not callable(confirm_authority):
             raise ValueError("Authenticated Sync sources required")
