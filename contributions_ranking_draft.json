@@ -302,6 +302,11 @@
     "historical_drops": false,
     "historical_kc": false,
     "historical_events": false,
+    "grandfather_membership_max_rank": "inquisitor",
+    "grandfather_exceptions": [
+      "master",
+      "grandmaster"
+    ],
     "retroactive_achievement_keys": [
       "infernal cape",
       "dizana's quiver",

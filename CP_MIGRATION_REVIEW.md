@@ -2,7 +2,9 @@
 
 The December 20 decision is to retain existing verified tenure dates but require
 the new CP thresholds for all membership ranks. Existing tenure rank roles are
-not grandfathered. Full-member access and non-tenure roles remain separate.
+not grandfathered. The legacy cap and exceptions remain in the draft solely for
+read-only comparison with superseded scenarios; grandfather=false disables them.
+Full-member access and non-tenure roles remain separate.
 Unresolved or stale evidence is held, not a zero CP balance or an executable
 demotion. The 16 historical achievement keys and primary-only rule are unchanged.
 
