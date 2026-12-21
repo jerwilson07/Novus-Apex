@@ -52,7 +52,7 @@ class RankRouterTests(unittest.IsolatedAsyncioTestCase):
         i=interaction(staff)
         await prelaunch.rank(i)
         view=i.followup.send.await_args.kwargs["view"]
-        self.assertEqual(labels(view),["Review Achievements","Council Preview"])
+        self.assertEqual(labels(view),["Review Achievements","Rank Progress"])
         await view.children[1].callback(i)
         council.assert_awaited_once_with(i)
         i.user=person(id=55,roles=(next(iter(COUNCIL_IDS)),))
@@ -72,7 +72,7 @@ class RankRouterTests(unittest.IsolatedAsyncioTestCase):
         i=interaction(staff)
         await reports.rank(i)
         view=i.followup.send.await_args.kwargs["view"]
-        self.assertEqual(labels(view),["Council Preview"])
+        self.assertEqual(labels(view),["Rank Progress"])
         await view.children[0].callback(i)
         council.assert_awaited_once_with(i)
         self.assertIsNone(rank_tools_view(interaction(person()),None,council_callback=council))
