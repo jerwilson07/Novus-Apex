@@ -45,6 +45,7 @@ class RankRouterTests(unittest.IsolatedAsyncioTestCase):
         await prelaunch.rank(i)
         view=i.followup.send.await_args.kwargs["view"]
         self.assertEqual(labels(view),["Submit Achievement"])
+        self.assertIsNone(i.followup.send.await_args.kwargs["embed"].footer.text)
         await view.children[0].callback(i)
         service.picker.assert_awaited_once_with(i,user.id)
         self.assertTrue(i.followup.send.await_args.kwargs["ephemeral"])
