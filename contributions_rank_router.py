@@ -32,9 +32,9 @@ class PrelaunchRank:
         if view is None:
             await interaction.followup.send("Achievement submissions are unavailable for your current membership.",ephemeral=True)
             return
-        card=discord.Embed(title="NOVUS | Achievements",colour=CHAMPAGNE,
-            description="**Automatic**\nSync RuneProfile on your verified primary account.\n\n**Manual**\nSelect Submit Achievement to upload proof.\n\nPrimary account only. One credit per achievement.")
-        card.set_footer(text="CP and rank changes begin at launch")
+        card=discord.Embed(title="NOVUS | Rank",colour=CHAMPAGNE,
+            description="Sync RuneProfile for automatic achievement tracking, or select **Submit Achievement** to upload proof.\n\nVerified primary account only. Each achievement earns credit once.")
+        card.set_footer(text="Achievement verification")
         await interaction.followup.send(embed=card,view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
 def install_prelaunch(tree,service):
@@ -43,7 +43,7 @@ def install_prelaunch(tree,service):
         raise ValueError("Rank command already registered")
     async def rank(interaction:discord.Interaction):
         await service.rank(interaction)
-    tree.add_command(app_commands.Command(name="rank",description="Submit achievements and access private rank tools",callback=rank),guild=guild)
+    tree.add_command(app_commands.Command(name="rank",description="View rank tools and submit achievements",callback=rank),guild=guild)
 
 def start_isolated_feed(bot,env,service):
     if env.get("CP_MANUAL_WEB_ENABLED")!="true":
