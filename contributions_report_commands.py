@@ -80,16 +80,17 @@ def rank_embed(profile,*,avatar_url=None):
     if profile.get("categories"):
         embed.add_field(name="CP Breakdown",value="\n".join(
             f"{name.replace('_',' ').title()} · **{values['lifetime']:,} CP**"
-            for name,values in sorted(profile["categories"].items())),inline=False)
+            for name,values in sorted(profile["categories"].items()))+"\n\u200b",inline=False)
     def bar(n,d):
         filled=10 if d==0 else max(0,min(10,n*10//d))
-        return "🟩"*filled+"⬛"*(10-filled)
+        pct=100 if d==0 else max(0,min(100,n*100//d))
+        return "🟩"*filled+"⬛"*(10-filled)+f"  {pct}%"
     if profile["membership"]=="trial":
         trial=profile.get("trial_progress")
         lines=[]
         if trial:
             n,d=trial["trial_points"],trial["required_trial_points"]
-            lines.append(f"{bar(n,d)} **{n:,}/{d:,} trial CP**")
+            lines.append(f"**{n:,}/{d:,} trial CP**\n{bar(n,d)}")
             lines.append(f"{max(0,d-n):,} CP remaining")
         else:
             lines.append("Trial CP awaiting verification")
@@ -99,28 +100,28 @@ def rank_embed(profile,*,avatar_url=None):
         else:
             lines.append("Pathway awaiting verification")
         lines.append("-# Retroactive credit is lifetime CP only.")
-        embed.add_field(name="Next Rank • Full Membership",value=rank_label("duellist")+"\n"+"\n".join(lines),inline=False)
+        embed.add_field(name="Next Rank • Full Membership",value=rank_label("duellist")+"\n"+"\n".join(lines)+"\n\u200b",inline=False)
         outstanding=[]
         if not profile.get("trial_pathway_completed"):
             outstanding.append("• Assigned trial pathway completion" if pathway else "• Trial pathway verification")
         outstanding.append("• Staff approval")
-        embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding),inline=False)
+        embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding)+"\n\u200b",inline=False)
     else:
         progress=profile.get("rank_progress") or {}
         if progress.get("status")=="preview" and progress.get("next_rank"):
             req=progress["next_requirements"]
             cp=req["points"];tenure_req=req["tenure"]
-            lines=[f"{bar(cp['current'],cp['required'])} **{cp['current']:,}/{cp['required']:,} CP**",
+            lines=[f"**{cp['current']:,}/{cp['required']:,} CP**\n{bar(cp['current'],cp['required'])}",
                    f"{cp['remaining']:,} CP remaining",
                    f"Tenure: {tenure_req['current']}/{tenure_req['required']} months"]
             if profile.get("tenure_eligible_on") and tenure_req["remaining"]:
                 from datetime import date
                 eligible_on=date.fromisoformat(profile["tenure_eligible_on"])
                 lines.append("Tenure eligible: "+eligible_on.strftime("%b %d, %Y").replace(" 0"," "))
-            embed.add_field(name="Next Rank • "+rank_name(progress["next_rank"]),value="\n".join(lines),inline=False)
+            embed.add_field(name="Next Rank • "+rank_name(progress["next_rank"]),value="\n".join(lines)+"\n\u200b",inline=False)
             outstanding=outstanding_rank_requirements(req)
             if outstanding:
-                embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding),inline=False)
+                embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding)+"\n\u200b",inline=False)
     embed.add_field(name="Estimated Promotion",value=profile["promotion_estimate"],inline=False)
     pace=profile.get("weekly_pace")
     if pace is not None:
