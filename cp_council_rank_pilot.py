@@ -23,6 +23,7 @@ from cp_cohort_pilot import unique
 from contributions_tenure_dates import anniversary,local_date
 from novus_brand_palette import CHAMPAGNE
 from novus_emojis import EMOJIS, rank_label, refresh_prestige_rank_icons
+from achievement_sprites import with_achievement_icon
 
 log=logging.getLogger(__name__)
 PATH="/contributions/council-rank-preview"
@@ -197,11 +198,10 @@ class EvidenceAuditView(discord.ui.View):
 
 
 def achievement_label(key):
-    if key in ("master ca","grandmaster ca"):
-        return rank_label(key.removesuffix(" ca"),ca=True)
-    return {"master ca":"Master CA","grandmaster ca":"Grandmaster CA",
-            "dizana's quiver":"Dizana's Quiver","jalrek-jad":"JalRek-Jad",
-            "blorva":"Blorva"}.get(key,key.title().replace(" Of "," of "))
+    label={"master ca":"Master CA","grandmaster ca":"Grandmaster CA",
+           "dizana's quiver":"Dizana's Quiver","jalrek-jad":"JalRek-Jad",
+           "blorva":"Blorva"}.get(key,key.title().replace(" Of "," of "))
+    return with_achievement_icon(key,label)
 
 def estimated_rank_up(req,profile,snapshot_row,*,complete,today=None):
     """Later of verified tenure anniversary and recurring-earned-CP forecast.
@@ -242,9 +242,9 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
     complete=pb is not None and ach is not None
     total=(pb or 0)+(ach or 0)
     total_label=f"{total:,} CP" if complete else f"{total:,} CP (partial)"
-    e=discord.Embed(title="NOVUS | "+{"overview":"Rank Progression","breakdown":"CP Breakdown","achievements":"Achievements & Cosmetics","pbs":"Personal Bests"}[section],
+    e=discord.Embed(title="NOVUS | "+{"overview":"Rank Progression","breakdown":"CP Breakdown","achievements":"Achievements","pbs":"Personal Bests"}[section],
         colour=discord.Colour(CHAMPAGNE),description=f"**{name}**")
-    if avatar:
+    if avatar and section=="overview":
         e.set_thumbnail(url=avatar)
     def field(label,value,inline=False):
         e.add_field(name=label,value=value,inline=inline)
@@ -283,24 +283,30 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
         if achievement is None:
             field("RuneProfile","Evidence unavailable. Try /rank again later.")
         else:
-            field("Verified Preview",f"**{ach:,} CP**")
+            e.description+=f"\n**{ach:,} CP** verified preview"
             ca_keys=("master ca","grandmaster ca")
             ca=[x for key in ca_keys for x in achievement["items"] if x["achievement"]==key]
             cosmetics=[x for x in achievement["items"] if x["achievement"] not in ca_keys]
-            for label,rows in (("Combat Achievements",ca),("Cosmetics & Unlocks",cosmetics)):
+            pets={"ancient remnant","remnant of akkha","remnant of ba-ba",
+                  "remnant of kephri","remnant of zebak","jalrek-jad"}
+            gear=[x for x in cosmetics if x["achievement"] not in pets]
+            transmogs=[x for x in cosmetics if x["achievement"] in pets]
+            for label,rows in (("Combat Achievements",ca),("Gear & Kits",gear),("Pet Transmogs",transmogs)):
                 if rows:
-                    field(label+" • "+f"{sum(x['cp'] for x in rows):,} CP","\n".join(
+                    field(label+" · "+f"{sum(x['cp'] for x in rows):,} CP","\n".join(
                         f"{achievement_label(x['achievement'])} • **{x['cp']:,} CP**" for x in rows))
             if not ca and not cosmetics:
                 field("Unlocks","No qualifying unlocks observed.")
             missing=achievement["unverified_unlocks"]
             if missing:
-                field("Not verified",", ".join(achievement_label(x) for x in missing))
+                lines=[achievement_label(x) for x in missing]
+                for index in range(0,len(lines),8):
+                    field("Not yet verified" if index==0 else "Not yet verified (cont.)","\n".join(lines[index:index+8]))
     else:
         if board is None:
             field("PB board","Evidence unavailable.")
         else:
-            field("Simulated PB CP",f"**{pb:,} CP**")
+            e.description+=f"\n**{pb:,} CP** simulated"
             items=board["items"]
             lines=[]
             for n,suffix in ((1,"st"),(2,"nd"),(3,"rd"),(4,"th"),(5,"th")):
@@ -308,9 +314,10 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
                 points=sum(x["cp"] for x in items if x["place"]==n)
                 icon=EMOJIS.get(f"pb{n}","")
                 label=f"{icon} {n}{suffix}".strip()
-                lines.append(f"{label} • {count} placement"+("s" if count!=1 else "")+f" • **{points:,} CP**")
-            field("Placements","\n".join(lines))
-    e.set_footer(text="Council Pilot • Simulation only")
+                if count:
+                    lines.append(f"{label} × {count} · **{points:,} CP**")
+            field("Placements","\n".join(lines) or "No qualifying placements.")
+    e.set_footer(text="Council Preview • Simulation only"+(" • Sprites: OSRS Wiki" if section=="achievements" else ""))
     return e
 
 class RankView(discord.ui.View):
@@ -334,7 +341,7 @@ class RankView(discord.ui.View):
                 self.add_item(audit)
         else:
             s=discord.ui.Select(placeholder="View CP breakdown",options=[discord.SelectOption(label=label,value=value,default=section==value) for label,value in (
-                ("CP Overview","breakdown"),("Achievements & Cosmetics","achievements"),("Personal Bests","pbs"))])
+                ("CP Overview","breakdown"),("Achievements","achievements"),("Personal Bests","pbs"))])
             async def choose(interaction):
                 await self.show(interaction,s.values[0])
             s.callback=choose
