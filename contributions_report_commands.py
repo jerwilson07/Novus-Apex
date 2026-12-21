@@ -35,7 +35,6 @@ def profile_embed(profile):
         else:
             lines.append("Promotion requires all conditions to be met")
         embed.add_field(name="Next Rank",value="\n".join(lines),inline=False)
-    embed.set_footer(text="Approved contributions only")
     return embed
 
 def outstanding_rank_requirements(req):
@@ -137,7 +136,6 @@ def rank_embed(profile,*,avatar_url=None):
     else:
         eligibility="Pending\n-# "+estimate
     embed.add_field(name="Estimated Rank Up",value=eligibility,inline=False)
-    embed.set_footer(text="Awarded CP • Promotion dates are estimates")
     return embed
 
 def standings_embed(report):
@@ -146,7 +144,6 @@ def standings_embed(report):
            +(" · Trial" if row["membership"]=="trial" else "") for row in report["entries"]]
     embed=discord.Embed(title=f"NOVUS | {title} Contributions",colour=discord.Colour(BLUE),
                         description="\n".join(lines) if lines else "No approved contributions recorded.")
-    embed.set_footer(text="Current eligible members and trials · Approved contributions only")
     return embed
 
 class ReportCommands:
