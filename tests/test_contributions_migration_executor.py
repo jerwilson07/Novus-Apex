@@ -127,3 +127,34 @@ class MigrationExecutorTests(TestCase):
         with self.assertRaisesRegex(ValueError,"whitelist"):
             self.apply(approved_policy=altered,approval={**self.approval,"policy_digest":digest(altered)})
         self.assert_baseline()
+
+
+    def test_actual_32_receipt_batch_checkpoint_restoration_rehearsal(self):
+        import sqlite3
+        import shutil
+        from contextlib import closing
+        from contributions_migration_backup import capture_checkpoint,sha256
+        from contributions_manual_achievement import AchievementClaims
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp);data=root/"clan_points";data.mkdir()
+            dest=data/"review.sqlite3"
+            with closing(sqlite3.connect(Path(self.ledger.path).resolve().as_uri()+"?mode=ro",uri=True)) as source:
+                with closing(sqlite3.connect(dest)) as target:
+                    source.backup(target)
+            self.ledger=ReviewLedger(dest)
+            AchievementClaims(data/"manual_achievements.sqlite3")
+            receipt=capture_checkpoint(root,self.manifest["fingerprint"])
+            self.assertEqual(receipt["manifest_fingerprint"],self.manifest["fingerprint"])
+            backup=data/"migration-checkpoints"/receipt["checkpoint_id"]/"review.sqlite3"
+            applied=self.apply()
+            self.assertEqual(applied["receipts"],32)
+            self.assertEqual(self.ledger.totals(10)["points"],30+self.total)
+            self.assertEqual(self.ledger.totals(20)["points"],20+self.total)
+            restored=root/"isolated-restore.sqlite3"
+            shutil.copyfile(backup,restored)
+            scratch=ReviewLedger(restored)
+            self.assertEqual(scratch.totals(10)["points"],30)
+            self.assertEqual(scratch.totals(20)["points"],20)
+            self.assertEqual(sha256(backup),receipt["files"]["review.sqlite3"]["sha256"])
+            self.reverse(applied["batch_id"])
+            self.assert_baseline()
