@@ -109,6 +109,20 @@ job executes a batch or rank change.
   membership changes are made. A shared-volume lock prevents simultaneous
   migration operations.
 
+The read-only `/migrationexecute journal` command returns the private recorded
+rank transitions (including prepared, reversing, applied and reversed). It
+does not create a missing journal or confer authority.
+
+A separate opt-in `CP_MIGRATION_RANK_ROLLBACK_ENABLED=true` under rank
+maintenance exposes `/migrationexecute restore_rank`. Council must review
+the journal, specify the exact member, change ID, original rank and type
+RESTORE RANK. It requires current independent Council authorization, verified
+recovery attestation, approved policy and exclusive Apex rank authority.
+It restores only the original tenure role and never reverses CP, modifies
+tenure dates or replaces staff/skill/access roles. The same authorizer can
+retry an interrupted restoration; a different operator or identity drift
+requires reconciliation. Keep the flag disabled outside an approved recovery.
+
 A role API interruption may leave a prepared journal change. Do not blindly
 retry after the member's observed roles have changed: the fresh placement check
 will fail closed, and the recorded transition must be reconciled/recovered

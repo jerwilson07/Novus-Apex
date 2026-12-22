@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 from unittest import IsolatedAsyncioTestCase
 from contributions_policy import GUILD_ID
 from contributions_migration_executor import digest
-from contributions_rank_migration import RankMigration,RANKS
+from contributions_rank_migration import RankMigration,RANKS,read_rank_journal,restore_recorded_rank
 from novus_roles import MEMBER_ROLE_ID,VERIFIED_ROLE_ID,COUNCIL_IDS
 
 class FakeTransport:
@@ -100,3 +100,34 @@ class RankMigrationTests(IsolatedAsyncioTestCase):
             with self.assertRaises(BlockingIOError):
                 await other.apply(self.p,approved_policy=self.policy,approval=self.a,staff={90},council={90})
         self.assertFalse(self.api.calls)
+
+    async def test_read_only_journal_and_scoped_recovery_after_interrupt(self):
+        missing=self.path.parent/"missing.sqlite"
+        with self.assertRaises(ValueError):read_rank_journal(missing)
+        self.assertFalse(missing.exists())
+        self.assertEqual(read_rank_journal(self.path),[])
+        self.api.fail="add"
+        with self.assertRaises(TimeoutError):await self.apply()
+        self.api.fail=None
+        rows=read_rank_journal(self.path)
+        self.assertEqual(len(rows),1)
+        row=rows[0]
+        self.assertEqual((row["status"],row["from_rank"],row["to_rank"]),("prepared","duellist","inquisitor"))
+        self.assertEqual(self.api.roles,self.protected|{self.old,self.new})
+        args={"actor":90,"member_id":10,"expected_rank":"duellist","policy":self.policy}
+        for change in ({"actor":10},{"member_id":11},{"expected_rank":"squire"},
+                       {"policy":{**self.policy,"version":"other"}}):
+            with self.assertRaises((PermissionError,ValueError)):
+                await restore_recorded_rank(self.service,row["change_id"],**{**args,**change})
+        self.assertEqual(self.api.calls,[("add",self.new)])
+        # Interrupted restoration retries use the original operator identity.
+        self.api.fail="remove"
+        with self.assertRaises(TimeoutError):
+            await restore_recorded_rank(self.service,row["change_id"],**args)
+        self.api.fail=None
+        self.assertEqual(read_rank_journal(self.path)[0]["status"],"reversing")
+        with self.assertRaises(ValueError):
+            await restore_recorded_rank(self.service,row["change_id"],**{**args,"actor":91})
+        self.assertEqual((await restore_recorded_rank(self.service,row["change_id"],**args))["status"],"reversed")
+        self.assertEqual((await restore_recorded_rank(self.service,row["change_id"],**args))["status"],"already_reversed")
+        self.assertEqual(self.api.roles,self.protected|{self.old})

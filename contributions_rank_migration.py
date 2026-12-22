@@ -10,6 +10,9 @@ import fcntl
 import os
 import json
 import sqlite3
+import re
+from pathlib import Path
+from contextlib import closing
 from contextlib import contextmanager,asynccontextmanager
 from contributions_policy import GUILD_ID,positive_int
 from contributions_migration_executor import digest,valid_object
@@ -18,6 +21,50 @@ from novus_roles import (COUNCIL_IDS,STAFF_IDS,MEMBER_ROLE_ID,TRIAL_MEMBER_ROLE_
 
 RANKS=("squire","duellist","inquisitor","expert","knight","paladin","templar","sovereign","ascendant")
 PROTECTED={GUILD_ID,MEMBER_ROLE_ID,TRIAL_MEMBER_ROLE_ID,VERIFIED_ROLE_ID,CLAN_FRIEND_ROLE_ID,*DIARY_RANK_IDS,*COUNCIL_IDS,*STAFF_IDS}
+
+def read_rank_journal(path):
+    """Read retained journal rows without creating or modifying a database."""
+    path=Path(path)
+    if not path.is_absolute() or path.is_symlink() or not path.is_file():
+        raise ValueError("Existing private rank journal required")
+    with closing(sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True,timeout=5)) as db:
+        db.row_factory=sqlite3.Row
+        rows=db.execute("SELECT * FROM rank_migration_changes ORDER BY discord_id,change_id LIMIT 501").fetchall()
+    if len(rows)>500:
+        raise ValueError("Rank journal exceeds review bound")
+    out=[]
+    for row in rows:
+        record=json.loads(row["record_json"])
+        p=record["placement"]
+        if (digest(record)!=row["change_id"] or p["discord_id"]!=row["discord_id"]
+                or p["from_rank"] not in RANKS or p["to_rank"] not in RANKS
+                or p["from_rank"]==p["to_rank"] or row["status"] not in
+                ("prepared","applied","reversing","reversed")):
+            raise ValueError("Rank journal record invalid")
+        out.append({"change_id":row["change_id"],"discord_id":p["discord_id"],
+                    "from_rank":p["from_rank"],"to_rank":p["to_rank"],"status":row["status"],
+                    "policy_digest":record["approval"]["policy_digest"]})
+    return out
+
+async def restore_recorded_rank(journal,change_id,*,actor,member_id,expected_rank,policy):
+    """Separate explicit recovery of the original tenure role only.
+
+    A deterministic reference allows the same authenticated Council operator to
+    retry a lost response without creating a conflicting reversal decision.
+    The caller must freshly authenticate the actor and exclusive rank authority.
+    """
+    if (type(journal) is not RankMigration or not positive_int(actor)
+            or not positive_int(member_id) or actor==member_id
+            or not isinstance(change_id,str) or not re.fullmatch(r"[0-9a-f]{64}",change_id)):
+        raise PermissionError("Independent scoped recovery required")
+    rows=[r for r in read_rank_journal(journal.path) if r["change_id"]==change_id]
+    if (len(rows)!=1 or rows[0]["discord_id"]!=member_id or rows[0]["from_rank"]!=expected_rank
+            or rows[0]["policy_digest"]!=digest(policy)
+            or policy.get("approved") is not True or policy.get("activation",{}).get("promote") is not True):
+        raise ValueError("Recorded original rank or approved policy mismatch")
+    decision={"change_id":change_id,"council_actor":actor,
+              "approval_ref":f"rank-recovery:{change_id}:{actor}"}
+    return await journal.reverse(change_id,reversal=decision,staff={actor},council={actor})
 
 class RankMigration:
     def __init__(self,path,role_ids,transport):
