@@ -21,7 +21,7 @@ from contributions_migration_authorization import _actor,_open,_now,_canonical,E
 from contributions_migration_evidence import configured_loader
 from contributions_final_placement import configured_plan_loader,issue_placement,apply_placement
 from contributions_review_ledger import ReviewLedger,current_points_view_matches
-from contributions_rank_migration import RankMigration,read_rank_journal,restore_recorded_rank
+from contributions_rank_migration import RankMigration
 from contributions_discord_rank_transport import DiscordRankTransport,launch_catalogue,authority_loader
 from novus_roles import COUNCIL_IDS
 
@@ -235,56 +235,6 @@ def install(bot,env):
                 await send_json(interaction,result,"rank-result.json","Rank journal returned the attached result. No tenure date or membership access was changed.")
             except Exception:
                 await failure(interaction)
-
-        @group.command(name="journal",description="Inspect recorded tenure-role migration changes")
-        async def journal_status(interaction:discord.Interaction):
-            await interaction.response.defer(ephemeral=True,thinking=True)
-            try:
-                await _actor(interaction,COUNCIL_IDS)
-                async with exclusive():
-                    rows=await asyncio.to_thread(read_rank_journal,root/"clan_points"/"rank_migration.sqlite3")
-                await send_json(interaction,{"rows":rows,"authorized_role_changes":0},"rank-journal.json",
-                    "Private rank journal. Prepared or reversing entries need reconciliation. No roles changed.")
-            except Exception:
-                await failure(interaction)
-
-        if env.get("CP_MIGRATION_RANK_ROLLBACK_ENABLED")=="true":
-            @group.command(name="restore_rank",description="Restore one recorded original tenure rank")
-            @app_commands.describe(member="Member in the reviewed private journal",
-                expected_rank="Original rank from the journal",confirmation="Type RESTORE RANK to restore only that rank")
-            async def restore_rank(interaction:discord.Interaction,member:discord.Member,change_id:str,
-                                   expected_rank:str,confirmation:str):
-                await interaction.response.defer(ephemeral=True,thinking=True)
-                try:
-                    _,actor=await _actor(interaction,COUNCIL_IDS)
-                    if (confirmation!="RESTORE RANK" or lock.locked() or actor==member.id
-                            or not re.fullmatch(r"[0-9a-f]{64}",change_id)):
-                        raise ValueError("Explicit independent restoration required")
-                    async with exclusive():
-                        validate_recovery(env,review)
-                        path=root/"clan_points"/"rank_migration.sqlite3"
-                        if path.is_symlink() or not path.is_file() or Path(str(path)+".lock").is_symlink():
-                            raise ValueError("Existing private rank journal required")
-                        # Check recorded scope before opening a journal writer.
-                        rows=await asyncio.to_thread(read_rank_journal,path)
-                        expected=expected_rank.strip().lower()
-                        match=[r for r in rows if r["change_id"]==change_id and r["discord_id"]==member.id
-                               and r["from_rank"]==expected and r["policy_digest"]==digest(review.policy)]
-                        if len(match)!=1 or await confirm() is not True:
-                            raise ValueError("Recorded rank or exclusive rank ownership not verified")
-                        catalogue=launch_catalogue()
-                        transport=DiscordRankTransport(interaction.guild,bot.user.id,catalogue,load_primary,confirm)
-                        await transport.preflight()
-                        _,fresh_actor=await _actor(interaction,COUNCIL_IDS)
-                        if fresh_actor!=actor:raise PermissionError("Council authorization changed")
-                        validate_recovery(env,review)
-                        journal=RankMigration(path,catalogue,transport)
-                        result=await restore_recorded_rank(journal,change_id,actor=actor,member_id=member.id,
-                            expected_rank=expected,policy=review.policy)
-                    await send_json(interaction,result,"rank-restoration-result.json",
-                        "Recorded original tenure rank restored. CP, tenure dates and membership access were not changed.")
-                except Exception:
-                    await failure(interaction)
 
     bot.tree.add_command(group,guild=discord.Object(id=GUILD_ID))
     return True
