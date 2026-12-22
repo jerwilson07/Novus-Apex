@@ -77,6 +77,11 @@ job executes a batch or rank change.
 * `/migrationexecute cp`: the Council signatory uploads the exact manifest and
   their signed CP approval and explicitly types APPLY CP. The batch is atomic
   and rechecks current primary roster, evidence, policy, ledger and reviewers.
+  The retained provider audit must match the reviewed manifest and be no more
+  than 24 hours old at execution, even though the diagnostic portal can display
+  an older retained report. Refresh and review a new manifest if expired;
+  do not overwrite the prior report or use a fresh response timestamp as a
+  substitute for the original audit timestamp.
   Under the exclusive maintenance lock, each CP execution attempt first makes a
   fresh, private SQLite checkpoint of the existing review ledger and manual
   achievements archive. The checkpoint includes WAL commits, hashes and a
