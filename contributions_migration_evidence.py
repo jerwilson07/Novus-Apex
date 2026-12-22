@@ -18,6 +18,7 @@ from contributions_policy import positive_int
 
 URL="https://novus-sync-production.up.railway.app/contributions/council-migration-website"
 MAX_REPORT_BYTES=1024*1024
+MAX_EXECUTION_AUDIT_AGE_SECONDS=24*60*60
 
 def fetch_retained_report(token):
     if not isinstance(token,str) or not re.fullmatch(r"[0-9a-f]{64}",token):
@@ -58,7 +59,7 @@ def reconcile_evidence(manifest,snapshot,report,manual_states,manual_refs,*,now)
     if (not isinstance(report,dict) or report.get("diagnostic_only") is not True
             or report.get("policy_commit")!=POLICY_COMMIT
             or type(report.get("roster_revalidated_at")) is not int
-            or not 0<=now-report["roster_revalidated_at"]<=7*86400
+            or not 0<=now-report["roster_revalidated_at"]<=MAX_EXECUTION_AUDIT_AGE_SECONDS
             or report["roster_revalidated_at"]!=sim.get("provider_audit_stamp")
             or report["roster_revalidated_at"]!=sim.get("receipt_plan",{}).get("audit_stamp")
             or report["summary"].get("authorized_role_changes")!=0
