@@ -50,3 +50,19 @@ class EvidenceTests(TestCase):
     def test_stale_membership_and_changed_manifest(self):
         with self.assertRaises(ValueError):self.read(now=self.now+121)
         with self.assertRaises(ValueError):self.read(manifest={**self.manifest,"fingerprint":"bad"})
+
+    def test_exact_retained_report_expires_for_execution_after_one_day(self):
+        # Match report and reviewed manifest exactly; age alone must hold.
+        for age,allowed in ((86400,True),(86401,False),(2*86400,False)):
+            stamp=self.now-age
+            report={**self.report,"roster_revalidated_at":stamp}
+            sim=copy.deepcopy(self.manifest["simulation"])
+            sim["provider_audit_stamp"]=stamp
+            sim["receipt_plan"]["audit_stamp"]=stamp
+            manifest={**self.manifest,"simulation":sim,"fingerprint":digest(sim)}
+            with self.subTest(age=age):
+                if allowed:
+                    self.assertEqual(len(self.read(report=report,manifest=manifest)),3)
+                else:
+                    with self.assertRaisesRegex(ValueError,"audit changed or expired"):
+                        self.read(report=report,manifest=manifest)
