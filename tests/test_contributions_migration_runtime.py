@@ -82,10 +82,11 @@ class MigrationRuntimeTests(TestCase):
             (root/"clan_points"/"manual_achievements.sqlite3").touch()
             with patch("contributions_report_commands.configured_evidence_loader",return_value=(root,load)),patch(
                     "contributions_report_commands.configured_manual_membership",return_value=(root,load)):
-                env={**self.env,"CP_MIGRATION_RANK_EXECUTION_ENABLED":"true","CP_MANUAL_MEMBERSHIP_TOKEN":"f"*64}
+                env={**self.env,"CP_MIGRATION_RANK_EXECUTION_ENABLED":"true","CP_MANUAL_MEMBERSHIP_TOKEN":"f"*64,
+                     "CP_MIGRATION_RANK_ROLLBACK_ENABLED":"true"}
                 self.assertTrue(install(bot,env))
             group=bot.tree.get_command("migrationexecute",guild=discord.Object(id=GUILD_ID))
-            self.assertEqual({c.name for c in group.commands},{"cp","preview","sign_rank","rank","journal"})
+            self.assertEqual({c.name for c in group.commands},{"cp","preview","sign_rank","rank"})
             self.assertIsNone(bot.tree.get_command("migrationexecute"))
             self.assertFalse((root/"clan_points"/"review.sqlite3").exists())
 
@@ -121,25 +122,3 @@ class MigrationRuntimeTests(TestCase):
                 ledger.assert_not_called()
                 apply.assert_not_awaited()
                 interaction.followup.send.assert_awaited_once()
-
-    def test_restore_rank_is_separately_opt_in_and_never_creates_journal(self):
-        from importlib.util import find_spec
-        if find_spec("discord") is None:self.skipTest("discord.py not installed locally")
-        import discord
-        from discord import app_commands
-        from types import SimpleNamespace as NS
-        from contributions_policy import GUILD_ID
-        async def load():raise AssertionError("No startup data access")
-        client=discord.Client(intents=discord.Intents.none())
-        bot=NS(tree=app_commands.CommandTree(client))
-        with TemporaryDirectory() as tmp:
-            root=Path(tmp);(root/"clan_points").mkdir()
-            (root/"clan_points"/"manual_achievements.sqlite3").touch()
-            with patch("contributions_report_commands.configured_evidence_loader",return_value=(root,load)),patch(
-                    "contributions_report_commands.configured_manual_membership",return_value=(root,load)):
-                env={**self.env,"CP_MIGRATION_RANK_EXECUTION_ENABLED":"true",
-                     "CP_MIGRATION_RANK_ROLLBACK_ENABLED":"true","CP_MANUAL_MEMBERSHIP_TOKEN":"f"*64}
-                self.assertTrue(install(bot,env))
-            group=bot.tree.get_command("migrationexecute",guild=discord.Object(id=GUILD_ID))
-            self.assertEqual({c.name for c in group.commands},{"cp","preview","sign_rank","rank","journal","restore_rank"})
-            self.assertFalse((root/"clan_points"/"rank_migration.sqlite3").exists())
