@@ -11,7 +11,7 @@ from contributions_recovery_bundle import (
     canonical, create, verify, retain, directory, target_for, configuration,
     GUILD_ID, GROUP_ID, ROLE_IDS, ROLE_NAMES,
 )
-from contributions_recovery_exchange import attach_routes, exchange, PATH
+from contributions_recovery_exchange import attach_routes, exchange, PATH, read_receipt, stream_to_file
 import hashlib
 
 SCOPE="a"*64
@@ -96,6 +96,36 @@ class BundleTests(unittest.TestCase):
             finally:db.close()
 
 class ExchangeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_chunked_receipts_and_bounded_payloads(self):
+        async def chunked(request):
+            response=web.StreamResponse(headers={"Content-Type":"application/json"})
+            await response.prepare(request)
+            await response.write(b'{"ok":')
+            await response.write(b'true}')
+            await response.write_eof()
+            return response
+        async def oversized(request):
+            response=web.StreamResponse(headers={"Content-Type":"application/json"})
+            await response.prepare(request)
+            await response.write(b'x'*8193)
+            await response.write_eof()
+            return response
+        app=web.Application()
+        app.router.add_get("/chunked",chunked)
+        app.router.add_get("/oversized",oversized)
+        async with TestServer(app) as server, ClientSession() as client:
+            async with client.get(server.make_url("/chunked")) as resp:
+                self.assertIsNone(resp.content_length)
+                self.assertEqual(await read_receipt(resp),{"ok":True})
+            async with client.get(server.make_url("/oversized")) as resp:
+                with self.assertRaises(ValueError):
+                    await read_receipt(resp)
+            with tempfile.TemporaryDirectory() as temp:
+                path=Path(temp)/"bytes"
+                async with client.get(server.make_url("/chunked")) as resp:
+                    await stream_to_file(resp.content,path,None,allow_unknown=True)
+                self.assertEqual(path.read_bytes(),b'{"ok":true}')
+
     async def test_reciprocal_exchange_and_replay(self):
         with tempfile.TemporaryDirectory() as temp:
             sync,apex,sources,ap,db=fixture(Path(temp))
