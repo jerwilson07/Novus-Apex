@@ -159,6 +159,8 @@ def queue_attested_observation(archive,ledger,receipt_key,item_id,evidence,snaps
     if not isinstance(archive,DinkImportArchive):
         raise TypeError("Durable Dink observation archive required")
     receipt,images=archive.read(receipt_key)
+    if receipt.metadata.get("extra",{}).get("loot_capture_version")!=2:
+        return {"status":"needs_review","reason":"legacy observation requires independent manual proof","awards":{}}
     if not images or getattr(evidence,"evidence_ref",None)!=receipt.archive_ref:
         return {"status":"needs_review","reason":"verified retained screenshot required","awards":{}}
     try:

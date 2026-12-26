@@ -15,7 +15,7 @@ from contextlib import closing
 from pathlib import Path
 
 from PIL import Image
-from dink_feed_gate import ALLOWED_TYPES, decode_notification, membership_index
+from dink_feed_gate import ALLOWED_TYPES, decode_notification, membership_index, rsn
 from dink_feed_ingress import MAX_IMAGE, MAX_QUEUE_ROWS
 
 log = logging.getLogger("novus.dink.pilot")
@@ -83,6 +83,25 @@ def loot_detail(extra):
             "items_truncated": len(clean) > MAX_ITEMS}
 
 
+def party_diagnostic(extra):
+    # No names, raw source text, account IDs or proof bytes leave this audit.
+    if not isinstance(extra,dict):
+        return "invalid"
+    if extra.get("loot_evidence_invalid") is True:
+        return "invalid"
+    rows=extra.get("reported_party")
+    size=extra.get("reported_team_size")
+    if rows is None:
+        return "missing"
+    try:
+        if (not isinstance(rows,list) or not 1<=len(rows)<=100
+                or len({rsn(v) for v in rows})!=len(rows) or "vecs" not in {rsn(v) for v in rows}
+                or (size is not None and (type(size) is not int or size!=len(rows)))):
+            return "conflicting"
+    except (TypeError,ValueError):
+        return "conflicting"
+    return "reported_unverified"
+
 def inspect_receipts(root, snapshot, *, now=None):
     now = int(time.time()) if now is None else now
     scope = membership_index(snapshot, now=now).get("vecs")
@@ -94,6 +113,7 @@ def inspect_receipts(root, snapshot, *, now=None):
         if db.execute("SELECT wom_id FROM tokens WHERE wom_id=?", (scope,)).fetchone() != (scope,):
             raise ValueError("Authorized pilot enrollment unavailable")
     counts, screenshots = Counter(), Counter()
+    parties, capture_versions=Counter(),Counter()
     total = foreign = held = 0
     recent = deque(maxlen=MAX_DETAIL)
     with closing(read_only(root, "dink_feed_observations.sqlite3")) as db:
@@ -125,20 +145,29 @@ def inspect_receipts(root, snapshot, *, now=None):
                 screenshots[kind] += 1
             if kind != "LOOT":
                 continue
-            detail = loot_detail(data.get("extra"))
-            recent.append((row_id, received, size, detail))
+            extra=data.get("extra")
+            detail = loot_detail(extra)
+            party=party_diagnostic(extra)
+            provenance="strict_v2" if isinstance(extra,dict) and type(extra.get("loot_capture_version")) is int and extra["loot_capture_version"]==2 else "legacy_unverified"
+            parties[party]+=1
+            capture_versions[provenance]+=1
+            recent.append((row_id, received, size, detail,party,provenance))
         output = []
-        for row_id, received, size, detail in recent:
+        for row_id, received, size, detail,party,provenance in recent:
             image_ok = False
             if type(size) is int and 0 < size <= MAX_IMAGE:
                 row = db.execute("SELECT screenshot FROM observations WHERE id=?", (row_id,)).fetchone()
                 image_ok = bool(row and validate_image(row[0]))
             output.append({"received_at": received, "screenshot_verified": image_ok,
-                           "loot_fields_valid": detail is not None, "reported": detail})
+                           "loot_fields_valid": detail is not None, "reported": detail,
+                           "party_metadata":party,"capture_provenance":provenance,
+                           "independent_party_verified":False,"game_event_verified":False})
     return {"scoped_observations": sum(counts.values()), "type_counts": dict(sorted(counts.items())),
             "foreign_observations_omitted": foreign, "unclassified_records": held,
             "screenshots_present_by_type": dict(sorted(screenshots.items())),
             "loot_receipts": counts["LOOT"], "recent_loot": output,
+            "party_metadata_counts":dict(sorted(parties.items())),
+            "capture_provenance_counts":dict(sorted(capture_versions.items())),
             "details_truncated": counts["LOOT"] > len(output),
             "scope": "authorized_vecs_pilot", "diagnostic_only": True,
             "cp_writes": 0, "proof_exported": False}

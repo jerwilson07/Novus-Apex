@@ -64,6 +64,24 @@ class DinkImportTests(unittest.TestCase):
         self.assertEqual(queued["awards"],{11:150,12:150})
         self.assertEqual(ledger.totals(11)["points"],0)
 
+    def test_legacy_capture_retained_but_never_enters_automated_drop_queue(self):
+        import json,sqlite3
+        self.record()
+        # Simulate a pre-strict observation (the pilot never rewrites old rows).
+        with sqlite3.connect(self.queue.path) as db:
+            doc=json.loads(db.execute("SELECT metadata FROM observations").fetchone()[0])
+            doc["extra"].pop("loot_capture_version")
+            db.execute("UPDATE observations SET metadata=?",(json.dumps(doc),))
+        result=self.importer.poll_once(self.load)
+        receipt,images=self.importer.read(result["receipt_key"])
+        self.assertTrue(images)
+        self.assertTrue(receipt.metadata["extra"]["loot_evidence_invalid"])
+        ledger=ReviewLedger(self.root/"ledger.sqlite3")
+        result=queue_attested_observation(self.importer,ledger,receipt.receipt_key,20997,None,snapshot())
+        self.assertEqual(result["status"],"needs_review")
+        self.assertEqual(result["awards"],{})
+        self.assertEqual(ledger.totals(11)["points"],0)
+
     def test_receipt_and_cursor_rollback_on_failed_archive_write(self):
         import sqlite3
         self.record()

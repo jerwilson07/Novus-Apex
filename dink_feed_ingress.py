@@ -226,6 +226,10 @@ class ObservationQueue:
     def record(self, event, extra, screenshot, *, now=None):
         now = int(time.time()) if now is None else now
         metadata = dict(event, extra=clean_extra(extra))
+        if event.get("type")=="LOOT":
+            metadata["extra"]["loot_capture_version"]=2
+            if not metadata["extra"].get("items"):
+                metadata["extra"]["loot_evidence_invalid"]=True
         if event.get("type")=="CHAT":
             from dink_feed_gate import radiant_chat
             if not radiant_chat(extra):

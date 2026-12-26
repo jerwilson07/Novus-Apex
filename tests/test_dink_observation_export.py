@@ -49,6 +49,8 @@ class ExportTests(unittest.TestCase):
         self.assertNotIn("client-supplied-name",str(result))
         page=response_fields(dict(result,nonce=req["nonce"],issued_at=1003),req,now=1003)
         self.assertEqual(page.screenshot,png())
+        self.assertEqual(page.metadata["extra"]["loot_capture_version"],2)
+        self.assertNotIn("loot_evidence_invalid",page.metadata["extra"])
         self.assertEqual(page.metadata["extra"]["reported_price"] if "reported_price" in page.metadata["extra"] else
                          page.metadata["extra"]["items"][0]["reported_price"],123)
         again=read_page(self.queue,request(cursor=3,stream=page.stream_id,now=1003),scope_wom_id=1)
@@ -87,6 +89,8 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(page.screenshot,rows[1][4])
         self.assertEqual(page.metadata["status"],"membership_matched_unverified_origin")
         self.assertEqual(page.metadata["extra"]["items"],[{"id":20997,"quantity":1,"reported_price":123}])
+        self.assertTrue(page.metadata["extra"]["loot_evidence_invalid"])
+        self.assertNotIn("loot_capture_version",page.metadata["extra"])
         self.assertNotIn("private-correlation",str(page.metadata))
         self.assertNotIn("client-supplied-name",str(page.metadata))
         with closing(sqlite3.connect(path)) as db:

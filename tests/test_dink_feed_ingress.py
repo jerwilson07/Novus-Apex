@@ -124,6 +124,7 @@ class IngressTests(AioHTTPTestCase):
         self.assertEqual(rows[0]["reported_party"],["active","guest","other"])
         self.assertEqual(rows[0]["reported_team_size"],3)
         self.assertNotIn("loot_evidence_invalid",rows[0])
+        self.assertEqual(rows[0]["loot_capture_version"],2)
         self.assertEqual(rows[1]["reported_team_size"],2)
         self.assertTrue(rows[1]["loot_evidence_invalid"])
         self.assertNotIn("private",str(rows))

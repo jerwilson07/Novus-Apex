@@ -85,7 +85,12 @@ def export_metadata(metadata,scope):
     if not isinstance(extra,dict):
         raise ValueError("Malformed observation")
     clean={}
-    invalid=extra.get("loot_evidence_invalid") is True
+    current_capture=type(extra.get("loot_capture_version")) is int and extra["loot_capture_version"]==2
+    if current_capture:
+        clean["loot_capture_version"]=2
+    # Legacy captures could silently drop malformed item or party fields.
+    # Retain their screenshots and metadata, but require fresh manual proof.
+    invalid=not current_capture or extra.get("loot_evidence_invalid") is True
     source=extra.get("source")
     if isinstance(source,str) and 1<=len(source)<=120 and not any(ord(c)<32 or ord(c)==127 for c in source):
         clean["source"]=source
