@@ -94,7 +94,10 @@ job executes a batch or rank change.
 * Rank maintenance is an additional opt-in
   `CP_MIGRATION_RANK_EXECUTION_ENABLED=true`. It requires the approved policy
   to enable promotion, and every actual role write requires freshly authenticated
-  exclusive Apex rank ownership from Sync. Leave the legacy owner unchanged
+  exclusive Apex active-rank progression ownership from Sync. Confirmed genuine
+  departures remain Sync's clan-membership safety revocation (all nine tenure
+  roles); Apex rechecks full-member eligibility and observed rank roles at the
+  last member fetch and holds on drift. Leave the legacy owner unchanged
   until final release approval.
 * `/migrationexecute preview`: the actual post-batch lifetime ledger and fresh
   Sync rank/tenure evidence generate a private JSON plan. It includes no role

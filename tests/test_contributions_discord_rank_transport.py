@@ -54,6 +54,30 @@ class TransportTests(IsolatedAsyncioTestCase):
                          [("add",self.ids["duellist"]),("remove",self.ids["squire"])])
         self.assertTrue(all(kw["atomic"] for _,_,kw in self.guild.calls))
         self.assertTrue({MEMBER_ROLE_ID,VERIFIED_ROLE_ID,901}<=self.guild.member_roles)
+    async def test_confirmed_departure_or_rank_drift_blocks_write(self):
+        from novus_roles import TRIAL_MEMBER_ROLE_ID,CLAN_FRIEND_ROLE_ID
+        from unittest.mock import patch
+        self.owned=True
+        original=self.guild.fetch_member
+        for remove,add in ((MEMBER_ROLE_ID,None),(VERIFIED_ROLE_ID,None),
+                           (None,TRIAL_MEMBER_ROLE_ID),(None,CLAN_FRIEND_ROLE_ID),
+                           (self.ids["squire"],self.ids["expert"])):
+            with self.subTest(remove=remove,add=add):
+                self.guild.member_roles={MEMBER_ROLE_ID,VERIFIED_ROLE_ID,self.ids["squire"]}
+                reads=0
+                async def changed(did):
+                    nonlocal reads
+                    if did==10:
+                        reads+=1
+                        if reads==2:
+                            if remove is not None:self.guild.member_roles.discard(remove)
+                            if add is not None:self.guild.member_roles.add(add)
+                    return await original(did)
+                with patch.object(self.guild,"fetch_member",side_effect=changed):
+                    with self.assertRaisesRegex(PermissionError,"changed before write"):
+                        await self.transport.add(10,self.ids["duellist"],"fixture")
+                self.assertFalse(self.guild.calls)
+
     async def test_hierarchy_and_permission_drift(self):
         self.owned=True
         self.guild.roles[0].position=101

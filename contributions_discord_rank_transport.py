@@ -64,8 +64,8 @@ class DiscordRankTransport:
     async def _write(self,did,rid,reason,add):
         if rid not in self.by_id:
             raise PermissionError("Only pinned tenure roles may be modified")
-        # The future authenticated handoff source must establish that Sync is no
-        # longer writing rank roles. A local setting or absent source is not proof.
+        # Sync owns confirmed departure revocation even after progression handoff.
+        # Authenticated authority must establish that legacy progression is disabled.
         if await asyncio.wait_for(self.confirm_authority(),timeout=10) is not True:
             raise PermissionError("Exclusive Apex rank ownership not verified")
         roles=await self._catalogue()
@@ -75,6 +75,11 @@ class DiscordRankTransport:
                 or obs["role_ids"]&{TRIAL_MEMBER_ROLE_ID,CLAN_FRIEND_ROLE_ID}):
             raise PermissionError("Verified full member required")
         member=await self._member(did)
+        current_roles={r.id for r in member.roles}
+        if (member.bot or not {MEMBER_ROLE_ID,VERIFIED_ROLE_ID}<=current_roles
+                or current_roles&{TRIAL_MEMBER_ROLE_ID,CLAN_FRIEND_ROLE_ID}
+                or current_roles&self.by_id.keys()!=obs["role_ids"]&self.by_id.keys()):
+            raise PermissionError("Membership or tenure roles changed before write")
         # Narrow single-role REST operations; never replace the whole role list.
         fn=member.add_roles if add else member.remove_roles
         await asyncio.wait_for(fn(roles[rid],reason=reason,atomic=True),timeout=12)
