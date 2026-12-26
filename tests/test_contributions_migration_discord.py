@@ -75,5 +75,33 @@ class MigrationDiscordTests(IsolatedAsyncioTestCase):
         self.assertFalse(install(tree,{}))
         self.assertTrue(install(tree,self.env))
         group=tree.get_command("migrationreview",guild=discord.Object(id=GUILD_ID))
-        self.assertEqual({c.name for c in group.commands},{"staff","council"})
+        self.assertEqual({c.name for c in group.commands},{"staff","council","check"})
         self.assertIsNone(tree.get_command("migrationreview"))
+
+    async def test_check_partial_then_complete_without_manual_json_edit(self):
+        first=await self.review.staff(self.guild.interaction(10),self.fx.manifest,"all-except-own","REVIEW")
+        partial=await self.review.check(self.guild.interaction(90),self.fx.manifest,[first])
+        self.assertEqual(partial["covered"],16)
+        self.assertEqual(partial["missing"],sorted(r["event_key"] for r in self.fx.recs if r["discord_id"]==10))
+        second=await self.review.staff(self.guild.interaction(91),self.fx.manifest,partial["missing"],"REVIEW")
+        complete=await self.review.check(self.guild.interaction(90),self.fx.manifest,[[first],second])
+        self.assertEqual(complete["covered"],32)
+        self.assertEqual(complete["missing"],[])
+        self.assertEqual(complete["reviews"],[first,second])
+        await self.review.council(self.guild.interaction(90),self.fx.manifest,complete["reviews"],"defer-all-held","AUTHORIZE")
+        self.fx.assert_baseline()
+
+    async def test_check_rejects_overlap_tamper_or_lost_staff_access(self):
+        first=await self.review.staff(self.guild.interaction(91),self.fx.manifest,"all-except-own","REVIEW")
+        with self.assertRaises(PermissionError):
+            await self.review.check(self.guild.interaction(90),self.fx.manifest,[first,first])
+        tampered=copy.deepcopy(first)
+        tampered["payload"]["body"]["receipt_keys"].pop()
+        with self.assertRaises(PermissionError):
+            await self.review.check(self.guild.interaction(90),self.fx.manifest,[tampered])
+        with self.assertRaises(PermissionError):
+            await self.review.check(self.guild.interaction(20),self.fx.manifest,[first])
+        self.guild.roles[91]=set()
+        with self.assertRaises(PermissionError):
+            await self.review.check(self.guild.interaction(90),self.fx.manifest,[first])
+        self.fx.assert_baseline()

@@ -112,18 +112,15 @@ async def _roles_for(guild,ids):
             return did,await _fresh_roles(guild,did)
     return dict(await asyncio.gather(*(one(did) for did in ids)))
 
-async def issue_council_approval(interaction,manifest,approved_policy,*,cutoff,staff_reviews,
-                                 deferred_placement_ids,key,now=None):
-    """Requires actual distinct, signed staff receipt selections, not a map
-    of reviewer IDs supplied by the Council user. No awards are made here."""
-    now=_now(now)
-    guild,actor=await _actor(interaction,COUNCIL_IDS)
+async def review_coverage(guild,manifest,approved_policy,*,cutoff,staff_reviews,key,actor,now=None):
+    """Validate exact signed staff scopes, even when coverage is incomplete."""
+    checked_at=_now(now)
     owners=_reviewed(manifest)
     reviewers={}
     if not isinstance(staff_reviews,list) or not 1<=len(staff_reviews)<=5000:
         raise ValueError("Signed staff reviews required")
     for ticket in staff_reviews:
-        b=_open(ticket,"staff_review",key,now,REVIEW_TTL)
+        b=_open(ticket,"staff_review",key,checked_at,REVIEW_TTL)
         if (b["fingerprint"]!=manifest["fingerprint"] or b["policy_digest"]!=digest(approved_policy)
                 or b["cutoff"]!=cutoff):
             raise ValueError("Staff review refers to another migration")
@@ -131,18 +128,32 @@ async def issue_council_approval(interaction,manifest,approved_policy,*,cutoff,s
             if k in reviewers or k not in owners or owners[k]==b["reviewer"]:
                 raise PermissionError("Overlapping, unknown or self-reviewed receipt")
             reviewers[k]=b["reviewer"]
-    if set(reviewers)!=set(owners):
-        raise ValueError("Every reviewed receipt requires independent staff approval")
     roles=await _roles_for(guild,set(reviewers.values())|{actor})
     staff={did for did,r in roles.items() if r&STAFF_IDS}
     council={did for did,r in roles.items() if r&COUNCIL_IDS}
+    if not set(reviewers.values())<=staff or actor not in council or actor not in staff:
+        raise PermissionError("Current independent staff and Council roles required")
+    # Recheck expiry after fetching live roles, including partial coverage.
+    for ticket in staff_reviews:
+        _open(ticket,"staff_review",key,_now(now),REVIEW_TTL)
+    return reviewers,sorted(set(owners)-set(reviewers)),staff,council
+
+async def issue_council_approval(interaction,manifest,approved_policy,*,cutoff,staff_reviews,
+                                 deferred_placement_ids,key,now=None):
+    """Requires actual signed staff receipt selections, not a caller-supplied
+    reviewer map. No awards are made here."""
+    guild,actor=await _actor(interaction,COUNCIL_IDS)
+    reviewers,missing,staff,council=await review_coverage(guild,manifest,approved_policy,
+        cutoff=cutoff,staff_reviews=staff_reviews,key=key,actor=actor,now=now)
+    if missing:
+        raise ValueError("Every reviewed receipt requires independent staff approval")
     approval={"fingerprint":manifest["fingerprint"],"policy_digest":digest(approved_policy),
               "policy_version":approved_policy["version"],"cutoff":cutoff,
               "approval_ref":f"discord:{interaction.id}:{digest(staff_reviews)}",
               "council_actor":actor,"reviewers":reviewers,
               "deferred_placement_ids":deferred_placement_ids}
     _approval(manifest,approval,approved_policy,staff,council)
-    return _seal("council_approval",approval,key,now)
+    return _seal("council_approval",approval,key,_now(now))
 
 async def apply_authorized(ledger,guild,manifest,approved_policy,*,ticket,key,load_fresh_evidence,now=None):
     """Future private release adapter; not invoked from any registered command.

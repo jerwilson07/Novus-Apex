@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from contributions_policy import GUILD_ID, stamp
 from contributions_migration_executor import digest
 from contributions_migration_authorization import (
-    _actor, _reviewed, _canonical, issue_staff_review, issue_council_approval,
+    _actor, _reviewed, _canonical, issue_staff_review, issue_council_approval, review_coverage,
 )
 from novus_roles import STAFF_IDS, COUNCIL_IDS
 
@@ -26,6 +26,24 @@ def parse_json(raw):
             out[key]=value
         return out
     return json.loads(raw,object_pairs_hook=unique,parse_constant=lambda _: (_ for _ in ()).throw(ValueError("Nonfinite JSON")))
+
+
+def combine_review_files(documents):
+    """Accept original individual signed files or previously combined arrays."""
+    if not isinstance(documents,list) or not 1<=len(documents)<=3:
+        raise ValueError("Select one to three review files")
+    reviews=[]
+    for document in documents:
+        if isinstance(document,dict):
+            reviews.append(document)
+        elif isinstance(document,list) and document and all(isinstance(v,dict) for v in document):
+            reviews.extend(document)
+        else:
+            raise ValueError("Signed staff review objects required")
+    if not 1<=len(reviews)<=5000:
+        raise ValueError("Invalid review count")
+    _canonical(reviews)  # combined attachment must meet the existing size bound
+    return reviews
 
 def configuration(env):
     if env.get("CP_MIGRATION_REVIEW_ENABLED")!="true":
@@ -80,6 +98,14 @@ class MigrationReview:
             raise ValueError("Explicit receipt scope required")
         return await issue_staff_review(interaction,manifest,self.policy,cutoff=self.cutoff,
                     receipt_keys=keys,key=self.key)
+
+    async def check(self,interaction,manifest,documents):
+        guild,actor=await _actor(interaction,COUNCIL_IDS)
+        self.validate(manifest)
+        reviews=combine_review_files(documents)
+        covered,missing,_,_=await review_coverage(guild,manifest,self.policy,cutoff=self.cutoff,
+                    staff_reviews=reviews,key=self.key,actor=actor)
+        return {"covered":len(covered),"missing":missing,"reviews":reviews}
 
     async def council(self,interaction,manifest,reviews,deferred,confirmation):
         if confirmation!="AUTHORIZE":
@@ -141,9 +167,35 @@ def install(tree,env):
         try:
             await _actor(interaction,COUNCIL_IDS)
             doc=await read_attachment(manifest)
-            signed=await read_attachment(reviews)
+            signed=combine_review_files([await read_attachment(reviews)])
             ticket=await service.council(interaction,doc,signed,deferred,confirmation)
             await send(interaction,ticket,"council-approval.json")
+        except Exception:
+            await failure(interaction)
+
+
+    @group.command(name="check",description="Check staff receipt coverage and prepare the next review file")
+    @app_commands.describe(manifest="Private Council review JSON",review="Signed staff review or combined JSON",
+        second="Optional additional signed staff review",third="Optional additional signed staff review")
+    async def check(interaction:discord.Interaction,manifest:discord.Attachment,review:discord.Attachment,
+                    second:discord.Attachment=None,third:discord.Attachment=None):
+        await interaction.response.defer(ephemeral=True,thinking=True)
+        try:
+            await _actor(interaction,COUNCIL_IDS)
+            doc=await read_attachment(manifest)
+            documents=[await read_attachment(v) for v in (review,second,third) if v is not None]
+            result=await service.check(interaction,doc,documents)
+            missing=result["missing"]
+            message=f'Independent staff review coverage: {result["covered"]}/{result["covered"]+len(missing)} receipts.'
+            if missing:
+                message+=" Give the missing selection to an eligible independent reviewer via /migrationreview staff."
+                data,name=missing,"missing-receipt-selection.json"
+            else:
+                message+=" Complete coverage. Use the combined file for /migrationreview council if you approve this exact plan."
+                data,name=result["reviews"],"combined-staff-reviews.json"
+            await interaction.followup.send(message+" No CP or roles changed.",
+                file=discord.File(io.BytesIO(_canonical(data)),filename=name),ephemeral=True,
+                allowed_mentions=discord.AllowedMentions.none())
         except Exception:
             await failure(interaction)
 
