@@ -13,8 +13,8 @@ TITLE="NOVUS | Ranking System Update"
 
 def text_for(name,guide,policy,*,preview=False):
     """Supplement the original installation steps, rather than replace them."""
-    tail=f"\n\n**Rank progression:** Use /rank. For points, eligibility and complete rules, see <#{guide}>."
-    if preview:tail=f"\n\n**January 1:** CP gains, retroactive credit and new submissions begin at launch. See the planned rules in <#{guide}>, and use /rank from launch."
+    tail=f"\n\n**Rank progression:** Use /rank. For points, eligibility and complete rules, open **Explore Novus → Ranking System** in <#{guide}>."
+    if preview:tail=f"\n\n**January 1:** CP gains, retroactive credit and new submissions begin at launch. Open **Explore Novus → Ranking System** in <#{guide}>, and use /rank from launch."
     if name==THREADS[0]:
         drop=policy["drop"]
         return ("Continue using the Dink installation and notification settings in the original posts above. "
@@ -41,7 +41,7 @@ def text_for(name,guide,policy,*,preview=False):
     raise GuidePublicationError("Unknown plugin thread")
 
 def forum_name(name):
-    return name.rsplit("|",1)[-1].strip().casefold()=="plugin-setup"
+    return name.strip().casefold().endswith("plugin-setup")
 
 async def publish_plugins(bot,env,guide_id):
     import discord
@@ -51,7 +51,7 @@ async def publish_plugins(bot,env,guide_id):
     channels=await guild.fetch_channels()
     forums=[c for c in channels if isinstance(c,discord.ForumChannel) and forum_name(c.name)]
     guide=await guild.fetch_channel(guide_id)
-    if len(forums)!=1 or not isinstance(guide,discord.Thread) or guide.parent_id!=DROP_CHANNEL_ID or guide.name!=THREAD_NAME:raise GuidePublicationError("Plugin forum or ranking guide ambiguous")
+    if len(forums)!=1 or not isinstance(guide,discord.TextChannel) or guide.guild.id!=GUILD_ID or guide.id!=1537889319220551753 or "join-novus" not in guide.name.casefold():raise GuidePublicationError("Plugin forum or ranking guide ambiguous")
     forum=forums[0]
     # Fetch active and archived forum posts; never create replacement threads.
     candidates={t.id:t for t in await guild.active_threads() if t.parent_id==forum.id and t.name in THREADS}
