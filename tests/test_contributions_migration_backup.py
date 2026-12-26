@@ -6,7 +6,7 @@ from contextlib import closing
 from datetime import datetime,timezone
 from pathlib import Path
 from unittest.mock import patch
-from contributions_migration_backup import capture_checkpoint,sha256,FILES
+from contributions_migration_backup import capture_checkpoint,sha256,FILES,verify_retrieved_checkpoint
 from contributions_review_ledger import ReviewLedger
 from contributions_manual_achievement import AchievementClaims
 
@@ -72,3 +72,35 @@ class MigrationCheckpointTests(unittest.TestCase):
             with self.assertRaises(OSError):
                 capture_checkpoint(self.root,"a"*64)
         self.assertEqual(sha256(saved/FILES[0]),existing["files"][FILES[0]]["sha256"])
+
+    def test_retrieved_copy_verification_isolated_and_not_an_attestation(self):
+        import shutil
+        self.add_credit("fixture:before",30)
+        receipt=capture_checkpoint(self.root,"a"*64)
+        source=self.data/"migration-checkpoints"/receipt["checkpoint_id"]
+        downloaded=self.root/"retrieved"
+        shutil.copytree(source,downloaded)
+        self.add_credit("fixture:after",100)
+        result=verify_retrieved_checkpoint(downloaded,"a"*64)
+        self.assertTrue(result["isolated_restore_verified"])
+        self.assertFalse(result["storage_provenance_verified"])
+        self.assertFalse(result["role_snapshot_verified"])
+        self.assertEqual(result["files_verified"],2)
+        self.assertEqual(self.ledger.totals(10)["points"],130)
+        self.assertEqual(sha256(downloaded/FILES[0]),receipt["files"][FILES[0]]["sha256"])
+        with self.assertRaises(ValueError):
+            verify_retrieved_checkpoint(downloaded,"b"*64)
+        path=downloaded/FILES[0]
+        raw=path.read_bytes()
+        path.write_bytes(raw[:-1]+bytes([raw[-1]^1]))
+        with self.assertRaisesRegex(ValueError,"hash mismatch"):
+            verify_retrieved_checkpoint(downloaded,"a"*64)
+        path.write_bytes(raw)
+        (downloaded/"unexpected").write_text("fixture")
+        with self.assertRaisesRegex(ValueError,"inventory"):
+            verify_retrieved_checkpoint(downloaded,"a"*64)
+        (downloaded/"unexpected").unlink()
+        path.unlink()
+        path.symlink_to(source/FILES[0])
+        with self.assertRaises(ValueError):
+            verify_retrieved_checkpoint(downloaded,"a"*64)
