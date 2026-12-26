@@ -12,6 +12,7 @@ from contributions_recovery_bundle import (
     GUILD_ID, GROUP_ID, ROLE_IDS, ROLE_NAMES,
 )
 from contributions_recovery_exchange import attach_routes, exchange, PATH, read_receipt, stream_to_file
+from contributions_recovery_receipts import load_pair
 import hashlib
 
 SCOPE="a"*64
@@ -147,9 +148,26 @@ class ExchangeTests(unittest.IsolatedAsyncioTestCase):
                     first=await exchange((SCOPE,TOKEN,KEY),apex,ap,url=url,require_mount=False)
                     second=await exchange((SCOPE,TOKEN,KEY),apex,ap,url=url,require_mount=False)
                     self.assertEqual(first,second)
+                    pair=load_pair(apex,SCOPE,KEY,require_mount=False)
+                    self.assertEqual(pair["apex"],first["apex"])
+                    self.assertEqual(pair["sync"],first["sync"])
+                    with self.assertRaises(ValueError):
+                        load_pair(apex,SCOPE,b"z"*32,require_mount=False)
+                    receipt_file=directory(apex,"outgoing",require_mount=False)/("pair-"+SCOPE+".json")
+                    original=receipt_file.read_bytes()
+                    receipt_file.write_bytes(original.replace(b'"schema":1',b'"schema":2'))
+                    with self.assertRaises(ValueError):
+                        load_pair(apex,SCOPE,KEY,require_mount=False)
+                    receipt_file.write_bytes(original)
                     self.assertEqual(calls,[1])
                     self.assertEqual(first["apex"]["sqlite_verified"],2)
                     self.assertEqual(first["sync"]["role_snapshot_sha256"],role_snapshot()["sha256"])
                     self.assertTrue(target_for(directory(sync,"incoming",require_mount=False),"apex",SCOPE).is_file())
-                    self.assertTrue(target_for(directory(apex,"incoming",require_mount=False),"sync",SCOPE).is_file())
+                    retained=target_for(directory(apex,"incoming",require_mount=False),"sync",SCOPE)
+                    self.assertTrue(retained.is_file())
+                    with retained.open("ab") as f:
+                        f.write(b"x")
+                    with self.assertRaises(ValueError):
+                        load_pair(apex,SCOPE,KEY,require_mount=False)
             finally:db.close()
+

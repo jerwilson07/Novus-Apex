@@ -168,6 +168,12 @@ async def exchange(config,root,sources,*,url=URL,require_mount=True):
                 staged=Path(temp)/"received.nrb"
                 await stream_to_file(response.content,staged,length,allow_unknown=True)
                 sync_receipt=await asyncio.to_thread(retain,staged,incoming,key,"sync",scope)
+    from contributions_recovery_receipts import persist_pair
+    pair=await asyncio.to_thread(persist_pair,root,scope,key,receipt,sync_receipt,
+                                 require_mount=require_mount)
+    announce("pair_receipt_retained",{"scope":scope,"verified_at":pair["verified_at"],
+             "apex_sha256":receipt["sha256"],"sync_sha256":sync_receipt["sha256"],
+             "role_snapshot_sha256":sync_receipt["role_snapshot_sha256"]})
     announce("apex_off_volume_restore_confirmed",receipt)
     announce("sync_off_volume_restore_verified_on_apex",sync_receipt)
     return {"apex":receipt,"sync":sync_receipt}
@@ -196,3 +202,4 @@ async def run_apex(bot,env):
             log.warning("NOVUS reciprocal recovery deferred attempt=%d reason=%s",attempt,safe_reason(exc))
             if attempt<6:
                 await asyncio.sleep(300)
+
