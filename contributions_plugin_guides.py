@@ -1,12 +1,12 @@
 """Retire only Apex's redundant ranking addenda in the existing setup forum.
 
 Original user-authored instructions, links, screenshots and thread history
-remain untouched. Ranking rules live in #clan-points; do not repost addenda.
+remain untouched. Ranking rules live in #novus-points-system; do not repost addenda.
 """
 import logging
 from novus_channels import GUILD_ID
 from novus_roles import COUNCIL_IDS
-from contributions_member_guide import GuidePublicationError,JOIN_CHANNEL_ID,GUIDE_TOPIC
+from contributions_member_guide import GuidePublicationError,JOIN_CHANNEL_ID,guide_channel_matches
 
 THREADS=("Dink Plugin Setup","RuneProfile Plugin Setup","WOM Plugin Setup")
 TITLE="NOVUS | Ranking System Update"
@@ -26,7 +26,7 @@ async def publish_plugins(bot,env,guide_id):
     forums=[c for c in guild.channels if isinstance(c,discord.ForumChannel) and forum_name(c.name)]
     guide=guild.get_channel(guide_id)
     guide_valid=(isinstance(guide,discord.TextChannel) and guide.guild.id==GUILD_ID
-        and ((guide.id==JOIN_CHANNEL_ID and "join-novus" in guide.name.casefold()) or (guide.topic==GUIDE_TOPIC and guide.name.endswith("clan-points"))))
+        and ((guide.id==JOIN_CHANNEL_ID and "join-novus" in guide.name.casefold()) or guide_channel_matches(guide)))
     if len(forums)!=1 or not guide_valid:raise GuidePublicationError("Plugin forum or ranking guide ambiguous")
     forum=forums[0]
     # Fetch active and archived forum posts; never create replacement threads.

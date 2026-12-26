@@ -1,4 +1,4 @@
-"""Staged CP review UI. No registration, posting or awarding on import.
+"""Staged NP review UI. No registration, posting or awarding on import.
 
 The runtime adapter must bind bot-owned messages to durable ledger records and
 revalidate staff, evidence, membership, policy and revision at decision time.
@@ -11,7 +11,7 @@ from novus_brand_palette import BLUE
 from novus_emojis import NOVUS_CHECK
 from novus_roles import STAFF_IDS
 
-POINTS_FIELD = "Clan Points"
+POINTS_FIELD = "Novus Points"
 
 def review_card(original, awards, *, reviewer_name=None, reviewed_at=None,
                 reviewer_avatar_url=None, drop_value_gp=None, fixed_reward=False):
@@ -22,7 +22,7 @@ def review_card(original, awards, *, reviewer_name=None, reviewed_at=None,
     card = original.copy()
     card.colour = discord.Colour(BLUE)
     for i in range(len(card.fields)-1, -1, -1):
-        if card.fields[i].name == POINTS_FIELD:
+        if card.fields[i].name in (POINTS_FIELD,"Clan Points"):
             card.remove_field(i)
     if type(fixed_reward) is not bool or (drop_value_gp is not None
             and (type(drop_value_gp) is not int or drop_value_gp < 0 or fixed_reward)):
@@ -30,17 +30,17 @@ def review_card(original, awards, *, reviewer_name=None, reviewed_at=None,
     total = sum(awards.values())
     drop_value = "Fixed reward" if fixed_reward else (
         f"{drop_value_gp:,} gp" if drop_value_gp is not None else "Not provided")
-    lines = [f"**Drop value:** {drop_value} ({total:,} CP)"]
+    lines = [f"**Drop value:** {drop_value} ({total:,} NP)"]
     if len(set(awards.values())) == 1:
         points = next(iter(awards.values()))
-        lines.append(f"**Split points:** {points:,} CP" + (" each" if len(awards) > 1 else ""))
+        lines.append(f"**Split points:** {points:,} NP" + (" each" if len(awards) > 1 else ""))
         recipients = " ".join(f"<@{did}>" for did in sorted(awards))
     else:
-        lines.append("**Split points:** " + " / ".join(f"{p:,}" for p in sorted(set(awards.values()), reverse=True)) + " CP")
-        recipients = "\n".join(f"<@{did}> · {points:,} CP" for did, points in sorted(awards.items()))
+        lines.append("**Split points:** " + " / ".join(f"{p:,}" for p in sorted(set(awards.values()), reverse=True)) + " NP")
+        recipients = "\n".join(f"<@{did}> · {points:,} NP" for did, points in sorted(awards.items()))
     # Start from the stored original drop embed on every render, not an
     # already-decorated review card. Keep the original author, thumbnail,
-    # evidence image and body; no redundant Clan Points field or heading.
+    # evidence image and body; no redundant Novus Points field or heading.
     summary = "\n".join(lines) + "\n\n" + recipients
     card.description = (card.description + "\n\n" if card.description else "") + summary
     if len(card.description) > 4096:
@@ -141,7 +141,7 @@ class DropReviewView(discord.ui.View):
 
 def denial_dm(reason):
     reason = text(reason, 500, "denial reason")
-    return "Your Novus drop submission was denied. No Clan Points were awarded.\n\nReason: " + reason
+    return "Your Novus drop submission was denied. No Novus Points were awarded.\n\nReason: " + reason
 
 async def render_approved(message, original, awards, *, reviewer_name, reviewed_at, committed_state,
                           reviewer_avatar_url=None, drop_value_gp=None, fixed_reward=False):

@@ -77,8 +77,8 @@ class VecsRankPilotTests(unittest.TestCase):
         ledger=FixtureLedger()
         try:
             result=simulate(snapshot,did,ledger,now=now,avatar_url="https://example.invalid/avatar.png")
-            self.assertEqual(result["actual_ledger"]["Clan Points"],"**0 CP**")
-            self.assertEqual(result["simulation_only_1650_cp"]["Clan Points"],"**1,650 CP**")
+            self.assertEqual(result["actual_ledger"]["Novus Points"],"**0 NP**")
+            self.assertEqual(result["simulation_only_1650_cp"]["Novus Points"],"**1,650 NP**")
             self.assertTrue(result["avatar_included"])
             self.assertFalse(result["live_rank_command_registered"])
             self.assertEqual(ledger.db.execute("SELECT COUNT(*) FROM reviewed_points").fetchone()[0],0)

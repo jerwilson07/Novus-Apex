@@ -31,8 +31,8 @@ class DiscordAdapterTests(unittest.IsolatedAsyncioTestCase):
     async def test_approval_restores_valuation_and_removes_controls(self):
         self.assertTrue(await self.adapter.approve_card(self.job))
         args=self.message.edit.await_args.kwargs
-        self.assertIn("200,000,000 gp (200 CP)",args["embed"].description)
-        self.assertIn("100 CP each",args["embed"].description)
+        self.assertIn("200,000,000 gp (200 NP)",args["embed"].description)
+        self.assertIn("100 NP each",args["embed"].description)
         self.assertEqual(args["embed"].image.url,"attachment://proof.png")
         self.assertTrue(args["embed"].footer.text.startswith("Approved by @Reviewer"))
         self.assertIsNone(args["view"])

@@ -72,8 +72,8 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         fields={f.name:f.value for f in rank_embed(trial).fields}
         self.assertIn(rank_label("duellist"),fields["Next Rank • Full Membership"])
         self.assertIn("250/300",fields["Next Rank • Full Membership"])
-        self.assertIn("50 CP remaining",fields["Next Rank • Full Membership"])
-        self.assertIn("650 CP",fields["Clan Points"])
+        self.assertIn("50 NP remaining",fields["Next Rank • Full Membership"])
+        self.assertIn("650 NP",fields["Novus Points"])
 
     async def test_rank_rejects_foreign_guild_privately(self):
         reports=ContributionReports.__new__(ContributionReports)
