@@ -45,7 +45,7 @@ class VerificationTests(unittest.TestCase):
 
     def dink_receipt(self,image=True):
         metadata={"type":"LOOT","wom_id":1,"rsn":"vecs","status":"membership_matched_unverified_origin",
-                  "extra":{"source":"Chambers of Xeric","items":[{"id":ITEM,"quantity":1}],
+                  "extra":{"loot_capture_version":2,"source":"Chambers of Xeric","items":[{"id":ITEM,"quantity":1}],
                            "reported_party":["guest","trial","vecs"]}}
         page=ObservationPage("a"*32,1,0,1,1,"row",1,NOW,metadata,screenshot().data if image else None)
         return self.dink.accept(page)["receipt_key"]
