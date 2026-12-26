@@ -1,51 +1,26 @@
-"""Refresh ranking-related instructions in the existing plugin setup forum.
-Keep user-authored instructions, links, screenshots and thread history intact.
-Only an Apex-authored policy update is owned and maintained by this module.
+"""Retire only Apex's redundant ranking addenda in the existing setup forum.
+
+Original user-authored instructions, links, screenshots and thread history
+remain untouched. Ranking rules live in #clan-points; do not repost addenda.
 """
 import logging
 from novus_channels import GUILD_ID
 from novus_roles import COUNCIL_IDS
-from novus_brand_palette import CHAMPAGNE
-from contributions_member_guide import GuidePublicationError,DROP_CHANNEL_ID,THREAD_NAME,publication_policy,JOIN_CHANNEL_ID,GUIDE_TOPIC
+from contributions_member_guide import GuidePublicationError,JOIN_CHANNEL_ID,GUIDE_TOPIC
 
 THREADS=("Dink Plugin Setup","RuneProfile Plugin Setup","WOM Plugin Setup")
 TITLE="NOVUS | Ranking System Update"
 
-def text_for(name,guide,policy,*,preview=False):
-    """Supplement the original installation steps, rather than replace them."""
-    destination=f"<#{guide}>" if guide!=JOIN_CHANNEL_ID else f"**Explore Novus → Ranking System** in <#{guide}>"
-    tail=f"\n\n**Rank progression:** Use /rank. For points, eligibility and full rules, see {destination}."+(" Effective January 1." if preview else "")
-    if name==THREADS[0]:
-        drop=policy["drop"]
-        return ("Continue using the Dink installation and notification settings in the original posts above. "
-                "The new ranking system uses verified Dink drop evidence as the preferred source for loot contributions. "
-                "If detection is unavailable, use the manual drop submission workflow. Submit within "
-                f"**{drop['manual_window_days']} days**; keep the original proof and accurate party information.\n\n"
-                f"**Drop credit:** {drop['gp_per_point']:,} GP per CP, maximum {drop['maximum_points_per_person_per_drop']} CP per eligible person per drop. "
-                "Applicable floors, group eligibility and actual party size determine the individual share. FFA does not qualify. "
-                "A notification alone is not a guaranteed award; duplicate or unverified evidence is held for review."+tail)
-    if name==THREADS[1]:
-        return ("Keep the RuneProfile installation and sync steps in the original posts above. "
-                "**RuneProfile is strongly recommended**, not mandatory for ranking. Sync your verified primary account for automatic detection of supported achievements.\n\n"
-                "**No RuneProfile?** Use /rank → Submit Achievement to provide proof for manual review. "
-                "Unsupported or missing detections can also be submitted there. Unverified achievements receive zero CP until confirmed. "
-                "Only the approved one-time achievement list qualifies for retroactive launch credit. "
-                "Cosmetics and retroactive CP do not count toward trial graduation."+tail)
-    if name==THREADS[2]:
-        return ("Keep the WOM installation instructions and account update steps in the original posts above. "
-                "WOM supplies verified roster membership, account identity, raid KC and competition progress.\n\n"
-                "**Link your primary RSN** with /rsn or the green Verify button; contact staff if the link is incorrect. "
-                "Ordinary raid or boss KC is not CP by itself.\n\n"
-                "**Tenure:** A confirmed departure makes tenure inactive. Rejoining within 48 hours restores prior eligible tenure, excluding time outside Novus. "
-                "After 48 hours, tenure starts from your most recent genuine rejoin. Confirmed RSN changes preserve continuity."+tail)
-    raise GuidePublicationError("Unknown plugin thread")
+def owned_update(message,bot_id):
+    return (message.author.id==bot_id and message.webhook_id is None
+            and not message.content and not message.attachments and not message.components
+            and len(message.embeds)==1 and message.embeds[0].title==TITLE)
 
 def forum_name(name):
     return name.replace("｜","|").replace("│","|").replace("┃","|").rsplit("|",1)[-1].strip().casefold()=="plugin-setup"
 
 async def publish_plugins(bot,env,guide_id):
     import discord
-    policy,preview=publication_policy(env)
     guild=bot.get_guild(GUILD_ID)
     if guild is None or guild.me is None:raise GuidePublicationError("Pinned guild unavailable")
     forums=[c for c in guild.channels if isinstance(c,discord.ForumChannel) and forum_name(c.name)]
@@ -74,25 +49,34 @@ async def publish_plugins(bot,env,guide_id):
         # Existing human instructions are the base; only identify our own exact addendum.
         updates=[]
         async for m in thread.history(limit=100):
-            if (m.author.id==bot.user.id and m.webhook_id is None and not m.content
-                    and not m.attachments and not m.components and len(m.embeds)==1 and m.embeds[0].title==TITLE):
+            if m.id!=thread.id and owned_update(m,bot.user.id):
                 updates.append(m)
         if len(updates)>1:raise GuidePublicationError("Duplicate plugin guidance")
         selected.append((thread,updates[0] if updates else None,thread.archived))
-    # All three thread identities and starter messages have been verified first.
+    # Validate every thread and original starter before deleting anything.
+    removed=0
     for thread,existing,archived in selected:
-        embed=discord.Embed(title=TITLE,description=(("**Effective January 1, 2027**\n\n" if preview else "")+text_for(thread.name,guide.id,policy,preview=preview)),color=CHAMPAGNE)
-        if existing and existing.embeds[0].description==embed.description and existing.embeds[0].colour==embed.colour:
+        if existing is None:
             continue
-        if archived:await thread.edit(archived=False,reason="Refresh existing Novus plugin instructions")
+        if archived:
+            await thread.edit(archived=False,reason="Remove redundant Novus ranking addendum")
         try:
-            if existing:
-                message=await existing.edit(embed=embed,allowed_mentions=discord.AllowedMentions.none())
+            # Recheck the exact message immediately prior to deletion; never
+            # delete human messages, old installation steps, or other bot posts.
+            try:
+                current=await thread.fetch_message(existing.id)
+            except discord.NotFound:
+                continue
+            if current.id==thread.id or not owned_update(current,bot.user.id):
+                raise GuidePublicationError("Plugin update changed; preserved")
+            await current.delete()
+            try:
+                await thread.fetch_message(current.id)
+            except discord.NotFound:
+                removed+=1
             else:
-                message=await thread.send(embed=embed,allowed_mentions=discord.AllowedMentions.none(),silent=True)
-            fresh=await thread.fetch_message(message.id)
-            if fresh.author.id!=bot.user.id or len(fresh.embeds)!=1 or fresh.embeds[0].title!=TITLE or fresh.embeds[0].description!=embed.description:
-                raise GuidePublicationError("Plugin guidance readback mismatch")
+                raise GuidePublicationError("Plugin update deletion not verified")
         finally:
-            if archived:await thread.edit(archived=True,reason="Restore original forum archive state")
-    logging.info("Novus plugin ranking updates verified threads=%s",len(selected))
+            if archived:
+                await thread.edit(archived=True,reason="Restore original forum archive state")
+    logging.info("Novus plugin ranking addenda retired verified threads=%s removed=%s",len(selected),removed)
