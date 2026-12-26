@@ -2,6 +2,7 @@
 import asyncio
 import io
 import time
+from datetime import datetime, timezone
 import discord
 from contributions_manual_achievement import ACHIEVEMENTS, AchievementClaims, primary
 from contributions_proof_discord import eligible_roles, read_screenshots
@@ -30,11 +31,15 @@ def display_label(item,label):
     return label.title().replace(" Of "," of ").replace("'S","'s")
 
 class AchievementService:
-    def __init__(self,claims,load_membership,load_automatic=None):
+    def __init__(self,claims,load_membership,load_automatic=None,*,submission_starts_at=None):
         if not isinstance(claims,AchievementClaims) or not callable(load_membership):
             raise TypeError("Explicit private evidence archive required")
         self.claims,self.load_membership=claims,load_membership
         self.load_automatic=load_automatic
+        self.submission_starts_at=submission_starts_at
+
+    def submissions_open(self,now=None):
+        return self.submission_starts_at is None or (now or datetime.now(timezone.utc))>=self.submission_starts_at
 
     async def member(self,interaction,owner):
         if (interaction.guild_id!=GUILD_ID or interaction.guild is None
@@ -63,6 +68,9 @@ class AchievementService:
             staff=any(r.id in STAFF_IDS for r in getattr(interaction.user,'roles',())))
 
     async def picker(self,interaction,owner):
+        if not self.submissions_open():
+            await interaction.response.send_message("Achievement submissions open January 1, 2027.",ephemeral=True)
+            return
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
             snapshot=await self.member(interaction,owner)
@@ -173,6 +181,9 @@ class AchievementRankView(OwnerView):
         super().__init__(service,owner)
         if service is None or not can_submit:
             self.remove_item(self.submit)
+        elif not getattr(service,"submissions_open",lambda:True)():
+            self.submit.disabled=True
+            self.submit.label="Submit Achievement · Jan 1"
         if service is None or not staff:
             self.remove_item(self.review)
         if council_callback is not None:
@@ -231,6 +242,9 @@ class ProofModal(discord.ui.Modal):
             return
         await interaction.response.defer(ephemeral=True,thinking=True)
         try:
+            if not getattr(self.service,"submissions_open",lambda:True)():
+                await interaction.followup.send("Achievement submissions open January 1, 2027.",ephemeral=True)
+                return
             snapshot=await self.service.member(interaction,self.owner)
             wid,rsn=primary(snapshot,self.owner,int(time.time()))
             if self.expected_wid is not None and wid!=self.expected_wid:
