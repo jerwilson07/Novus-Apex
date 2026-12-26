@@ -10,6 +10,7 @@ from contributions_manual_achievement_discord import rank_tools_view
 from contributions_report_commands import configured_report_commands, configured_achievement_service, install_report_commands
 from cp_council_rank_pilot import configured_council_handler, install as install_council
 from novus_brand_palette import CHAMPAGNE
+from novus_roles import COUNCIL_IDS
 
 log=logging.getLogger(__name__)
 
@@ -25,15 +26,18 @@ class PrelaunchRank:
             if interaction.guild_id!=GUILD_ID or interaction.guild is None or interaction.user.bot:
                 raise PermissionError("Novus member required")
             fresh=await asyncio.wait_for(interaction.guild.fetch_member(interaction.user.id),timeout=5)
-            view=rank_tools_view(interaction,self.achievements,council_callback=self.council_callback,
-                member=fresh,can_submit=eligible_roles(fresh) is not None)
+            if (fresh.id==interaction.user.id and not fresh.bot and self.council_callback is not None
+                    and {r.id for r in fresh.roles}&COUNCIL_IDS):
+                await self.council_callback(interaction,achievement_service=self.achievements,predeferred=True)
+                return
+            view=rank_tools_view(interaction,self.achievements,member=fresh,can_submit=eligible_roles(fresh) is not None)
         except Exception:
             pass
         if view is None:
             await interaction.followup.send("Achievement submissions are unavailable for your current membership.",ephemeral=True)
             return
-        card=discord.Embed(title="NOVUS | Rank",colour=CHAMPAGNE,
-            description="Sync RuneProfile for automatic achievement tracking, or select **Submit Achievement** to upload proof.\n\nVerified primary account only. Each achievement earns credit once.")
+        card=discord.Embed(title="NOVUS | Rank Progression",colour=CHAMPAGNE,
+            description="Rank progression is not yet available for your membership. Sync RuneProfile for automatic achievement tracking, or select **Submit Achievement** to upload proof.")
         await interaction.followup.send(embed=card,view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
 def install_prelaunch(tree,service):
@@ -42,7 +46,7 @@ def install_prelaunch(tree,service):
         raise ValueError("Rank command already registered")
     async def rank(interaction:discord.Interaction):
         await service.rank(interaction)
-    tree.add_command(app_commands.Command(name="rank",description="View rank tools and submit achievements",callback=rank),guild=guild)
+    tree.add_command(app_commands.Command(name="rank",description="View your rank progression and submit achievements",callback=rank),guild=guild)
 
 def start_isolated_feed(bot,env,service):
     if env.get("CP_MANUAL_WEB_ENABLED")!="true":

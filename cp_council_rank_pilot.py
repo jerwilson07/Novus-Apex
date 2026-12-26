@@ -12,7 +12,8 @@ from pathlib import Path
 import aiohttp
 import discord
 from discord import app_commands
-from novus_roles import COUNCIL_IDS
+from novus_roles import COUNCIL_IDS, STAFF_IDS
+from contributions_proof_discord import eligible_roles
 from contributions_policy import GUILD_ID
 from contributions_membership import MembershipSnapshot
 from contributions_reports import ContributionReports
@@ -161,13 +162,14 @@ async def fresh_council(interaction,owner):
 
 
 class EvidenceAuditView(discord.ui.View):
-    def __init__(self,owner,issues,page,renderer,audit_loader,loaded_at=None):
+    def __init__(self,owner,issues,page,renderer,audit_loader,loaded_at=None,rank_actions=None):
         super().__init__(timeout=180)
         self.owner=owner
         self.issues=tuple(issues)
         self.page=page
         self.renderer=renderer
         self.audit_loader=audit_loader
+        self.rank_actions=rank_actions
         self.loaded_at=time.monotonic() if loaded_at is None else loaded_at
         for delta,label in ((-1,"Previous"),(1,"Next")):
             target=page+delta
@@ -181,7 +183,7 @@ class EvidenceAuditView(discord.ui.View):
             b=discord.ui.Button(label="Back to Rank",style=discord.ButtonStyle.secondary)
             async def back(interaction):
                 await interaction.response.edit_message(embed=renderer("overview"),
-                    view=RankView(owner,renderer,audit_loader=audit_loader),allowed_mentions=discord.AllowedMentions.none())
+                    view=RankView(owner,renderer,audit_loader=audit_loader,rank_actions=self.rank_actions),allowed_mentions=discord.AllowedMentions.none())
                 self.stop()
             b.callback=back
             self.add_item(b)
@@ -194,7 +196,7 @@ class EvidenceAuditView(discord.ui.View):
 
     async def show_page(self,interaction,page):
         await interaction.response.edit_message(embed=audit_embed(self.issues,page),
-            view=EvidenceAuditView(self.owner,self.issues,page,self.renderer,self.audit_loader,self.loaded_at),
+            view=EvidenceAuditView(self.owner,self.issues,page,self.renderer,self.audit_loader,self.loaded_at,self.rank_actions),
             allowed_mentions=discord.AllowedMentions.none())
         self.stop()
 
@@ -328,11 +330,12 @@ def render(profile,board,achievement,snapshot_row,avatar,section="overview"):
     return e
 
 class RankView(discord.ui.View):
-    def __init__(self,owner,renderer,section="overview",audit_loader=None):
+    def __init__(self,owner,renderer,section="overview",audit_loader=None,rank_actions=None):
         super().__init__(timeout=300)
         self.owner=owner
         self.renderer=renderer
         self.audit_loader=audit_loader
+        self.rank_actions=rank_actions
         if section=="overview":
             b=discord.ui.Button(label="View Breakdown",style=discord.ButtonStyle.secondary)
             async def breakdown(interaction):
@@ -340,12 +343,20 @@ class RankView(discord.ui.View):
             b.callback=breakdown
             if renderer is not None:
                 self.add_item(b)
-            if audit_loader is not None:
-                audit=discord.ui.Button(label="Evidence Audit",style=discord.ButtonStyle.secondary)
-                async def open_audit(interaction):
-                    await self.show(interaction,"audit")
-                audit.callback=open_audit
-                self.add_item(audit)
+            if rank_actions is not None:
+                service,can_submit,can_review=rank_actions
+                if can_submit:
+                    submit=discord.ui.Button(label="Submit Achievement",style=discord.ButtonStyle.secondary)
+                    async def open_submit(interaction):
+                        await service.picker(interaction,self.owner)
+                    submit.callback=open_submit
+                    self.add_item(submit)
+                if can_review:
+                    review=discord.ui.Button(label="Review Achievements",style=discord.ButtonStyle.secondary)
+                    async def open_review(interaction):
+                        await service.queue(interaction,self.owner)
+                    review.callback=open_review
+                    self.add_item(review)
         else:
             s=discord.ui.Select(placeholder="View CP breakdown",options=[discord.SelectOption(label=label,value=value,default=section==value) for label,value in (
                 ("CP Breakdown","breakdown"),("Achievements","achievements"),("Personal Bests","pbs"))])
@@ -358,6 +369,14 @@ class RankView(discord.ui.View):
                 await self.show(interaction,"overview")
             b.callback=back
             self.add_item(b)
+        # Evidence Audit is a Council data-quality tool. Keep it in breakdown
+        # (or as a fallback when no personal progression can be rendered).
+        if audit_loader is not None and (renderer is None or section=="breakdown"):
+            audit=discord.ui.Button(label="Evidence Audit",style=discord.ButtonStyle.secondary)
+            async def open_audit(interaction):
+                await self.show(interaction,"audit")
+            audit.callback=open_audit
+            self.add_item(audit)
     async def interaction_check(self,interaction):
         if interaction.user.id!=self.owner or not allowed(interaction):
             await interaction.response.send_message("This rank projection is restricted to authorized staff.",ephemeral=True)
@@ -372,13 +391,13 @@ class RankView(discord.ui.View):
             try:
                 issues=await self.audit_loader(interaction)
                 await interaction.edit_original_response(embed=audit_embed(issues),view=EvidenceAuditView(
-                    self.owner,issues,0,self.renderer,self.audit_loader),allowed_mentions=discord.AllowedMentions.none())
+                    self.owner,issues,0,self.renderer,self.audit_loader,rank_actions=self.rank_actions),allowed_mentions=discord.AllowedMentions.none())
             except Exception:
                 await interaction.followup.send("Evidence audit unavailable. Try again shortly; no records changed.",ephemeral=True)
                 return
         else:
             await interaction.response.edit_message(embed=self.renderer(section),
-                view=RankView(self.owner,self.renderer,section,self.audit_loader),allowed_mentions=discord.AllowedMentions.none())
+                view=RankView(self.owner,self.renderer,section,self.audit_loader,self.rank_actions),allowed_mentions=discord.AllowedMentions.none())
         self.stop()
 
 def cooldown_message(seconds):
@@ -398,17 +417,26 @@ def configured_council_handler(pb_preview,environ=None):
     audit_url=base.removesuffix("/contributions/cohort-preview")+AUDIT_PATH
     lock=asyncio.Lock()
     next_allowed={}
-    async def rank(interaction:discord.Interaction):
+    async def rank(interaction:discord.Interaction,*,achievement_service=None,predeferred=False):
         if not allowed(interaction):
-            await interaction.response.send_message("Rank projections are restricted to authorized staff.",ephemeral=True)
+            sender=interaction.followup.send if predeferred else interaction.response.send_message
+            await sender("Rank projections are restricted to authorized staff.",ephemeral=True)
             return
-        await interaction.response.defer(ephemeral=True,thinking=True)
+        if not predeferred:
+            await interaction.response.defer(ephemeral=True,thinking=True)
         did=interaction.user.id
         if not await fresh_council(interaction,did):
             await interaction.followup.send("Rank projection is no longer available to you.",ephemeral=True)
             return
+        def proof_fallback():
+            if achievement_service is None:
+                return {}
+            actor=interaction.user
+            actions=(achievement_service,eligible_roles(actor) is not None,
+                bool({r.id for r in actor.roles}&STAFF_IDS))
+            return {"view":RankView(did,None,rank_actions=actions)} if any(actions[1:]) else {}
         if lock.locked():
-            await interaction.followup.send("Rank progress is loading. Try again shortly.",ephemeral=True)
+            await interaction.followup.send("Rank progress is loading. Try again shortly.",ephemeral=True,**proof_fallback())
             return
         now=time.monotonic()
         for uid, expiry in list(next_allowed.items()):
@@ -416,7 +444,7 @@ def configured_council_handler(pb_preview,environ=None):
                 next_allowed.pop(uid,None)
         if did in next_allowed or len(next_allowed)>=500:
             remaining=next_allowed.get(did,min(next_allowed.values(),default=now+1))-now
-            await interaction.followup.send(cooldown_message(remaining),ephemeral=True)
+            await interaction.followup.send(cooldown_message(remaining),ephemeral=True,**proof_fallback())
             return
         next_allowed[did]=now+45
         async def audit_loader(component):
@@ -451,15 +479,30 @@ def configured_council_handler(pb_preview,environ=None):
                 log.info("Council rank prestige icons resolved=%s missing=%s",3-len(missing_icons),",".join(missing_icons) or "none")
                 def renderer(section):
                     return render(profile,board,achievement,snapshot.rank_evidence[did],str(member.display_avatar.url),section)
-                await interaction.followup.send(embed=renderer("overview"),view=RankView(did,renderer,audit_loader=audit_loader),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+                actions=(achievement_service,eligible_roles(member) is not None,
+                    bool({r.id for r in member.roles}&STAFF_IDS)) if achievement_service is not None else None
+                await interaction.followup.send(embed=renderer("overview"),
+                    view=RankView(did,renderer,audit_loader=audit_loader,rank_actions=actions),
+                    ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
                 log.info("Council rank preview rendered pb=%s achievement=%s",board is not None,achievement is not None)
         except Exception as exc:
             log.warning("Council rank preview withheld reason=%s",type(exc).__name__)
             if await fresh_council(interaction,did):
                 # A Council member whose own profile is incomplete must still
                 # be able to inspect the private cohort evidence audit.
-                await interaction.followup.send("Your rank evidence is unavailable. Open the Evidence Audit to review outstanding records.",
-                    view=RankView(did,None,audit_loader=audit_loader),ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
+                # Progression can fail independently of the proof service.
+                actions=None
+                if achievement_service is not None:
+                    try:
+                        member=await asyncio.wait_for(interaction.guild.fetch_member(did),timeout=5)
+                        if member.id==did and not member.bot and {r.id for r in member.roles}&COUNCIL_IDS:
+                            actions=(achievement_service,eligible_roles(member) is not None,
+                                bool({r.id for r in member.roles}&STAFF_IDS))
+                    except Exception:
+                        pass
+                await interaction.followup.send("Your rank progression is currently unavailable.",
+                    view=RankView(did,None,audit_loader=audit_loader,rank_actions=actions),
+                    ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
             else:
                 await interaction.followup.send("Your verified membership, rank or tenure evidence is unavailable. No points have been changed.",ephemeral=True)
     return rank
@@ -472,7 +515,9 @@ def install(bot,pb_preview,*,handler=None,environ=None):
     guild=discord.Object(id=GUILD_ID)
     if bot.tree.get_command("rank",guild=guild) or bot.tree.get_command("rank"):
         raise ValueError("Rank command already registered")
-    cmd=app_commands.Command(name="rank",description="View your rank progress and Clan Points projection",callback=rank)
+    async def callback(interaction:discord.Interaction):
+        await rank(interaction)
+    cmd=app_commands.Command(name="rank",description="View your rank progress and Clan Points projection",callback=callback)
     @cmd.error
     async def on_error(interaction,error):
         if isinstance(error,app_commands.CommandOnCooldown):

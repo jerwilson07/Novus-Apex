@@ -181,12 +181,12 @@ class ReportCommands:
             return
         await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
-    def _rank_tools(self,interaction,*,can_submit=True):
+    def _rank_tools(self,interaction,*,can_submit=True,include_council=False):
         if self.achievement_service is None and self.council_callback is None:
             return {}
         from contributions_manual_achievement_discord import rank_tools_view
         view=rank_tools_view(interaction,self.achievement_service,
-            council_callback=self.council_callback,can_submit=can_submit)
+            council_callback=self.council_callback if include_council else None,can_submit=can_submit)
         return {} if view is None else {"view":view}
 
     async def rank(self,interaction):
@@ -200,7 +200,7 @@ class ReportCommands:
                 embed.add_field(name="Achievements",value="Sync RuneProfile or select **Submit Achievement**. Primary account only; one-time credit.",inline=False)
         except Exception:
             await interaction.followup.send("Rank progress is unavailable for your current membership.",
-                ephemeral=True,allowed_mentions=discord.AllowedMentions.none(),**self._rank_tools(interaction,can_submit=False))
+                ephemeral=True,allowed_mentions=discord.AllowedMentions.none(),**self._rank_tools(interaction,can_submit=False,include_council=True))
             return
         await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none(),**self._rank_tools(interaction))
 

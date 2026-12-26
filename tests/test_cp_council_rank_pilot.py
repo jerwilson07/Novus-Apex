@@ -151,3 +151,30 @@ class EvidenceAuditViewTests(unittest.IsolatedAsyncioTestCase):
         guild.fetch_member.return_value=NS(id=did,bot=False,roles=[])
         self.assertFalse(await view.interaction_check(interaction))
         interaction.response.send_message.assert_awaited_once()
+
+    async def test_rank_progression_opens_with_achievement_actions(self):
+        did=123456789012345678
+        member=NS(id=did,bot=False,roles=[NS(id=next(iter(COUNCIL_IDS)))])
+        interaction=NS(guild_id=GUILD_ID,user=member,guild=NS(fetch_member=AsyncMock(return_value=member)),
+            response=NS(send_message=AsyncMock(),edit_message=AsyncMock(),defer=AsyncMock()),
+            edit_original_response=AsyncMock(),followup=NS(send=AsyncMock()))
+        service=NS(picker=AsyncMock(),queue=AsyncMock())
+        loader=AsyncMock(return_value=[])
+        renderer=lambda section: discord.Embed(title=section)
+        view=RankView(did,renderer,audit_loader=loader,rank_actions=(service,True,True))
+        self.assertEqual([child.label for child in view.children],
+                         ["View Breakdown","Submit Achievement","Review Achievements"])
+        await view.children[1].callback(interaction)
+        service.picker.assert_awaited_once_with(interaction,did)
+        await view.children[2].callback(interaction)
+        service.queue.assert_awaited_once_with(interaction,did)
+        await view.show(interaction,"breakdown")
+        breakdown=interaction.response.edit_message.await_args.kwargs["view"]
+        self.assertIn("Evidence Audit",[getattr(child,"label",None) for child in breakdown.children])
+        await breakdown.show(interaction,"overview")
+        restored=interaction.response.edit_message.await_args.kwargs["view"]
+        self.assertEqual([child.label for child in restored.children],
+                         ["View Breakdown","Submit Achievement","Review Achievements"])
+        no_submit=RankView(did,renderer,rank_actions=(service,False,True))
+        self.assertEqual([child.label for child in no_submit.children],
+                         ["View Breakdown","Review Achievements"])
