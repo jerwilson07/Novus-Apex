@@ -69,11 +69,11 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fields["Tenure"],"2 completed months")
         precise=dict(profile,tenure_extra_days=4)
         self.assertEqual({f.name:f.value for f in rank_embed(precise).fields}["Tenure"],"2 months, 4 days")
-        self.assertEqual(fields["Clan Points"],"**650 CP**")
+        self.assertEqual(fields["Novus Points"],"**650 NP**")
         self.assertIn("January 18, 2027",fields["Estimated Rank Up"])
-        self.assertIn("~100 CP/week",fields["Estimated Rank Up"])
+        self.assertIn("~100 NP/week",fields["Estimated Rank Up"])
         self.assertIsNone(card.footer.text)
-        pending=dict(profile,estimated_eligibility_on=None,promotion_estimate="Insufficient recent CP history")
+        pending=dict(profile,estimated_eligibility_on=None,promotion_estimate="Insufficient recent NP history")
         self.assertIn("Pending",{f.name:f.value for f in rank_embed(pending).fields}["Estimated Rank Up"])
         self.assertNotIn("January 18",{f.name:f.value for f in rank_embed(pending).fields}["Estimated Rank Up"])
         trial=dict(profile,membership="trial",current_rank="trial member",trial_days=8,
@@ -82,22 +82,22 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         fields={f.name:f.value for f in rank_embed(trial).fields}
         self.assertIn(rank_label("duellist"),fields["Next Rank • Full Membership"])
         self.assertIn("250/300",fields["Next Rank • Full Membership"])
-        self.assertIn("50 CP remaining",fields["Next Rank • Full Membership"])
+        self.assertIn("50 NP remaining",fields["Next Rank • Full Membership"])
         self.assertEqual(fields["Current Rank"],rank_label("squire"))
         self.assertEqual(fields["Tenure"],"8 days in current trial")
-        self.assertIn("Cosmetic and retroactive CP count toward lifetime CP only",fields["Next Rank • Full Membership"])
+        self.assertIn("Cosmetic and retroactive NP count toward lifetime NP only",fields["Next Rank • Full Membership"])
         met=dict(trial,trial_progress={"trial_points":350,"required_trial_points":300})
         met_fields={f.name:f.value for f in rank_embed(met).fields}
-        self.assertIn("CP requirement met",met_fields["Next Rank • Full Membership"])
-        self.assertNotIn("0 CP remaining",met_fields["Next Rank • Full Membership"])
+        self.assertIn("NP requirement met",met_fields["Next Rank • Full Membership"])
+        self.assertNotIn("0 NP remaining",met_fields["Next Rank • Full Membership"])
         self.assertIn("Staff approval",met_fields["Outstanding Requirements"])
         member_met=dict(profile,rank_progress={"status":"preview","next_rank":"inquisitor","next_requirements":{
             "points":{"current":1100,"required":1000,"remaining":0},
             "tenure":{"current":2,"required":3},"approval_required":False}})
         completed={f.name:f.value for f in rank_embed(member_met).fields}["Next Rank • "+rank_label("inquisitor")]
-        self.assertIn("CP requirement met",completed)
+        self.assertIn("NP requirement met",completed)
         self.assertIn("Tenure: 2/3 months",completed)
-        self.assertIn("650 CP",fields["Clan Points"])
+        self.assertIn("650 NP",fields["Novus Points"])
         from datetime import datetime,timezone
         expired=dict(trial,trial_deadline=datetime(2026,12,18,18,tzinfo=timezone.utc),
             trial_deadline_expired=True,trial_pathway_completed=False,estimated_eligibility_on=None,

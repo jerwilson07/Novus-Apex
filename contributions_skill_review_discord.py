@@ -29,7 +29,7 @@ def _configured_reader(diary_cog,env):
     root=Path("/data")
     directory=root/"clan_points"
     if not os.path.ismount(root) or directory.is_symlink():
-        raise ValueError("Persistent CP ledger required")
+        raise ValueError("Persistent NP ledger required")
     reports=ContributionReports(ReadOnlyLedger(directory/"review.sqlite3"))
     async def load():
         return await asyncio.to_thread(fetch_apex_rank_https,url,token,expected_host=host)
@@ -78,10 +78,10 @@ def review_embed(review,*,approved=False):
     role=review.rank.title()
     embed=discord.Embed(title=f"✦ Novus | {role} Review",color=CHAMPAGNE,
         description=f"**Member:** <@{review.member_id}>\n**Status:** {status}")
-    embed.add_field(name="Clan Points",value=f"{review.reviewed_cp:,} / {review.required_cp:,} CP")
+    embed.add_field(name="Novus Points",value=f"{review.reviewed_cp:,} / {review.required_cp:,} NP")
     embed.add_field(name="Tenure",value=f"{review.completed_months} / {review.required_months} months")
     embed.add_field(name="Verified evidence",value="Met" if review.achievement_verified else "Pending",inline=False)
-    embed.set_footer(text="Approved policy • Rechecked on confirmation" if approved else "Draft only • No rank or CP changes")
+    embed.set_footer(text="Approved policy • Rechecked on confirmation" if approved else "Draft only • No rank or NP changes")
     return embed
 
 
@@ -134,7 +134,7 @@ async def show_ticket_review(interaction,service,member_id,rank,ticket_owner):
         await interaction.followup.send(**kwargs)
     except Exception as exc:
         log.info("Draft skill preview withheld: %s",type(exc).__name__)
-        await interaction.followup.send("Verified CP eligibility is unavailable. No ranks were assigned.",ephemeral=True)
+        await interaction.followup.send("Verified NP eligibility is unavailable. No ranks were assigned.",ephemeral=True)
 
 
 class ApprovedSkillConfirmation(discord.ui.View):

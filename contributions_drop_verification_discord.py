@@ -214,7 +214,7 @@ class DropVerificationCommands:
             try:
                 self.publisher._approved(plan)
             except ValueError:
-                embed.set_footer(text="Draft preview · no CP awarded")
+                embed.set_footer(text="Draft preview · no NP awarded")
                 await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
                 return
             await interaction.followup.send(
@@ -263,12 +263,12 @@ class DropVerificationCommands:
                     raise
         except Exception as exc:
             log.info("Drop staff verification withheld reason=%s",type(exc).__name__)
-            await interaction.followup.send("Verification not confirmed. Check the canonical event, party, source record, prior attestation and staff authorization before retrying. No CP awarded.",ephemeral=True)
+            await interaction.followup.send("Verification not confirmed. Check the canonical event, party, source record, prior attestation and staff authorization before retrying. No NP awarded.",ephemeral=True)
             return
         if result["status"] in ("pending","already_recorded"):
-            message=f"Verification retained. Review: {result.get('state',result['status'])}.\n`{result['event_key']}`\nNo CP awarded by verification."
+            message=f"Verification retained. Review: {result.get('state',result['status'])}.\n`{result['event_key']}`\nNo NP awarded by verification."
         else:
-            message=f"Verification held: {clean(result.get('reason',result['status']),200)}. No CP awarded."
+            message=f"Verification held: {clean(result.get('reason',result['status']),200)}. No NP awarded."
         kwargs={"ephemeral":True,"allowed_mentions":discord.AllowedMentions.none()}
         if self.publisher is not None and result.get("state",result["status"])=="pending":
             kwargs["view"]=DropCardPreviewView(self,actor_id,result["event_key"])

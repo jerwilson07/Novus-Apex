@@ -1,4 +1,4 @@
-"""Read-only CP profiles and standings from the staff-approved review ledger.
+"""Read-only NP profiles and standings from the staff-approved review ledger.
 
 All ranking data are scoped to a fresh verified membership snapshot. Pending,
 denied and reversed points are never counted as positive credit.
@@ -49,7 +49,7 @@ class ContributionReports:
         return totals
 
     def trial_window_points(self, discord_id, snapshot, *, started_at, deadline, now=None):
-        """Net committed CP earned within the caller-verified current trial episode.
+        """Net committed NP earned within the caller-verified current trial episode.
 
         Start is inclusive; deadline is exclusive. No inferred dates, historical
         as-of reconstruction, lifetime fallback or implicit deadline extension.
@@ -81,7 +81,7 @@ class ContributionReports:
             (discord_id,stamp(start),stamp(end),stamp(now))).fetchone()
         points=row["points"]
         if type(points) is not int or points<0:
-            raise ValueError("Invalid net trial CP")
+            raise ValueError("Invalid net trial NP")
         return points
 
     def trial_notice_snapshot(self, discord_id, snapshot, *, episode_id, now=None, review_deadline=None):
@@ -126,10 +126,10 @@ class ContributionReports:
             (stamp(start),stamp(end),discord_id,stamp(now))).fetchone()
         points,lifetime=row["trial_points"],row["lifetime"]
         if type(points) is not int or type(lifetime) is not int:
-            raise ValueError("Invalid CP projection")
+            raise ValueError("Invalid NP projection")
         required=load_draft()["trial_membership"]["trial_points_required"]
         if not positive_int(required) or not 0<=points<=lifetime:
-            raise ValueError("Inconsistent trial CP projection")
+            raise ValueError("Inconsistent trial NP projection")
         return {"guild_id":GUILD_ID,"discord_id":discord_id,"episode_id":episode_id,
                 "observed_at":int(now.timestamp()),"membership_observed_at":snapshot.generated_at,
                 "deadline":int(end.timestamp()),
@@ -187,7 +187,7 @@ class ContributionReports:
             earliest=max(earliest,start)
         # Permanent unlocks (even newly verified ones), pets and one-time
         # progression can reduce the remaining balance, but they are not
-        # sustainable recurring CP pace. Net each recurring event/revision
+        # sustainable recurring NP pace. Net each recurring event/revision
         # first: a fully reversed old award cannot manufacture an activity day.
         pace=db.execute("""WITH net_events AS (
                 SELECT event_key,revision,occurred_at,SUM(direction*points) AS net
@@ -238,7 +238,7 @@ class ContributionReports:
                 # promotion eligibility or a forecast after trial expiry.
                 estimate="Trial deadline passed; staff review required"
             elif progress is None:
-                estimate="Trial CP awaiting verification"
+                estimate="Trial NP awaiting verification"
             elif not profile["trial_pathway_completed"]:
                 estimate="Pending pathway completion"
             else:
@@ -246,13 +246,13 @@ class ContributionReports:
                 if remaining==0:
                     estimate="Eligible for staff review"
                 elif weekly is None:
-                    estimate="Insufficient recent CP history"
+                    estimate="Insufficient recent NP history"
                 else:
                     weeks=max(1,ceil(remaining/weekly))
                     days=max(1,ceil(remaining*7/weekly))
                     profile["estimated_eligibility_on"]=(today+timedelta(days=days)).isoformat()
                     profile["estimate_uses_cp_pace"]=True
-                    estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to CP eligibility"
+                    estimate=f"About {weeks} week"+("s" if weeks!=1 else "")+" to NP eligibility"
                     # Trial windows are exact timestamps; do not imply a
                     # projected local day guarantees completion before expiry.
                     if now+timedelta(days=days)>=profile["trial_deadline"]:
@@ -280,7 +280,7 @@ class ContributionReports:
             elif not cp and not months_remaining:
                 estimate="Eligible for staff review" if req["approval_required"] else "Requirements met; awaiting promotion"
             elif cp and weekly is None:
-                estimate="Insufficient recent CP history"
+                estimate="Insufficient recent NP history"
             else:
                 # Completed calendar months do not specify an exact anniversary.
                 # Estimate conservatively from the remaining whole-month count.

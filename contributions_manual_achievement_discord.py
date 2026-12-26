@@ -1,4 +1,4 @@
-"""Opt-in /rank component; private proof review, never CP or role mutation."""
+"""Opt-in /rank component; private proof review, never NP or role mutation."""
 import asyncio
 import io
 import time
@@ -83,7 +83,7 @@ class AchievementService:
             for item,(label,points,_) in ACHIEVEMENTS.items():
                 row=current.get(item)
                 label=display_label(item,label)
-                display=f'{with_achievement_icon(item,label)} · **{points:,} CP**'
+                display=f'{with_achievement_icon(item,label)} · **{points:,} NP**'
                 if row is not None and row['wom_id']!=wid:
                     groups["Primary changed · Staff review required"].append(display)
                     continue
@@ -97,7 +97,7 @@ class AchievementService:
                 if row is None or row['state']=='denied':
                     icon=achievement_icon(item)
                     options.append(discord.SelectOption(label=label,value=item,
-                        description=f'{points:,} CP • {ACHIEVEMENTS[item][2]}'[:100],
+                        description=f'{points:,} NP • {ACHIEVEMENTS[item][2]}'[:100],
                         emoji=discord.PartialEmoji.from_str(icon) if icon else None))
             embed=discord.Embed(title='NOVUS | Submit Achievement',
                 description=f'**{discord.utils.escape_markdown(rsn)}** · Verified primary',colour=CHAMPAGNE)
@@ -147,7 +147,7 @@ class AchievementService:
             files=[discord.File(io.BytesIO(img.data),filename=f'proof-{i+1}.{ {"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[img.media_type]}') for i,img in enumerate(images)]
             label,points,rule=ACHIEVEMENTS[row['item']]
             embed=discord.Embed(title='NOVUS | Achievement Review',colour=CHAMPAGNE,
-                description=f'**{with_achievement_icon(row["item"],label)}** · {points} CP\nMember: <@{row["discord_id"]}>\nVerified RSN: **{discord.utils.escape_markdown(row["rsn"])}**\n\n{rule}')
+                description=f'**{with_achievement_icon(row["item"],label)}** · {points} NP\nMember: <@{row["discord_id"]}>\nVerified RSN: **{discord.utils.escape_markdown(row["rsn"])}**\n\n{rule}')
             embed.set_footer(text='Verify this exact primary RSN and unlock; alt proof is invalid. No points awarded.')
             await self.reviewer(interaction,owner)
             await interaction.followup.send(embed=embed,files=files,view=ReviewActions(self,owner,key,revision),ephemeral=True,allowed_mentions=NONE)
@@ -164,7 +164,7 @@ class AchievementService:
         except Exception:
             await interaction.followup.send('Review not saved. Check claim status, current membership and proof.',ephemeral=True)
             return
-        await interaction.followup.send('Achievement verified. Claim saved; CP is awarded separately.' if decision=='verified' else 'Proof denied. The reason is visible to the member under /rank.',ephemeral=True)
+        await interaction.followup.send('Achievement verified. Claim saved; NP is awarded separately.' if decision=='verified' else 'Proof denied. The reason is visible to the member under /rank.',ephemeral=True)
 
 class OwnerView(discord.ui.View):
     def __init__(self,service,owner):
