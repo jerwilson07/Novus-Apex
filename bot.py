@@ -1056,6 +1056,12 @@ class PB(commands.Bot):
    from contributions_rank_router import install_rank_commands
    rank_mode=install_rank_commands(self,vecs_board_preview)
    logging.info("CP private rank command mode=%s",rank_mode)
+   if os.environ.get("CP_VARIABLE_EVENT_AWARDS_ENABLED")=="true":
+    try:
+     from contributions_variable_events import install as install_variable_events
+     install_variable_events(self,os.environ)
+    except Exception:
+     logging.warning("Variable event CP commands withheld")
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
 
