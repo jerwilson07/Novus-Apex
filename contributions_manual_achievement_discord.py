@@ -68,7 +68,7 @@ class AchievementService:
             staff=any(r.id in STAFF_IDS for r in getattr(interaction.user,'roles',())))
 
     async def picker(self,interaction,owner):
-        if not self.submissions_open():
+        if not getattr(self,"submissions_open",lambda:True)():
             await interaction.response.send_message("Achievement submissions open January 1, 2027.",ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True,thinking=True)
