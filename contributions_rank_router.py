@@ -37,7 +37,7 @@ class PrelaunchRank:
             await interaction.followup.send("Achievement submissions are unavailable for your current membership.",ephemeral=True)
             return
         card=discord.Embed(title="NOVUS | Rank Progression",colour=CHAMPAGNE,
-            description=("Rank progression is not yet available for your membership. Sync RuneProfile for automatic achievement tracking. "+("Select **Submit Achievement** to upload proof." if getattr(self.achievements,"submissions_open",lambda:True)() else "Achievement submissions and CP gains open January 1, 2027.")))
+            description=("Rank progression is not yet available for your membership. Sync RuneProfile for automatic achievement tracking. "+("Select **Submit Achievement** to upload proof." if getattr(self.achievements,"submissions_open",lambda:True)() else "Achievement submissions and NP gains open January 1, 2027.")))
         await interaction.followup.send(embed=card,view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
 def install_prelaunch(tree,service):
@@ -77,7 +77,7 @@ def install_rank_commands(bot,pb_preview,environ=None):
                 install_report_commands(bot.tree,service)
                 return "reports"
         except Exception:
-            log.warning("CP rank reports unavailable; retaining configured private rank tools")
+            log.warning("NP rank reports unavailable; retaining configured private rank tools")
     if env.get("CP_MANUAL_ACHIEVEMENTS_ENABLED")=="true":
         try:
             achievements=configured_achievement_service(GUILD_ID,env)

@@ -17,6 +17,18 @@ class MemberGuidePreviewTests(TestCase):
         self.assertTrue(sections[0][1].startswith(PREVIEW_BANNER))
         self.assertIn("January 1, 2027",sections[0][1])
 
+    def test_branding_preserves_old_pin_and_channel_binding(self):
+        from types import SimpleNamespace
+        from contributions_member_guide import GUIDE_CHANNEL_ID,GUIDE_TOPIC,LEGACY_GUIDE_TOPIC,guide_channel_matches,PREVIOUS_PIN_TITLE
+        self.assertEqual(PREVIOUS_PIN_TITLE,"NOVUS | Clan Points")
+        for topic,name in ((LEGACY_GUIDE_TOPIC,"clan-points"),(GUIDE_TOPIC,"novus-points")):
+            self.assertTrue(guide_channel_matches(SimpleNamespace(id=GUIDE_CHANNEL_ID,topic=topic,name=name)))
+            self.assertFalse(guide_channel_matches(SimpleNamespace(id=1,topic=topic,name=name)))
+        policy,preview=publication_policy({})
+        body=pin_description(policy,preview)
+        self.assertIn("1M GP = 1 NP",body)
+        self.assertNotRegex(body,r"\bCP\b")
+
     def test_submission_cutoff_inclusive(self):
         svc=AchievementService.__new__(AchievementService)
         svc.submission_starts_at=datetime(2027,1,1,5,tzinfo=timezone.utc)

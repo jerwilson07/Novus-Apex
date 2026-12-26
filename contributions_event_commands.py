@@ -110,10 +110,10 @@ class EventCreditCommands:
             result=await queue_scheduled_event(interaction.guild,self.ledger,snapshot,attestation,
                 launch_at=self.launch_at,raider_bot_id=self.raider_bot_id,retain_attestation=retain)
         except Exception:
-            await interaction.followup.send("Event credit could not be confirmed. Check the archived record and pending proposals before retrying. No CP was awarded.",ephemeral=True)
+            await interaction.followup.send("Event credit could not be confirmed. Check the archived record and pending proposals before retrying. No NP was awarded.",ephemeral=True)
             return
         await interaction.followup.send(
-            f"Event review: {result['status']}. {len(result['queued'])} proposal results; {len(result['held'])} held. No CP awarded.",
+            f"Event review: {result['status']}. {len(result['queued'])} proposal results; {len(result['held'])} held. No NP awarded.",
             ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
 def pending_event_proposals(ledger, *, after="", limit=10, event_key=None):
@@ -178,7 +178,7 @@ class EventReviewCommands:
                 ext={"image/png":"png","image/jpeg":"jpg","image/webp":"webp"}[proof.media_type]
                 amount=sum(row["allocation"].values())
                 embed=discord.Embed(title="NOVUS | Event contribution review",colour=discord.Colour(BLUE),
-                    description=f"Proposal: `{row['event_key']}`\nRevision: {row['revision']}\nRecipient: <@{row['submitter']}>\nProposed CP: **{amount:,}**\nAttested by: <@{metadata['reviewer_id']}>\nEvent ID: {metadata['event_id']}")
+                    description=f"Proposal: `{row['event_key']}`\nRevision: {row['revision']}\nRecipient: <@{row['submitter']}>\nProposed NP: **{amount:,}**\nAttested by: <@{metadata['reviewer_id']}>\nEvent ID: {metadata['event_id']}")
                 embed.set_footer(text="Draft policy · no points awarded")
                 await interaction.followup.send(embed=embed,file=discord.File(io.BytesIO(proof.data),filename=f"event-proof.{ext}"),
                     ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
@@ -187,7 +187,7 @@ class EventReviewCommands:
                 message="No matching pending event proposal."
             elif rows:
                 message="**Pending event contributions (draft)**\n"+"\n".join(
-                    f"`{r['event_key']}` · {sum(r['allocation'].values()):,} CP" for r in rows)
+                    f"`{r['event_key']}` · {sum(r['allocation'].values()):,} NP" for r in rows)
                 if len(rows)==10:
                     message+=f"\nNext page cursor: `{rows[-1]['event_key']}`"
             else:
@@ -321,7 +321,7 @@ class EventDecisionCommands:
         except Exception:
             await interaction.followup.send("Correction not confirmed. Check the current revision and retained evidence before retrying.",ephemeral=True)
             return
-        await interaction.followup.send(f"Replacement proof retained. Revision {result} is pending independent review. No CP awarded.",ephemeral=True)
+        await interaction.followup.send(f"Replacement proof retained. Revision {result} is pending independent review. No NP awarded.",ephemeral=True)
 
     async def submit(self,interaction,event_key,revision,decision,reason=""):
         await interaction.response.defer(ephemeral=True,thinking=True)

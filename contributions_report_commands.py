@@ -1,4 +1,4 @@
-"""Explicit, read-only Clan Points commands. Never install them at import time."""
+"""Explicit, read-only Novus Points commands. Never install them at import time."""
 import asyncio
 import discord
 from discord import app_commands
@@ -8,19 +8,19 @@ from novus_brand_palette import BLUE, CHAMPAGNE
 from novus_emojis import rank_label, refresh_prestige_rank_icons
 
 def profile_embed(profile):
-    embed=discord.Embed(title="NOVUS | Clan Points",colour=discord.Colour(BLUE),
+    embed=discord.Embed(title="Novus Points",colour=discord.Colour(BLUE),
         description=f"<@{profile['discord_id']}> · "+("Trial Member" if profile["membership"]=="trial" else "Member"))
-    embed.add_field(name="Lifetime CP",value=f"{profile['lifetime']:,}",inline=True)
+    embed.add_field(name="Lifetime NP",value=f"{profile['lifetime']:,}",inline=True)
     embed.add_field(name="This month",value=f"{profile['monthly']:,}",inline=True)
     if profile["categories"]:
         embed.add_field(name="Contributions",value="\n".join(
-            f"{name.replace('_',' ').title()} · **{values['lifetime']:,} CP**"
+            f"{name.replace('_',' ').title()} · **{values['lifetime']:,} NP**"
             for name,values in sorted(profile["categories"].items())),inline=False)
     progress=profile.get("rank_progress")
     if progress and progress.get("status")=="preview" and progress.get("next_rank"):
         req=progress["next_requirements"]
         lines=[rank_label(progress["next_rank"]),
-               f"CP: {req['points']['current']:,} / {req['points']['required']:,}",
+               f"NP: {req['points']['current']:,} / {req['points']['required']:,}",
                f"Tenure: {req['tenure']['current']} / {req['tenure']['required']} months"]
         ca=req.get("ca")
         if ca:
@@ -38,7 +38,7 @@ def profile_embed(profile):
     return embed
 
 def outstanding_rank_requirements(req):
-    """Show only unmet or unknown extra gates; CP and tenure are shown above."""
+    """Show only unmet or unknown extra gates; NP and tenure are shown above."""
     lines=[]
     ca=req.get("ca")
     if ca and ca.get("met") is not True:
@@ -75,10 +75,10 @@ def rank_embed(profile,*,avatar_url=None):
     if extra_days is not None and months is not None:
         tenure=f"{months} month"+("s" if months!=1 else "")+f", {extra_days} day"+("s" if extra_days!=1 else "")
     embed.add_field(name="Tenure",value=tenure,inline=True)
-    embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**",inline=False)
+    embed.add_field(name="Novus Points",value=f"**{profile['lifetime']:,} NP**",inline=False)
     if profile.get("categories"):
-        embed.add_field(name="CP Breakdown",value="\n".join(
-            f"{name.replace('_',' ').title()} · **{values['lifetime']:,} CP**"
+        embed.add_field(name="NP Breakdown",value="\n".join(
+            f"{name.replace('_',' ').title()} · **{values['lifetime']:,} NP**"
             for name,values in sorted(profile["categories"].items()))+"\n\u200b",inline=False)
     from contributions_rank_bar import progress_bar as bar
     if profile["membership"]=="trial":
@@ -86,16 +86,16 @@ def rank_embed(profile,*,avatar_url=None):
         lines=[]
         if trial:
             n,d=trial["trial_points"],trial["required_trial_points"]
-            lines.append(f"**{n:,}/{d:,} trial CP**\n{bar(n,d)}")
-            lines.append(f"{max(0,d-n):,} CP remaining")
+            lines.append(f"**{n:,}/{d:,} trial NP**\n{bar(n,d)}")
+            lines.append(f"{max(0,d-n):,} NP remaining")
         else:
-            lines.append("Trial CP awaiting verification")
+            lines.append("Trial NP awaiting verification")
         pathway=profile.get("trial_pathway")
         if pathway:
             lines.append(pathway.replace("_"," ").title()+(" • Complete" if profile["trial_pathway_completed"] else " • Completion pending"))
         else:
             lines.append("Pathway awaiting verification")
-        lines.append("-# Retroactive credit is lifetime CP only.")
+        lines.append("-# Retroactive credit is lifetime NP only.")
         embed.add_field(name="Next Rank • Full Membership",value=rank_label("duellist")+"\n"+"\n".join(lines)+"\n\u200b",inline=False)
         outstanding=[]
         if not profile.get("trial_pathway_completed"):
@@ -107,8 +107,8 @@ def rank_embed(profile,*,avatar_url=None):
         if progress.get("status")=="preview" and progress.get("next_rank"):
             req=progress["next_requirements"]
             cp=req["points"];tenure_req=req["tenure"]
-            lines=[f"**{cp['current']:,}/{cp['required']:,} CP**\n{bar(cp['current'],cp['required'])}",
-                   f"{cp['remaining']:,} CP remaining",
+            lines=[f"**{cp['current']:,}/{cp['required']:,} NP**\n{bar(cp['current'],cp['required'])}",
+                   f"{cp['remaining']:,} NP remaining",
                    f"Tenure: {tenure_req['current']}/{tenure_req['required']} months"]
             if profile.get("tenure_eligible_on") and tenure_req["remaining"]:
                 from datetime import date
@@ -121,12 +121,12 @@ def rank_embed(profile,*,avatar_url=None):
     embed.add_field(name="Estimated Promotion",value=profile["promotion_estimate"],inline=False)
     pace=profile.get("weekly_pace")
     if pace is not None:
-        embed.add_field(name="Recent CP Pace",value=f"~{pace:,.0f} CP/week",inline=False)
+        embed.add_field(name="Recent NP Pace",value=f"~{pace:,.0f} NP/week",inline=False)
     return embed
 
 def standings_embed(report):
     title="Monthly" if report["period"]=="monthly" else "Lifetime"
-    lines=[f"**{row['rank']}.** <@{row['discord_id']}> · **{row['points']:,} CP**"
+    lines=[f"**{row['rank']}.** <@{row['discord_id']}> · **{row['points']:,} NP**"
            +(" · Trial" if row["membership"]=="trial" else "") for row in report["entries"]]
     embed=discord.Embed(title=f"NOVUS | {title} Contributions",colour=discord.Colour(BLUE),
                         description="\n".join(lines) if lines else "No approved contributions recorded.")
@@ -163,7 +163,7 @@ class ReportCommands:
                 ca_tier=row.get("ca_tier"),raid_kc=row.get("raid_kc"))
             embed=profile_embed(profile)
         except Exception:
-            await interaction.followup.send("Clan Points are unavailable for your current membership.",ephemeral=True)
+            await interaction.followup.send("Novus Points are unavailable for your current membership.",ephemeral=True)
             return
         await interaction.followup.send(embed=embed,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
@@ -208,7 +208,7 @@ def install_report_commands(tree,service):
     guild=discord.Object(id=GUILD_ID)
     if any(tree.get_command(name,guild=guild) is not None or tree.get_command(name) is not None
            for name in ("rank","contributions")):
-        raise ValueError("Clan Points command name already registered")
+        raise ValueError("Novus Points command name already registered")
 
     async def rank(interaction:discord.Interaction):
         await service.rank(interaction)
@@ -216,8 +216,8 @@ def install_report_commands(tree,service):
                                   app_commands.Choice(name="Lifetime",value="lifetime")])
     async def contributions(interaction:discord.Interaction,period:str="monthly"):
         await service.contributions(interaction,period)
-    tree.add_command(app_commands.Command(name="rank",description="View your personal rank, tenure, Clan Points and promotion progress",callback=rank),guild=guild)
-    tree.add_command(app_commands.Command(name="contributions",description="View the Novus Clan Points standings",callback=contributions),guild=guild)
+    tree.add_command(app_commands.Command(name="rank",description="View your personal rank, tenure, Novus Points and promotion progress",callback=rank),guild=guild)
+    tree.add_command(app_commands.Command(name="contributions",description="View the Novus Points standings",callback=contributions),guild=guild)
 
 
 def configured_evidence_loader(guild_id,env):
@@ -236,7 +236,7 @@ def configured_evidence_loader(guild_id,env):
         raise ValueError("Dedicated rank evidence transport required")
     root=Path("/data")
     if not os.path.ismount(root) or (root/"clan_points").is_symlink():
-        raise ValueError("Existing persistent CP volume required")
+        raise ValueError("Existing persistent NP volume required")
     lock=asyncio.Lock()
     async def load():
         # Refuse a pileup rather than starting concurrent full-roster reads.
@@ -262,7 +262,7 @@ def configured_manual_membership(guild_id,env):
         raise ValueError("Dedicated manual membership transport required")
     root=Path("/data")
     if not os.path.ismount(root) or (root/"clan_points").is_symlink():
-        raise ValueError("Existing persistent CP volume required")
+        raise ValueError("Existing persistent NP volume required")
     lock=asyncio.Lock()
     snapshot=None
     async def load():
