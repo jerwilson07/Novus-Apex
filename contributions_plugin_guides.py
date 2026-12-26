@@ -6,14 +6,15 @@ import logging
 from novus_channels import GUILD_ID
 from novus_roles import COUNCIL_IDS
 from novus_brand_palette import CHAMPAGNE
-from contributions_member_guide import CATEGORY_ID, CHANNEL_NAME, TOPIC, configured_policy
+from contributions_member_guide import DROP_CHANNEL_ID,THREAD_NAME,publication_policy
 
 THREADS=("Dink Plugin Setup","RuneProfile Plugin Setup","WOM Plugin Setup")
 TITLE="NOVUS | Ranking System Update"
 
-def text_for(name,guide,policy):
+def text_for(name,guide,policy,*,preview=False):
     """Supplement the original installation steps, rather than replace them."""
     tail=f"\n\n**Rank progression:** Use /rank. For points, eligibility and complete rules, see <#{guide}>."
+    if preview:tail=f"\n\n**January 1:** CP gains, retroactive credit and new submissions begin at launch. See the planned rules in <#{guide}>, and use /rank from launch."
     if name==THREADS[0]:
         drop=policy["drop"]
         return ("Continue using the Dink installation and notification settings in the original posts above. "
@@ -42,17 +43,16 @@ def text_for(name,guide,policy):
 def forum_name(name):
     return name.rsplit("|",1)[-1].strip().casefold()=="plugin-setup"
 
-async def publish_plugins(bot,env):
+async def publish_plugins(bot,env,guide_id):
     import discord
-    policy=configured_policy(env)
-    if policy is None:return
+    policy,preview=publication_policy(env)
     guild=bot.get_guild(GUILD_ID)
     if guild is None or guild.me is None:raise ValueError("Pinned guild unavailable")
     channels=await guild.fetch_channels()
     forums=[c for c in channels if isinstance(c,discord.ForumChannel) and forum_name(c.name)]
-    guides=[c for c in channels if isinstance(c,discord.TextChannel) and c.name==CHANNEL_NAME and c.category_id==CATEGORY_ID and c.topic==TOPIC]
-    if len(forums)!=1 or len(guides)!=1:raise ValueError("Plugin forum or ranking guide ambiguous")
-    forum,guide=forums[0],guides[0]
+    guide=await guild.fetch_channel(guide_id)
+    if len(forums)!=1 or not isinstance(guide,discord.Thread) or guide.parent_id!=DROP_CHANNEL_ID or guide.name!=THREAD_NAME:raise ValueError("Plugin forum or ranking guide ambiguous")
+    forum=forums[0]
     # Fetch active and archived forum posts; never create replacement threads.
     candidates={t.id:t for t in await guild.active_threads() if t.parent_id==forum.id and t.name in THREADS}
     async for t in forum.archived_threads(limit=100):
@@ -80,7 +80,7 @@ async def publish_plugins(bot,env):
         selected.append((thread,updates[0] if updates else None,thread.archived))
     # All three thread identities and starter messages have been verified first.
     for thread,existing,archived in selected:
-        embed=discord.Embed(title=TITLE,description=text_for(thread.name,guide.id,policy),color=CHAMPAGNE)
+        embed=discord.Embed(title=TITLE,description=(("**Launch: January 1, 2027** · Upcoming rules\n\n" if preview else "")+text_for(thread.name,guide.id,policy,preview=preview)),color=CHAMPAGNE)
         if existing and existing.embeds[0].description==embed.description and existing.embeds[0].colour==embed.colour:
             continue
         if archived:await thread.edit(archived=False,reason="Refresh existing Novus plugin instructions")

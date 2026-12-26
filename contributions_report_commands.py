@@ -205,7 +205,7 @@ class ReportCommands:
             avatar=getattr(getattr(interaction.user,"display_avatar",None),"url",None)
             embed=rank_embed(profile,avatar_url=avatar)
             if self.achievement_service is not None:
-                embed.add_field(name="Achievements",value="Sync RuneProfile or select **Submit Achievement**. Primary account only; one-time credit.",inline=False)
+                embed.add_field(name="Achievements",value=("Sync RuneProfile for automatic tracking. "+("Select **Submit Achievement** to upload proof." if getattr(self.achievement_service,"submissions_open",lambda:True)() else "Submit achievements from January 1, 2027.")+" Primary account only; one-time credit."),inline=False)
         except Exception:
             await interaction.followup.send("Rank progress is unavailable for your current membership.",
                 ephemeral=True,allowed_mentions=discord.AllowedMentions.none(),**self._rank_tools(interaction,can_submit=False,include_council=True))
@@ -312,7 +312,9 @@ def configured_achievement_service(guild_id,environ=None,*,source=None):
     if archive.is_symlink() or not archive.parent.is_dir():
         raise ValueError("Private persistent achievement archive required")
     from contributions_achievement_lookup import configured_automatic_lookup
-    return AchievementService(AchievementClaims(archive),load,configured_automatic_lookup(env))
+    from datetime import datetime,timezone
+    return AchievementService(AchievementClaims(archive),load,configured_automatic_lookup(env),
+                              submission_starts_at=datetime(2027,1,1,5,tzinfo=timezone.utc))
 
 
 def configured_report_commands(guild_id,environ=None,*,council_callback=None):

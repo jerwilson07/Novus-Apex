@@ -1753,14 +1753,13 @@ async def on_ready():
     logging.info("Rank bar emoji provisioning results=%s missing=%s",results,",".join(missing) or "none")
    except Exception as exc:
     logging.warning("Rank bar emoji provisioning unavailable: %s",type(exc).__name__)
-   if os.environ.get("CP_RANK_GUIDE_ENABLED")=="true":
-    try:
-     from contributions_member_guide import publish as publish_rank_guide
-     await publish_rank_guide(bot,os.environ)
-     from contributions_plugin_guides import publish_plugins
-     await publish_plugins(bot,os.environ)
-    except Exception as exc:
-     logging.warning("Novus ranking guide publication withheld: %s",type(exc).__name__)
+   try:
+    from contributions_member_guide import publish as publish_rank_guide
+    guide_id=await publish_rank_guide(bot,os.environ)
+    from contributions_plugin_guides import publish_plugins
+    await publish_plugins(bot,os.environ,guide_id)
+   except Exception as exc:
+    logging.warning("Novus ranking guide or plugin publication withheld: %s",type(exc).__name__)
   start_logged_task(load_rank_sprites(),name="achievement-sprite-provisioning")
  start_check_migration(bot)
  start_logged_task(clean_cosmetic_apex_footers(),name="apex-cosmetic-footer-cleanup")
