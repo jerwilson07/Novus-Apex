@@ -18,7 +18,7 @@ class FinalPlacementTests(IsolatedAsyncioTestCase):
         self.fx.setUp();self.addCleanup(self.fx.doCleanups)
         self.fx.policy["activation"]["promote"]=True
         self.fx.policy["transition"].update(grandfather=False,preserve_tenure=True,require_cp_all_membership_ranks=True)
-        self.fx.manifest["simulation"]["members"][0]["provider_status"]="diagnostic_candidate"
+        self.fx.manifest["simulation"]["members"][0]["provider_status"]="profile_missing"
         self.fx.manifest["fingerprint"]=digest(self.fx.manifest["simulation"])
         self.fx.approval.update(policy_digest=digest(self.fx.policy),fingerprint=self.fx.manifest["fingerprint"])
         self.ts=int(self.fx.now.timestamp())
@@ -46,7 +46,7 @@ class FinalPlacementTests(IsolatedAsyncioTestCase):
             return self.plan()
         return await apply_placement(self.journal,self.guild,self.fx.policy,ticket=ticket,key=self.key,load_plan=load,now=self.ts if now is None else now)
 
-    async def test_actual_lifetime_cp_and_preserved_tenure(self):
+    async def test_verified_only_lower_rank_uses_actual_lifetime_cp_and_preserved_tenure(self):
         p=self.plan()
         row=proposal(p,10)["row"]
         self.assertEqual(row["lifetime_cp"],self.fx.total+30)

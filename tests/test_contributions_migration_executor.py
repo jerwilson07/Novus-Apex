@@ -39,6 +39,7 @@ class MigrationExecutorTests(TestCase):
                    for did in (10,20) for item,cp in REWARDS.items()]
         self.total=sum(REWARDS.values())
         sim={"policy_commit":POLICY_COMMIT,"diagnostic_only":True,"ledger_inventory":baseline,
+             "unverified_achievement_credit":"verified_only",
              "receipt_plan":{"policy_commit":POLICY_COMMIT,"diagnostic_only":True,
                              "authorized_awards":0,"receipts":self.recs},
              "members":[{"discord_id":did,"primary_wom_id":did*10,"holds":[] if did==10 else ["achievement_evidence"],
@@ -158,3 +159,11 @@ class MigrationExecutorTests(TestCase):
             self.assertEqual(sha256(backup),receipt["files"]["review.sqlite3"]["sha256"])
             self.reverse(applied["batch_id"])
             self.assert_baseline()
+
+    def test_verified_only_policy_is_bound_to_manifest_and_approval(self):
+        altered=copy.deepcopy(self.policy)
+        del altered["transition"]["unverified_achievement_credit"]
+        approval={**self.approval,"policy_digest":digest(altered)}
+        with self.assertRaisesRegex(ValueError,"credit policy mismatch"):
+            self.apply(approved_policy=altered,approval=approval)
+        self.assert_baseline()

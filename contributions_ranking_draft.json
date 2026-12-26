@@ -293,6 +293,7 @@
     "grandfather": false,
     "preserve_tenure": true,
     "require_cp_all_membership_ranks": true,
+    "unverified_achievement_credit": "verified_only",
     "retroactive_achievements": true,
     "prior_pets": false,
     "repeat_pets_kits": {

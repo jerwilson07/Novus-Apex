@@ -9,7 +9,7 @@ import time
 from datetime import date,datetime,timezone
 from contributions_policy import positive_int
 from contributions_membership import MembershipSnapshot,MAX_AGE_SECONDS
-from contributions_migration_executor import digest,REWARDS,POLICY_COMMIT
+from contributions_migration_executor import digest,REWARDS,POLICY_COMMIT,verified_only_launch
 from contributions_migration_ledger_audit import inventory
 from contributions_migration_authorization import _actor,_fresh_roles,_open,_seal,_now,EXECUTION_TTL
 from contributions_review_ledger import ReviewLedger
@@ -88,6 +88,7 @@ def build_plan(ledger,manifest,policy,snapshot,batch_id,*,now=None):
             or manifest.get("executable") is not False or sim.get("policy_commit")!=POLICY_COMMIT
             or sim.get("diagnostic_only") is not True or digest(sim)!=manifest.get("fingerprint")):
         raise ValueError("Exact previously reviewed migration manifest required")
+    verified_only=verified_only_launch(sim,policy)
     members={r["discord_id"]:r for r in sim["members"]}
     if len(members)!=len(sim["members"]):
         raise ValueError("Duplicate reviewed member")
@@ -139,9 +140,14 @@ def build_plan(ledger,manifest,policy,snapshot,batch_id,*,now=None):
             reasons.append("receipt_reconciliation")
         candidate,reason=evaluate(gates,current,wid,cp,now) if not reasons else (None,None)
         if reason:reasons.append(reason)
-        # Manual evidence alone establishes positive credit, but is not proof
-        # of all unsubmitted historical achievements. Do not demote on it.
-        if candidate is not None and RANKS.index(candidate)<RANKS.index(current["current_rank"]) and reviewed.get("provider_status")!="diagnostic_candidate":
+        # A missing/incomplete RuneProfile inventory earns no unverified
+        # historical CP under the explicitly signed verified-only launch rule.
+        # This is not evidence of absent achievements; existing net ledger CP
+        # and the independent lower-rank approval remain authoritative.
+        source=reviewed.get("provider_status")
+        eligible_source=(source=="diagnostic_candidate" or
+                         (verified_only and source in ("profile_missing","incomplete_provider_evidence")))
+        if candidate is not None and RANKS.index(candidate)<RANKS.index(current["current_rank"]) and not eligible_source:
             reasons.append("manual_only_lower_placement_review")
         row={"discord_id":did,"primary_wom_id":wid,"from_rank":current["current_rank"],
              "candidate":candidate,"lifetime_cp":cp,

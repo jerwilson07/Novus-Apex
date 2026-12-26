@@ -25,6 +25,17 @@ REWARDS = {
 def digest(obj):
     return hashlib.sha256(json.dumps(obj,sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()
 
+def verified_only_launch(sim,policy):
+    """The signed approval must bind the same explicit launch credit rule
+    as the reviewed diagnostic. Legacy unspecific manifests remain strict.
+    """
+    review=sim.get("unverified_achievement_credit")
+    approved=policy.get("transition",{}).get("unverified_achievement_credit")
+    if review != approved or approved not in (None,"verified_only"):
+        raise ValueError("Unverified achievement credit policy mismatch")
+    return approved=="verified_only"
+
+
 def valid_object(obj, keys):
     if not isinstance(obj,dict) or set(obj)!=set(keys):
         raise ValueError("Invalid migration record")
@@ -62,6 +73,7 @@ def _approval(manifest, approval, policy, staff_ids, council_ids):
             or policy.get("version")!=approval["policy_version"]
             or digest(policy)!=approval["policy_digest"]):
         raise ValueError("Approved award policy required")
+    verified_only_launch(sim,policy)
     version=identifier(approval["policy_version"],80,"policy version")
     if version.startswith(("draft-","council-draft-")):
         raise ValueError("Draft policy cannot execute")
