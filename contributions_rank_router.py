@@ -37,7 +37,7 @@ class PrelaunchRank:
             await interaction.followup.send("Achievement submissions are unavailable for your current membership.",ephemeral=True)
             return
         card=discord.Embed(title="NOVUS | Rank Progression",colour=CHAMPAGNE,
-            description="Rank progression is not yet available for your membership. Sync RuneProfile for automatic achievement tracking, or select **Submit Achievement** to upload proof.")
+            description=("Rank progression is not yet available for your membership. Sync RuneProfile for automatic achievement tracking. "+("Select **Submit Achievement** to upload proof." if getattr(self.achievements,"submissions_open",lambda:True)() else "Achievement submissions and CP gains open January 1, 2027.")))
         await interaction.followup.send(embed=card,view=view,ephemeral=True,allowed_mentions=discord.AllowedMentions.none())
 
 def install_prelaunch(tree,service):
