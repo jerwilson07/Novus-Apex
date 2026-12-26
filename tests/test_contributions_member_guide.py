@@ -13,16 +13,16 @@ class MemberGuideTests(TestCase):
         self.assertEqual([t for t,_ in sections],["NOVUS | "+t for t in TITLES])
         text="\n".join(b for _,b in sections)
         for row in self.policy["rank_gates"]:
-            self.assertIn(f"{row['months']} mo · {row['points']:,} CP",text)
+            self.assertIn(f"{row['months']} mo · {row['points']:,} NP",text)
         for key,value in self.policy["fixed_points"].items():
-            self.assertIn(f"{key.title()} · **{value:,} CP**",text)
+            self.assertIn(f"{key.title()} · **{value:,} NP**",text)
         for items in self.policy["minimum_gp_millions"].values():
             for key,value in items.items():
                 self.assertIn(f"{key.title()} · **{value}M GP**",text)
         self.assertIn("within 48 hours",text)
         self.assertIn("RuneProfile",text)
         self.assertIn("Submit Achievement",text)
-        self.assertIn("300 eligible CP",text)
+        self.assertIn("300 eligible NP",text)
         self.assertTrue(all(len(body)<=4096 for _,body in sections))
 
     def test_disabled_draft_and_digest_gate(self):
