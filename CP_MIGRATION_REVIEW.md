@@ -118,3 +118,11 @@ command. The approved policy and release configuration remain inactive until
 the actual launch decision.
 
 The rank recovery journal and restoration routines are internal maintenance tools only. Do not expose journal or restore commands in Discord. Interrupted changes require an explicitly authorized operator recovery, with the original journal and current role/identity checks preserved.
+
+For an Apex checkpoint independently retained and retrieved into a private staging
+folder, run the internal Python helper `verify_retrieved_checkpoint(path, manifest_fingerprint)`
+from `contributions_migration_backup`. It checks the pinned receipt, file inventory,
+byte lengths, SHA-256, schema and full SQLite integrity in disposable restored copies.
+It does not touch the live databases, attest storage independence, verify Sync's
+backup or verify Discord roles. A successful check is only one component of the
+operator recovery evidence; never issue the recovery attestation from this result alone.
