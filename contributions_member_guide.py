@@ -109,15 +109,32 @@ def publication_policy(env):
         raise GuidePublicationError("Read-only preview policy required")
     return policy,True
 
-def pin_description(policy,preview):
+JOIN_CHANNEL_ID=1537889319220551753
+GUIDE_TOPIC="Novus maintained clan points reference | ranking-guide-v1"
+
+async def resolve_guide_target(guild):
+    """Link only to the complete, Sync-authored dedicated guide; otherwise use its dropdown."""
+    matches=[c for c in guild.text_channels if c.topic==GUIDE_TOPIC and c.name.endswith("clan-points")]
+    if len(matches)!=1:return JOIN_CHANNEL_ID
+    try:
+        messages=[m async for m in matches[0].history(limit=16,oldest_first=True)]
+        titles=[PREFIX+TITLES[0],*TITLES[1:]]
+        if len(messages)==len(titles) and all(m.author.id==SYNC_BOT_ID and not m.webhook_id and len(m.embeds)==1 and m.embeds[0].title==title for m,title in zip(messages,titles)):
+            return matches[0].id
+    except Exception:
+        pass
+    return JOIN_CHANNEL_ID
+
+def pin_description(policy,preview,guide_id=JOIN_CHANNEL_ID):
     drop=policy["drop"]
     start="**Effective January 1, 2027**\n\n" if preview else ""
+    destination=f"<#{guide_id}>" if guide_id!=JOIN_CHANNEL_ID else f"<#{JOIN_CHANNEL_ID}> → Explore Novus → Ranking System"
     return (start+f"**{drop['gp_per_point']//1000000}M GP = 1 CP** · {drop['minimum_points']} to {drop['maximum_points_per_person_per_drop']} CP per eligible player, per drop.\n\n"
             "• Split by total party size; clan members only earn CP.\n"
             "• Duos: both must be clan members. Teams of 3+: at least two.\n"
             "• Clan member must receive the drop. No FFA.\n"
             "• Dink preferred; manual proof accepted.\n\n"
-            "**Full rules, item floors and kits:** <#1537889319220551753> → Explore Novus → Ranking System.")
+            f"**Full rules, item floors and kits:** {destination}.")
 
 async def publish(bot,env):
     """Maintain one concise reference pin; never create a guide thread."""
@@ -133,7 +150,8 @@ async def publish(bot,env):
     perms=parent.permissions_for(guild.me)
     if not (getattr(perms,"pin_messages",False) or perms.manage_messages):
         raise GuidePublicationError("Guide pin permission unavailable")
-    desired=discord.Embed(title=PIN_TITLE,description=pin_description(policy,preview),color=CHAMPAGNE)
+    guide_id=await resolve_guide_target(guild)
+    desired=discord.Embed(title=PIN_TITLE,description=pin_description(policy,preview,guide_id),color=CHAMPAGNE)
     def owned(m):
         return m.author.id==bot.user.id and not m.webhook_id and len(m.embeds)==1 and m.embeds[0].title in (PIN_TITLE,LEGACY_PIN_TITLE)
     pins=parent.pins()
@@ -169,4 +187,4 @@ async def publish(bot,env):
                 raise GuidePublicationError("Attached guide contains other content; preserved")
         await thread.delete(reason="Requested removal of obsolete bot-only ranking guide thread")
     logging.info("Novus clan points reference pin verified message=%s preview=%s",root.id,preview)
-    return 1537889319220551753
+    return guide_id
