@@ -1,5 +1,6 @@
 """Offline catalogue reconciliation validation. Never authorizes live awards."""
 import json
+from fractions import Fraction
 from pathlib import Path
 from contributions_ranking_preview import load_draft
 
@@ -49,7 +50,8 @@ def load_review(path=REVIEW_PATH,*,draft=None):
                     raise ValueError("Unreviewed bot floor")
     fixed_seen=set()
     for row in data["fixed_rows"]:
-        key=row["reward"].casefold().replace("’","'")
+        key=("jalrek-jad" if row["reward"]=="Jal-rek Jad (Jad transmog)"
+             else row["reward"].casefold().replace("’","'"))
         if key in fixed_seen:
             raise ValueError("Duplicate fixed reward")
         fixed_seen.add(key)
@@ -65,6 +67,13 @@ def load_review(path=REVIEW_PATH,*,draft=None):
             raise ValueError("Fixed reward comparison drift")
     if set(data["bot_only_fixed_rewards"])!=set(draft["fixed_points"])-fixed_seen:
         raise ValueError("Unreviewed fixed reward")
+    unconfigured=data.get("unconfigured_fixed_rewards",[])
+    if (not isinstance(unconfigured,list) or any(not isinstance(name,str) or not name.strip() for name in unconfigured)
+            or len(set(unconfigured))!=len(unconfigured)
+            or any(name.casefold().replace("’","'") in draft["fixed_points"] for name in unconfigured)):
+        raise ValueError("Unconfigured reward list conflicts with bot policy")
+    if {name.casefold().replace("’","\'") for name in unconfigured} != set(draft.get("excluded_fixed_rewards", [])):
+        raise ValueError("Excluded fixed rewards are not reconciled with draft policy")
     return data
 
 
@@ -100,6 +109,52 @@ def load_identities(path=IDENTITIES_PATH,*,review=None):
             raise ValueError("Incomplete grouped catalogue row")
     return indexed
 
+# Completed-item quote IDs and encounter identities verified against OSRS Wiki.
+# These are preview-only formula mappings, not production award authorization.
+# The vestige formula/floor and axe quarter-share were confirmed by Jeremy;
+# the axe's 75m minimum remains a draft Council floor.
+DT2_COMPONENTS={
+    28285: ("Vardorvis",28307,"Ultor ring",Fraction(1),5_000_000),
+    28281: ("Duke Sucellus",28313,"Magus ring",Fraction(1),5_000_000),
+    28279: ("The Whisperer",28316,"Bellator ring",Fraction(1),5_000_000),
+    28283: ("The Leviathan",28310,"Venator ring",Fraction(1),5_000_000),
+    28319: ("Vardorvis",28338,"Soulreaper axe",Fraction(1,4),0),
+    28321: ("Duke Sucellus",28338,"Soulreaper axe",Fraction(1,4),0),
+    28323: ("The Whisperer",28338,"Soulreaper axe",Fraction(1,4),0),
+    28325: ("The Leviathan",28338,"Soulreaper axe",Fraction(1,4),0),
+}
+
+
+def dt2_component_rule(item_id):
+    row=DT2_COMPONENTS.get(item_id)
+    if row is None:
+        return None
+    encounter,completed,name,share,deduction=row
+    return {"encounter":encounter,"completed_item_id":completed,"completed_item":name,
+            "component_share_numerator":share.numerator,"component_share_denominator":share.denominator,
+            "deduction_gp":deduction,"minimum_gp":50_000_000 if deduction else 75_000_000,
+            "formula_confirmed":True,"floor_status":"owner_confirmed" if deduction else "draft_council_review",
+            "quote_reference":"https://oldschool.runescape.wiki/w/"+name.replace(" ","_"),
+            "approved_for_live_awards":False}
+
+
+def cloth_component_rule(item_id):
+    from contributions_component_preview import CLOTH_ID, GAUNTLETS_ID, BRACELET_ID, CLOTH_FLOOR
+    if item_id!=CLOTH_ID:
+        return None
+    return {"encounter":"Doom of Mokhaiotl","completed_item_id":GAUNTLETS_ID,
+            "completed_item":"Confliction gauntlets","deduction_item_id":BRACELET_ID,
+            "deduction_item":"Tormented bracelet","component_share_numerator":1,
+            "component_share_denominator":1,"deduction_gp":0,"minimum_gp":CLOTH_FLOOR,
+            "formula_confirmed":True,"floor_status":"owner_confirmed",
+            "approved_for_live_awards":False}
+
+
+def _encounter_key(value):
+    value=" ".join(value.casefold().split())
+    return value.removeprefix("the ")
+
+
 def preview_catalogue_entry(source_group,item_id,*,verified_encounter=False,encounter_name=None):
     """Build a catalogue entry only for a matching, documented draft floor.
 
@@ -115,20 +170,33 @@ def preview_catalogue_entry(source_group,item_id,*,verified_encounter=False,enco
     row=load_identities(review=review).get(item_id)
     if row is None or row["source"]!=source_group:
         return {"status":"item_or_source_unresolved","entry":None}
-    if row["valuation_status"]=="component_valuation_unresolved":
-        return {"status":"component_valuation_unresolved","entry":None}
     rule=next(r for r in review["unique_rows"] if r["source"]==row["source"] and r["item"]==row["item"])
+    component=(dt2_component_rule(item_id) or cloth_component_rule(item_id)) if row["valuation_status"]=="component_valuation_unresolved" else None
+    if row["valuation_status"]=="component_valuation_unresolved" and (component is None or source_group not in ("dt2","doom")):
+        return {"status":"component_valuation_unresolved","entry":None}
     if rule["review_state"]!="matching_drafts":
         return {"status":"floor_unresolved","entry":None}
+    if component is not None:
+        if _encounter_key(encounter_name)!=_encounter_key(component["encounter"]):
+            return {"status":"item_or_source_unresolved","entry":None}
+        if rule["bot_floor_m"]*1_000_000 != component["minimum_gp"]:
+            return {"status":"floor_unresolved","entry":None}
+        return {"status":"draft_preview","entry":CatalogueEntry(
+            item_id,encounter_name,minimum_gp=component["minimum_gp"],
+            completed_item_id=component["completed_item_id"],
+            component_share=Fraction(component["component_share_numerator"],component["component_share_denominator"]),
+            component_deduction_gp=component["deduction_gp"],
+            component_deduction_item_id=component.get("deduction_item_id")),
+            "component_rule":component}
     return {"status":"draft_preview","entry":CatalogueEntry(item_id,encounter_name,minimum_gp=rule["bot_floor_m"]*1000000)}
 
 
 def website_alignment_proposal():
     """Produce a complete, offline Council decision packet, not an award catalogue.
 
-    Prefer the more granular website values as a recommendation only. Keep
-    research IDs separate from verified encounter bindings. Component values
-    are deliberately withheld, and conditional cosmetic retroactivity is
+    Retain the owner-confirmed bot draft floors; missing floors remain pending. Keep
+    research IDs separate from verified encounter bindings. Document verified DT2
+    and cloth formula mappings without activating awards; and conditional cosmetic retroactivity is
     not interpreted as permission to award historic points.
     """
     review=load_review()
@@ -142,9 +210,10 @@ def website_alignment_proposal():
             "source":identity["source"],"item":identity["item"],
             "variant":identity.get("variant"),"research_item_id":item_id,
             "website_floor_m":rule["website_floor_m"],"old_bot_floor_m":rule["bot_floor_m"],
-            "proposed_floor_m":None if component else rule["website_floor_m"],
+            "proposed_floor_m":None if component or rule["review_state"]!="matching_drafts" else rule["bot_floor_m"],
             "review_state":rule["review_state"],
             "requires_component_decision":component,
+            "component_rule":(dt2_component_rule(item_id) or cloth_component_rule(item_id)) if component else None,
             "encounter_verified":False,"approved":False,
         })
     rewards=[{
@@ -157,6 +226,7 @@ def website_alignment_proposal():
             "policy_version":review["policy_version"],
             "valuation":dict(review["valuation"]),
             "items":items,"fixed_rewards":rewards,
+            "unconfigured_fixed_rewards":list(review.get("unconfigured_fixed_rewards",[])),
             "summary":{"catalogue_rows":len(rows),"item_variants":len(items),
                        "component_decisions":sum(r["requires_component_decision"] for r in items),
                        "floor_conflicts":sum(r["review_state"]=="conflicting_floors" for r in rows.values()),

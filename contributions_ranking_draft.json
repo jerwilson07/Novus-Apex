@@ -9,7 +9,7 @@
   },
   "drop": {
     "gp_per_point": 1000000,
-    "minimum_points": 2,
+    "minimum_points": 1,
     "manual_window_days": 7,
     "review": {
       "required": true,
@@ -36,8 +36,7 @@
       "denial_award_points": 0
     },
     "cap_scope": "per_eligible_person_after_split",
-    "rounding": "half_up_total_pool_once",
-    "remainder_order": "recipient_then_eligible_discord_id",
+    "rounding": "half_up_per_person_after_split",
     "minimum_effective_gp": 1000000,
     "minimum_award_scope": "individual_after_split",
     "maximum_points_per_person_per_drop": 250
@@ -183,8 +182,8 @@
     "member_of_month": 50,
     "server_boost_cap_per_member_month": 50,
     "competition_minimum_kc": {
-      "standard_boss": 25,
-      "long_or_wave_boss": 5,
+      "standard_boss": 10,
+      "long_or_wave_boss": 10,
       "raid": 5
     },
     "competition_boss_overrides": {}
@@ -214,7 +213,9 @@
     },
     "tfa": {
       "rondache": 30,
-      "zorya's tome": 50
+      "zorya's tome": 50,
+      "horn of bran": 200,
+      "ascension crossbows": 150
     },
     "nightmare": {
       "nightmare staff": 50,
@@ -242,7 +243,13 @@
     "nex": {
       "ancient hilt": 50,
       "zaryte vambraces": 100,
-      "torva pieces": 150
+      "torva pieces": 150,
+      "nihil horn": 300
+    },
+    "doom": {
+      "mokhaiotl cloth": 50,
+      "eye of ayak": 50,
+      "avernic treads": 150
     }
   },
   "megarares": [
@@ -250,6 +257,10 @@
     "scythe of vitur",
     "tumeken's shadow",
     "obligator"
+  ],
+  "excluded_fixed_rewards": [
+    "ava's assembler ornament kit",
+    "zulrah mutagen"
   ],
   "fixed_points": {
     "pvm pet": 100,
@@ -277,7 +288,12 @@
     "ancient fabric": 50
   },
   "transition": {
-    "grandfather": true,
+    "membership_launch_mode": "squire_retroactive_placement",
+    "preserve_held_skill_ranks": true,
+    "grandfather": false,
+    "preserve_tenure": true,
+    "require_cp_all_membership_ranks": true,
+    "unverified_achievement_credit": "verified_only",
     "retroactive_achievements": true,
     "prior_pets": false,
     "repeat_pets_kits": {
@@ -335,9 +351,9 @@
     "carry_approved_trial_points_to_member": true,
     "require_staff_approval": true,
     "direct_entry_unchanged": false,
-    "deadline_policy": "pending_council_alignment",
+    "deadline_policy": "staff_approved_extension_if_pathway_complete_cp_shortfall",
     "completed_pathway_before_month": "no_separate_minimum_tenure_proposed",
-    "notes": "Verified current trial window, 300 net reviewed eligible CP excluding cosmetics, pathway completion and staff approval. All approved CP and tenure carry into full membership without deduction. Direct full-member entry is Duellist. Deadline treatment remains pending Council alignment; no activation.",
+    "notes": "Verified current trial window, 300 net reviewed eligible CP excluding cosmetics, pathway completion and staff approval. All approved CP and tenure carry into full membership without deduction. Direct full-member entry is Duellist. At the deadline, a completed pathway with fewer than 300 qualifying CP retains trial status for staff-approved extension; no automatic promotion, extension, or removal. No activation.",
     "trial_points_required": 300,
     "points_scope": "verified_current_trial_window",
     "graduation_cp_cost": 0,
@@ -367,4 +383,5 @@
     "repeat_cooldown_days": null
   }
 }
+
 

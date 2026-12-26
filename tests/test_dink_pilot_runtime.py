@@ -26,3 +26,20 @@ class PilotRuntimeTests(unittest.TestCase):
         app,port=build({"DINK_PILOT_ENABLED":"false","PORT":"8080"})
         self.assertEqual(port,8080)
         self.assertEqual({r.resource.canonical for r in app.router.routes()},{"/health"})
+
+
+    def test_observation_export_is_opt_in_and_independently_scoped(self):
+        from dink_observation_protocol import PATH
+        with tempfile.TemporaryDirectory() as tmp:
+            env={"DINK_PILOT_ENABLED":"true","DINK_PILOT_USER_ID":"123456789012345678",
+                 "DINK_PILOT_DATA_DIR":tmp,"DINK_SYNC_ORIGIN":"https://sync.example.com",
+                 "DINK_RECEIVER_ORIGIN":"https://receiver.example.com",
+                 "DINK_REGISTRY_KEY":"01"*32,"DINK_ENROLLMENT_KEY":"02"*32,
+                 "DINK_TOKEN_KEY":"03"*32,"DINK_HASH_KEY":"04"*32,
+                 "DINK_OBSERVATION_EXPORT_ENABLED":"true",
+                 "DINK_OBSERVATION_EXPORT_KEY":"05"*32,"DINK_OBSERVATION_EXPORT_WOM_ID":"12345"}
+            app,_=build(env)
+            self.assertIn(PATH,{r.resource.canonical for r in app.router.routes()})
+            for change in ({"DINK_OBSERVATION_EXPORT_KEY":"01"*32},{"DINK_OBSERVATION_EXPORT_WOM_ID":""}):
+                with self.assertRaises(ValueError):
+                    build(dict(env,**change))

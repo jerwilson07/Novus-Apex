@@ -65,6 +65,20 @@ def start_isolated_feed(bot,env,service):
 def install_rank_commands(bot,pb_preview,environ=None):
     """Select one registration; manual-only mode never opens the award ledger."""
     env=os.environ if environ is None else environ
+    if env.get("CP_MIGRATION_REVIEW_ENABLED")=="true":
+        try:
+            from contributions_migration_discord import install as install_migration_review
+            install_migration_review(bot.tree,env)
+            log.info("Private CP migration authorization available; no execution")
+        except Exception:
+            log.warning("Private CP migration authorization unavailable; no execution")
+    if env.get("CP_MIGRATION_EXECUTION_ENABLED")=="true":
+        try:
+            from contributions_migration_runtime import install as install_migration_execution
+            install_migration_execution(bot,env)
+            log.info("Private migration maintenance commands installed; no startup execution")
+        except Exception:
+            log.warning("Private migration maintenance unavailable; no execution")
     council=None
     try:
         council=configured_council_handler(pb_preview,env)
@@ -77,7 +91,7 @@ def install_rank_commands(bot,pb_preview,environ=None):
                 install_report_commands(bot.tree,service)
                 return "reports"
         except Exception:
-            log.warning("NP rank reports unavailable; retaining configured private rank tools")
+            log.warning("CP rank reports unavailable; retaining configured private rank tools")
     if env.get("CP_MANUAL_ACHIEVEMENTS_ENABLED")=="true":
         try:
             achievements=configured_achievement_service(GUILD_ID,env)
@@ -93,4 +107,5 @@ def install_rank_commands(bot,pb_preview,environ=None):
     if council is not None and install_council(bot,pb_preview,handler=council,environ=env):
         return "council"
     return "disabled"
+
 

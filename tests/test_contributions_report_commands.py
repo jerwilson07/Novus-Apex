@@ -55,17 +55,27 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         profile={"username":"Vecs","current_rank":"duellist","completed_months":2,
             "membership":"member","lifetime":650,"weekly_pace":100,
             "promotion_estimate":"About 5 weeks to eligibility",
+            "estimated_eligibility_on":"2027-01-18","estimate_uses_cp_pace":True,
             "rank_progress":{"status":"preview","next_rank":"inquisitor","next_requirements":{
                 "points":{"current":650,"required":1000,"remaining":350},
                 "tenure":{"current":2,"required":3},"approval_required":False}}}
         card=rank_embed(profile)
-        self.assertIsNone(card.footer.text)
         fields={f.name:f.value for f in card.fields}
         self.assertIn("Vecs",card.description)
+        self.assertEqual(card.title,"NOVUS | Rank Progression")
         self.assertEqual(fields["Current Rank"],rank_label("duellist"))
         self.assertIn("650/1,000",fields["Next Rank • "+rank_label("inquisitor")])
         self.assertIn("🟨"*3+"⬛"*2+"  65%",fields["Next Rank • "+rank_label("inquisitor")])
-        self.assertIn("5 weeks",fields["Estimated Promotion"])
+        self.assertEqual(fields["Tenure"],"2 completed months")
+        precise=dict(profile,tenure_extra_days=4)
+        self.assertEqual({f.name:f.value for f in rank_embed(precise).fields}["Tenure"],"2 months, 4 days")
+        self.assertEqual(fields["Novus Points"],"**650 NP**")
+        self.assertIn("January 18, 2027",fields["Estimated Rank Up"])
+        self.assertIn("~100 NP/week",fields["Estimated Rank Up"])
+        self.assertIsNone(card.footer.text)
+        pending=dict(profile,estimated_eligibility_on=None,promotion_estimate="Insufficient recent NP history")
+        self.assertIn("Pending",{f.name:f.value for f in rank_embed(pending).fields}["Estimated Rank Up"])
+        self.assertNotIn("January 18",{f.name:f.value for f in rank_embed(pending).fields}["Estimated Rank Up"])
         trial=dict(profile,membership="trial",current_rank="trial member",trial_days=8,
             trial_pathway="raid_trial",trial_pathway_completed=True,
             trial_progress={"trial_points":250,"required_trial_points":300})
@@ -73,7 +83,29 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(rank_label("duellist"),fields["Next Rank • Full Membership"])
         self.assertIn("250/300",fields["Next Rank • Full Membership"])
         self.assertIn("50 NP remaining",fields["Next Rank • Full Membership"])
+        self.assertEqual(fields["Current Rank"],rank_label("squire"))
+        self.assertEqual(fields["Tenure"],"8 days in current trial")
+        self.assertIn("Cosmetic and retroactive NP count toward lifetime NP only",fields["Next Rank • Full Membership"])
+        met=dict(trial,trial_progress={"trial_points":350,"required_trial_points":300})
+        met_fields={f.name:f.value for f in rank_embed(met).fields}
+        self.assertIn("NP requirement met",met_fields["Next Rank • Full Membership"])
+        self.assertNotIn("0 NP remaining",met_fields["Next Rank • Full Membership"])
+        self.assertIn("Staff approval",met_fields["Outstanding Requirements"])
+        member_met=dict(profile,rank_progress={"status":"preview","next_rank":"inquisitor","next_requirements":{
+            "points":{"current":1100,"required":1000,"remaining":0},
+            "tenure":{"current":2,"required":3},"approval_required":False}})
+        completed={f.name:f.value for f in rank_embed(member_met).fields}["Next Rank • "+rank_label("inquisitor")]
+        self.assertIn("NP requirement met",completed)
+        self.assertIn("Tenure: 2/3 months",completed)
         self.assertIn("650 NP",fields["Novus Points"])
+        from datetime import datetime,timezone
+        expired=dict(trial,trial_deadline=datetime(2026,12,18,18,tzinfo=timezone.utc),
+            trial_deadline_expired=True,trial_pathway_completed=False,estimated_eligibility_on=None,
+            promotion_estimate="Trial deadline passed; staff review required")
+        fields={f.name:f.value for f in rank_embed(expired).fields}
+        self.assertIn("Deadline passed",fields["Next Rank • Full Membership"])
+        self.assertIn("Staff deadline review",fields["Outstanding Requirements"])
+        self.assertIn("staff review required",fields["Estimated Rank Up"])
 
     async def test_rank_rejects_foreign_guild_privately(self):
         reports=ContributionReports.__new__(ContributionReports)
@@ -117,3 +149,4 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(ValueError):
                     configured_report_commands(GUILD_ID,env)
             ledger.assert_not_called()
+

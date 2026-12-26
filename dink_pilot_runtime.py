@@ -2,6 +2,7 @@
 import logging
 import os
 import re
+import sys
 from pathlib import Path
 from aiohttp import web
 from dink_membership_client import registry_loader
@@ -52,6 +53,24 @@ def build(env):
     from dink_enrollment_protocol import REDEEM_PATH
     route=next(r for r in enrollment.router.routes() if r.method=="POST")
     app.router.add_post(REDEEM_PATH,route.handler)
+    # Disabled by default. A separate readback key and exact WOM account
+    # are required; this never exports the token database or raw payload.
+    if env.get("DINK_OBSERVATION_EXPORT_ENABLED")=="true":
+        from dink_observation_export import attach_export
+        export_key=secret(env,"DINK_OBSERVATION_EXPORT_KEY")
+        scope=env.get("DINK_OBSERVATION_EXPORT_WOM_ID","")
+        if export_key in keys or not re.fullmatch(r"[1-9][0-9]{0,18}",scope):
+            raise ValueError("Independent observation export key and pilot WOM account required")
+        attach_export(app,queue,key=export_key,scope_wom_id=int(scope))
+    if env.get("DINK_RETAINED_EXPORT_ENABLED")=="true":
+        from dink_retained_transport import temporary_config,attach_retained_export
+        cfg=temporary_config(env,"DINK_RETAINED_EXPORT_ENABLED")
+        if cfg is not None:
+            scope,transfer_key,digest,expiry=cfg
+            if transfer_key in keys:
+                raise ValueError("Independent retained proof key required")
+            attach_retained_export(app,root,loader,key=transfer_key,scope=scope,
+                expected_digest=digest,expires_at=expiry)
     async def health(request):
         return web.Response(text="observation-only pilot")
     app.router.add_get("/health",health)
@@ -95,7 +114,7 @@ if __name__=="__main__":
     # Emit only explicitly sanitized pilot outcome records; keep HTTP access logs off.
     logger = logging.getLogger("novus.dink.pilot")
     logger.setLevel(logging.INFO)
-    logger.addHandler(logging.StreamHandler())
+    logger.addHandler(logging.StreamHandler(sys.stdout))
     logger.propagate = False
     backup_logger = logging.getLogger("novus.backup")
     backup_logger.setLevel(logging.INFO)

@@ -42,6 +42,28 @@ class EventSourceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.queue(),result)
         self.assertEqual(self.ledger.totals(10)["points"],0)
 
+    async def test_polished_group_event_title_preserves_geotw_classification(self):
+        self.event.name="Group Event of the Week"
+        self.event.location="W346"
+        self.event.description="<:hueycoatl:123456> **Hueycoatl Mass**\n\n**Host:** <@10>"
+        result=await self.queue()
+        self.assertEqual([(r["discord_id"],r["points"]) for r in result["queued"]],[(10,20),(20,20),(10,30)])
+        self.assertEqual(self.ledger.totals(10)["points"],0)
+
+    async def test_malformed_or_untrusted_reserved_group_event_never_queues(self):
+        self.event.name="Group Event of the Week"
+        self.event.description="Not a verified Raider layout"
+        with self.assertRaises(ValueError):
+            await self.queue()
+        self.event.description="**Hueycoatl Mass**\n\n**Host:** <@10>"
+        self.event.location="W347"
+        with self.assertRaises(ValueError):
+            await self.queue()
+        self.event.location="W346"
+        self.event.creator_id=123
+        with self.assertRaises(ValueError):
+            await self.queue()
+
     async def test_scheduled_cancelled_or_wrong_creator_never_awarded(self):
         for status in (discord.EventStatus.scheduled,discord.EventStatus.cancelled):
             self.event.status=status
@@ -134,5 +156,65 @@ class EventSourceTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await queue_scheduled_event(self.guild,self.ledger,self.snapshot,self.attestation,
                     launch_at=self.now-timedelta(days=10),raider_bot_id=555,retain_attestation=retain)
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
+
+
+
+    def retained_raider(self,**overrides):
+        import json,hashlib
+        self.event.name="Group Event of the Week"
+        self.event.location="W346"
+        self.event.description="<:hueycoatl:123456> **Hueycoatl Mass**\n\n**Host:** <@10>"
+        proof=b"\x89PNG\r\n\x1a\nfixture"
+        record={"guild_id":GUILD_ID,"event_id":42,"event_start":self.event.start_time.isoformat(),
+            "event_end":self.event.end_time.isoformat(),"activity":"Hueycoatl Mass","reviewer_id":99,
+            "attendee_discord_ids":[10,20],"actual_host_discord_id":10,
+            "proof_sha256":hashlib.sha256(proof).hexdigest()}
+        record.update(overrides)
+        raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
+        return {"record_json":raw,"digest":hashlib.sha256(raw.encode()).hexdigest(),
+                "media_type":"image/png","proof":proof}
+
+    async def retained_queue(self,receipts,history=None,archive=None):
+        from contributions_event_source import queue_retained_geotw
+        return await queue_retained_geotw(self.guild,self.ledger,self.snapshot,receipts,
+            historical_primaries={10:1,20:3} if history is None else history,
+            launch_at=self.now-timedelta(days=10),raider_bot_id=555,now=self.now,
+            archive_receipt=archive or AsyncMock(return_value="raider:archive:42"))
+
+    async def test_retained_raider_contract_queues_exact_primary_once(self):
+        receipt=self.retained_raider()
+        result=await self.retained_queue([receipt])
+        self.assertEqual([(r["discord_id"],r["points"]) for r in result["queued"]],[(10,20),(20,20),(10,30)])
+        self.assertEqual(await self.retained_queue([receipt]),result)
+        self.assertEqual(self.ledger.totals(10)["points"],0)
+        self.assertEqual(self.ledger.totals(20)["points"],0)
+
+    async def test_retained_raider_conflicts_and_unverified_history_hold(self):
+        receipt=self.retained_raider()
+        archive=AsyncMock()
+        for receipts,history in (([],{10:1,20:3}),([receipt,receipt],{10:1,20:3}),
+            ([receipt],{10:2,20:3}),([receipt],{10:1}),([receipt],{10:1,20:4}),
+            ([self.retained_raider(actual_host_discord_id=99)],{10:1,20:3}),
+            ([self.retained_raider(attendee_discord_ids=[10,20,99])],{10:1,20:3,99:4}),
+            ([dict(receipt,proof=b"tampered")],{10:1,20:3}),
+            ([dict(receipt,digest="0"*64)],{10:1,20:3})):
+            with self.assertRaises(ValueError):
+                await self.retained_queue(receipts,history,archive)
+        archive.assert_not_awaited()
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
+
+    async def test_retained_raider_event_binding_and_archive_required(self):
+        archive=AsyncMock(return_value="")
+        receipt=self.retained_raider(activity="Different activity")
+        with self.assertRaises(ValueError):
+            await self.retained_queue([receipt],archive=archive)
+        archive.assert_not_awaited()
+        receipt=self.retained_raider()
+        with self.assertRaises(ValueError):
+            await self.retained_queue([receipt],archive=archive)
+        archive.assert_awaited_once()
         with self.ledger.transaction() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)

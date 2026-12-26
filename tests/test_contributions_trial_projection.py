@@ -62,8 +62,9 @@ class ProjectionTests(unittest.IsolatedAsyncioTestCase):
             path=Path(directory)/"review.sqlite3"
             ledger=ReviewLedger(path)
             now=datetime.now(timezone.utc).replace(microsecond=0)
-            for key,category,points in (("cape","cosmetics",100),("drop","drops",250)):
-                ledger.submit(key,20,category,now,{20:points},"test-policy","fixture")
+            for key,category,points,occurred in (("cape","cosmetics",100,now-timedelta(seconds=2)),
+                    ("drop","drops",250,now),("earlier","drops",299,now-timedelta(seconds=2))):
+                ledger.submit(key,20,category,occurred,{20:points},"test-policy","fixture")
                 ledger.decide(key,"approve:"+key,99,"approve",1,staff_ids={99},
                     active_recipient_ids={20},approved_policy_versions={"test-policy"})
             doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
@@ -86,7 +87,7 @@ class ProjectionTests(unittest.IsolatedAsyncioTestCase):
                 response=await client.post(PATH,json=payload,headers=headers)
                 self.assertEqual(response.status,200)
                 data=await response.json()
-                self.assertEqual((data["trial_points"],data["lifetime_points"]),(250,350))
+                self.assertEqual((data["trial_points"],data["lifetime_points"]),(549,649))
                 response=await client.post(PATH,json=dict(payload,episode_id=8),headers=headers)
                 self.assertEqual(response.status,503)
                 response=await client.post(PATH,data='{"discord_id":20,"episode_id":8,"episode_id":7}',
@@ -98,5 +99,51 @@ class ProjectionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status,404)
                 server.snapshot=None
                 response=await client.post(PATH,json=payload,headers=headers)
+                self.assertEqual(response.status,503)
+            self.assertEqual(path.read_bytes(),before)
+
+            # At the exact expired deadline, the ordinary endpoint remains
+            # unavailable. Only explicit, matching review mode can read CP.
+            row=doc["rank_evidence"][0]
+            row.pop("trial_episode_id")
+            row.pop("trial_started_at")
+            row.pop("trial_deadline")
+            row.update(trial_review_episode_id=7,
+                trial_review_started_at=(now-timedelta(days=7)).isoformat(),
+                trial_review_deadline=(now-timedelta(seconds=1)).isoformat())
+            server=TrialProjection(Obj(),ContributionReports(ReadOnlyLedger(path)),Mock(),"a"*64,8096)
+            server.snapshot=MembershipSnapshot(doc,now=int(now.timestamp()))
+            async with TestClient(TestServer(server.application())) as client:
+                response=await client.post(PATH,json=payload,headers=headers)
+                self.assertEqual(response.status,503)
+                deadline=int((now-timedelta(seconds=1)).timestamp())
+                response=await client.post(PATH,json=dict(payload,review_deadline=deadline),headers=headers)
+                self.assertEqual(response.status,200)
+                data=await response.json()
+                self.assertEqual(data["trial_points"],299) # Excludes later drop and earlier cosmetic.
+                self.assertEqual(data["lifetime_points"],649)
+                response=await client.post(PATH,json=dict(payload,review_deadline=deadline+1),headers=headers)
+                self.assertEqual(response.status,503)
+            self.assertEqual(path.read_bytes(),before)
+
+            # Once an independently approved extension changes the *same*
+            # trial episode back to an active window, qualifying CP accrued
+            # past the original deadline counts without losing prior credit.
+            row.pop("trial_review_episode_id")
+            row.pop("trial_review_started_at")
+            row.pop("trial_review_deadline")
+            extended=now+timedelta(days=3)
+            row.update(trial_episode_id=7,trial_started_at=(now-timedelta(days=7)).isoformat(),
+                       trial_deadline=extended.isoformat())
+            server=TrialProjection(Obj(),ContributionReports(ReadOnlyLedger(path)),Mock(),"a"*64,8096)
+            server.snapshot=MembershipSnapshot(doc,now=int(now.timestamp()))
+            async with TestClient(TestServer(server.application())) as client:
+                response=await client.post(PATH,json=payload,headers=headers)
+                self.assertEqual(response.status,200)
+                data=await response.json()
+                self.assertEqual((data["trial_points"],data["lifetime_points"]),(549,649))
+                self.assertEqual(data["episode_id"],7)
+                self.assertEqual(data["deadline"],int(extended.timestamp()))
+                response=await client.post(PATH,json=dict(payload,review_deadline=deadline),headers=headers)
                 self.assertEqual(response.status,503)
             self.assertEqual(path.read_bytes(),before)

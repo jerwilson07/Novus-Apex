@@ -13,6 +13,17 @@ from novus_roles import STAFF_IDS
 
 POINTS_FIELD = "Novus Points"
 
+def embed_signature(embed):
+    # Discord may add proxy URLs, type or flags to returned embed objects.
+    # We author no external media or URLs, and require exactly our visible content.
+    return (embed.title,embed.description,embed.colour.value if embed.colour else None,
+            embed.author.name,embed.footer.text,embed.timestamp,
+            embed.url,embed.author.url,embed.author.icon_url,embed.footer.icon_url,
+            tuple((f.name,f.value,f.inline) for f in embed.fields),
+            embed.image.url,embed.thumbnail.url)
+
+
+
 def review_card(original, awards, *, reviewer_name=None, reviewed_at=None,
                 reviewer_avatar_url=None, drop_value_gp=None, fixed_reward=False):
     """Preserve drop evidence and use the shared cyan palette in both states."""
@@ -170,3 +181,4 @@ async def notify_denial(submitter, reason, *, committed_state):
         # Preserve uncertainty instead of treating it as safe to resend.
         return "dm_unknown"
     return "dm_sent"
+

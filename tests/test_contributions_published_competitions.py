@@ -44,6 +44,29 @@ class PublishedCompetitionTests(unittest.TestCase):
             self.ledger.decide("competition:42:10","attestor:deny",99,"deny",1,
                               staff_ids={99},active_recipient_ids={10},reason="Self review")
 
+    def test_published_minimums_and_review_rederive_exact_kc(self):
+        from contributions_published_competitions import pending_competition_proposals,verify_competition_proposal
+        for cid,activity,kind,minimum,metrics in (
+                (43,"botw","standard_boss",10,["zulrah"]),
+                (44,"botw","long_or_wave_boss",10,["sol_heredit"]),
+                (45,"rotw","raid",5,["chambers_of_xeric"])):
+            with self.subTest(activity=activity,kind=kind):
+                doc=deepcopy(self.document)
+                doc["results"][0].update(competition_id=cid,activity=activity,metrics=metrics,
+                    participants=[[1,minimum+1],[2,minimum],[3,minimum-1]])
+                args={"document":doc,"competition_id":cid,"content_type":kind,
+                      "historical_wom_ids":frozenset({1,2})}
+                result=self.queue(**args)
+                self.assertEqual([(r["discord_id"],r["points"]) for r in result["queued"]],
+                                 [(10,50),(20,25)])
+                self.assertEqual(result["held"],[])
+                self.assertEqual(self.queue(**args),result)
+                self.assertEqual(pending_competition_proposals(self.ledger,event_key=f"competition:{cid}:30"),[])
+                row=pending_competition_proposals(self.ledger,event_key=f"competition:{cid}:20")[0]
+                detail=verify_competition_proposal(self.ledger,row,self.snapshot,now=self.now)
+                self.assertEqual((detail["gain"],detail["points"],detail["winner"]),(minimum,25,False))
+                self.assertEqual(self.ledger.totals(20)["points"],0)
+
     def test_changed_result_stale_coverage_and_prelaunch(self):
         for field,value in (("coverage_complete",False),("generated_at",1800)):
             doc=deepcopy(self.document)
