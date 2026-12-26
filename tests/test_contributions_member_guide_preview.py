@@ -38,7 +38,7 @@ class MemberGuidePreviewTests(TestCase):
     def test_reference_is_short_and_points_to_dropdown(self):
         policy,preview=publication_policy({})
         body=pin_description(policy,preview)
-        self.assertEqual(PIN_TITLE,"NOVUS | Clan Points")
+        self.assertEqual(PIN_TITLE,"Novus Points")
         self.assertLess(len(body),600)
         self.assertIn("Explore Novus → Ranking System",body)
         self.assertNotIn("thread",body)
