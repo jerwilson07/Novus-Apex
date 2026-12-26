@@ -19,14 +19,23 @@ class MigrationRuntimeTests(TestCase):
                   "CP_MIGRATION_SIGNING_KEY":"0123456789abcdef"*4,
                   "CP_MIGRATION_APPROVED_POLICY_JSON":json.dumps(self.policy),
                   "CP_MIGRATION_CUTOFF":stamp(datetime.now(timezone.utc)-timedelta(days=1)),
-                  "CP_MIGRATION_EXECUTOR_READ_TOKEN":"1234567890abcdef"*4}
+                  "CP_MIGRATION_EXECUTOR_READ_TOKEN":"1234567890abcdef"*4,
+                  "NOVUS_RECOVERY_SCOPE":"a"*64,"NOVUS_RECOVERY_TOKEN":"b"*64,
+                  "NOVUS_RECOVERY_KEY":"c"*64,"NOVUS_RECOVERY_EXCHANGE_ENABLED":"false"}
         self.attestation={"manifest_fingerprint":self.env["CP_MIGRATION_REVIEW_FINGERPRINT"],
                           "policy_digest":digest(self.policy),"verified_at":stamp(datetime.now(timezone.utc)),
-                          "apex_backup_ref":"fixture:apex-volume-checkpoint",
-                          "sync_backup_ref":"fixture:sync-volume-checkpoint",
+                          "apex_backup_ref":"sha256:"+"1"*64,
+                          "sync_backup_ref":"sha256:"+"2"*64,
                           "role_snapshot_sha256":"abcdef0123456789"*4,
                           "off_volume_restore_verified":True,"role_snapshot_verified":True}
         self.env["CP_MIGRATION_RECOVERY_ATTESTATION"]=json.dumps(self.attestation)
+        self.pair={"verified_at":self.attestation["verified_at"],
+                   "apex":{"sha256":"1"*64,"created_at":self.attestation["verified_at"]},
+                   "sync":{"sha256":"2"*64,"created_at":self.attestation["verified_at"],
+                           "role_snapshot_sha256":self.attestation["role_snapshot_sha256"]}}
+        patcher=patch("contributions_migration_runtime.load_pair",return_value=self.pair)
+        self.load_pair=patcher.start()
+        self.addCleanup(patcher.stop)
     def test_disabled_by_default(self):
         self.assertIsNone(validate_environment({}))
         self.assertFalse(install(None,{}))
@@ -42,6 +51,8 @@ class MigrationRuntimeTests(TestCase):
         bad=[{"manifest_fingerprint":"e"*64},{"policy_digest":"e"*64},
              {"off_volume_restore_verified":False},{"role_snapshot_verified":False},
              {"apex_backup_ref":"local:/data/checkpoint"},
+             {"apex_backup_ref":"sha256:"+"3"*64},
+             {"role_snapshot_sha256":"1234567890abcdef"*4},
              {"sync_backup_ref":self.attestation["apex_backup_ref"]},
              {"role_snapshot_sha256":"e"*64},
              {"verified_at":stamp(datetime.now(timezone.utc)+timedelta(minutes=1))},
@@ -56,6 +67,17 @@ class MigrationRuntimeTests(TestCase):
                 validate_environment({**self.env,"CP_MIGRATION_RECOVERY_ATTESTATION":raw})
         with self.assertRaises(ValueError):
             validate_recovery(self.env,review,now=datetime.now(timezone.utc)+timedelta(hours=25))
+
+    def test_recovery_missing_tampered_stale_or_wrong_scope_fails_closed(self):
+        for change in ({"NOVUS_RECOVERY_SCOPE":"e"*64},{"NOVUS_RECOVERY_KEY":""},
+                       {"NOVUS_RECOVERY_EXCHANGE_ENABLED":"true"}):
+            with self.assertRaises(ValueError):
+                validate_environment({**self.env,**change})
+        self.load_pair.side_effect=ValueError("Receipt authentication failed")
+        with self.assertRaises(ValueError):validate_environment(self.env)
+        self.load_pair.side_effect=None
+        self.pair["apex"]["created_at"]=stamp(datetime.now(timezone.utc)-timedelta(days=2))
+        with self.assertRaises(ValueError):validate_environment(self.env)
 
     def test_never_creates_missing_ledger_or_archive(self):
         with TemporaryDirectory() as tmp:

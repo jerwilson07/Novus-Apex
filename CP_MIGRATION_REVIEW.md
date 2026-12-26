@@ -56,15 +56,22 @@ job executes a batch or rank change.
 * Set private `CP_MIGRATION_RECOVERY_ATTESTATION` only after an operator
   independently verifies Apex and Sync off-volume copies, rehearses an isolated
   restoration and verifies the pre-change Discord role/tenure snapshot. It is
-  an operator attestation, not a live remote-backup API verification. The JSON
+  an operator attestation cross-checked against the immutable authenticated
+  reciprocal recovery receipt and both actual retained ciphertext hashes on
+  Apex, not an unchecked operator declaration. The JSON
   must contain exactly: `manifest_fingerprint` (pinned review), `policy_digest`
   (pinned approved policy), `verified_at` (canonical UTC timestamp with
-  microseconds, after the cutoff and no more than 24 hours old),
-  `apex_backup_ref` and `sync_backup_ref` (distinct opaque independent
-  backup references, not local file paths), `role_snapshot_sha256` (SHA-256
+  microseconds, exactly the persisted pair receipt verification timestamp,
+  after the cutoff and no more than 24 hours old),
+  `apex_backup_ref` and `sync_backup_ref` (distinct `sha256:<64-hex>`
+  ciphertext hashes from that receipt, not local file paths), `role_snapshot_sha256` (SHA-256
   of the independently retained snapshot), and the two literal booleans
   `off_volume_restore_verified` and `role_snapshot_verified` set to true.
-  Do not record an attestation if backups or role snapshot are unavailable.
+  Keep the dedicated recovery key, token and exact manifest scope configured
+  with the recovery exchange disabled. Both checkpoints must have been created
+  after the cutoff and before the verification timestamp. A retry never
+  renews an old receipt. Do not record an attestation if backups or role
+  snapshot are unavailable.
   Missing, stale or mismatched attestations block execution configuration and
   are checked again before CP and rank writes. Never include storage credentials,
   member data or signed download links in the attestation.

@@ -25,6 +25,8 @@ from contributions_rank_migration import RankMigration
 from contributions_discord_rank_transport import DiscordRankTransport,launch_catalogue,authority_loader
 from novus_roles import COUNCIL_IDS
 from contributions_volume_lease import ledger_lease,finish_thread
+from contributions_recovery_bundle import configuration as recovery_configuration
+from contributions_recovery_receipts import load_pair
 
 WRITERS=("CP_REVIEW_RUNTIME_ENABLED","CP_DROP_PILOT_ENABLED","CP_PB_OBSERVATION_ENABLED",
          "CP_DINK_RETAINED_IMPORT_ENABLED","CP_LEDGER_INITIALIZE_ENABLED",
@@ -34,11 +36,7 @@ WRITERS=("CP_REVIEW_RUNTIME_ENABLED","CP_DROP_PILOT_ENABLED","CP_PB_OBSERVATION_
          "CP_MANUAL_ACHIEVEMENTS_ENABLED")
 
 def validate_recovery(env,review,*,now=None):
-    """Require current operator-attested independent recovery evidence.
-
-    This checks the attestation, not the remote storage provider or its contents.
-    The operator must independently verify restorability before recording it.
-    """
+    """Bind operator attestation to actual authenticated reciprocal recovery files."""
     raw=env.get("CP_MIGRATION_RECOVERY_ATTESTATION","")
     if not isinstance(raw,str) or not 0<len(raw)<=4096:
         raise ValueError("Independent recovery attestation required")
@@ -56,9 +54,9 @@ def validate_recovery(env,review,*,now=None):
                 or doc["role_snapshot_verified"] is not True):
             raise ValueError("Recovery evidence not bound to this review")
         refs=[doc[k] for k in ("apex_backup_ref","sync_backup_ref")]
-        if any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{7,199}",v)
-               or v.startswith(("/","file:","local:","same-volume:")) for v in refs) or refs[0]==refs[1]:
-            raise ValueError("Distinct independent backup references required")
+        if any(not isinstance(v,str) or not re.fullmatch(r"sha256:[0-9a-f]{64}",v)
+               for v in refs) or refs[0]==refs[1]:
+            raise ValueError("Distinct independent ciphertext hashes required")
         h=doc["role_snapshot_sha256"]
         if not isinstance(h,str) or not re.fullmatch(r"[0-9a-f]{64}",h) or h in (
                 review.fingerprint,digest(review.policy)) or len(set(h))<8:
@@ -69,7 +67,21 @@ def validate_recovery(env,review,*,now=None):
                 or not datetime.fromisoformat(review.cutoff)<=verified<=now
                 or now-verified>timedelta(hours=24)):
             raise ValueError("Fresh recovery evidence required")
-    except (TypeError,KeyError,AttributeError,ValueError) as exc:
+        # The exchange must be stopped for maintenance, but the dedicated key
+        # and token remain available solely to validate its immutable receipt.
+        if env.get("NOVUS_RECOVERY_EXCHANGE_ENABLED")=="true":
+            raise ValueError("Stop recovery exchange before execution")
+        scope,_,key=recovery_configuration({**env,"NOVUS_RECOVERY_EXCHANGE_ENABLED":"true"})
+        if scope!=review.fingerprint:
+            raise ValueError("Recovery scope does not match reviewed manifest")
+        pair=load_pair(Path("/data"),scope,key,now=now)
+        if (pair["verified_at"]!=doc["verified_at"]
+                or refs!=["sha256:"+pair[name]["sha256"] for name in ("apex","sync")]
+                or pair["sync"]["role_snapshot_sha256"]!=h
+                or any(not datetime.fromisoformat(review.cutoff)<=datetime.fromisoformat(pair[name]["created_at"])<=verified
+                       for name in ("apex","sync"))):
+            raise ValueError("Attestation does not match verified reciprocal recovery receipt")
+    except (TypeError,KeyError,AttributeError,ValueError,OSError) as exc:
         raise ValueError("Independent recovery attestation missing, invalid or stale") from exc
     return doc
 
