@@ -1757,6 +1757,8 @@ async def on_ready():
     try:
      from contributions_member_guide import publish as publish_rank_guide
      await publish_rank_guide(bot,os.environ)
+     from contributions_plugin_guides import publish_plugins
+     await publish_plugins(bot,os.environ)
     except Exception as exc:
      logging.warning("Novus ranking guide publication withheld: %s",type(exc).__name__)
   start_logged_task(load_rank_sprites(),name="achievement-sprite-provisioning")
