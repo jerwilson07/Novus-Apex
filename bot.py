@@ -1754,12 +1754,12 @@ async def on_ready():
    except Exception as exc:
     logging.warning("Rank bar emoji provisioning unavailable: %s",type(exc).__name__)
    try:
-    from contributions_member_guide import publish as publish_rank_guide
+    from contributions_member_guide import GuidePublicationError, publish as publish_rank_guide
     guide_id=await publish_rank_guide(bot,os.environ)
     from contributions_plugin_guides import publish_plugins
     await publish_plugins(bot,os.environ,guide_id)
    except Exception as exc:
-    logging.warning("Novus ranking guide or plugin publication withheld: %s",type(exc).__name__)
+    logging.warning("Novus ranking guide or plugin publication withheld: %s",str(exc) if type(exc).__name__=="GuidePublicationError" else type(exc).__name__)
   start_logged_task(load_rank_sprites(),name="achievement-sprite-provisioning")
  start_check_migration(bot)
  start_logged_task(clean_cosmetic_apex_footers(),name="apex-cosmetic-footer-cleanup")
