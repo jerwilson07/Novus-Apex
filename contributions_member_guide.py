@@ -1,4 +1,4 @@
-"""Render and maintain a single policy-backed member ranking guide.
+"""Render the policy-backed Novus Points reference; Sync owns public publication.
 No NP, roles, membership, or other channel messages are modified.
 """
 import json
@@ -144,54 +144,15 @@ def pin_description(policy,preview,guide_id=JOIN_CHANNEL_ID):
             f"**Full rules, item floors and kits:** {destination}.")
 
 async def publish(bot,env):
-    """Maintain one concise reference pin; never create a guide thread."""
-    import discord,inspect
-    from novus_brand_palette import CHAMPAGNE
-    policy,preview=publication_policy(env)
+    """Compatibility entry point: resolve the dedicated guide; never publish in #drops.
+
+    The owner removed the redundant drop-channel pin. Never fetch, post, pin,
+    edit, or delete a drop-channel message here, even if the guide is missing.
+    The plugin cleanup caller may use the verified guide target or the
+    established read-only ranking dropdown fallback.
+    """
     guild=bot.get_guild(GUILD_ID)
     if guild is None or guild.me is None:raise GuidePublicationError("Pinned Novus guild unavailable")
-    if int(policy["drop"]["review"]["channel_id"])!=DROP_CHANNEL_ID:raise GuidePublicationError("Unexpected drop channel policy")
-    parent=await guild.fetch_channel(DROP_CHANNEL_ID)
-    if not isinstance(parent,discord.TextChannel) or parent.guild.id!=GUILD_ID or "drop" not in parent.name.casefold():
-        raise GuidePublicationError("Pinned drops channel unavailable")
-    perms=parent.permissions_for(guild.me)
-    if not (getattr(perms,"pin_messages",False) or perms.manage_messages):
-        raise GuidePublicationError("Guide pin permission unavailable")
     guide_id=await resolve_guide_target(guild)
-    desired=discord.Embed(title=PIN_TITLE,description=pin_description(policy,preview,guide_id),color=CHAMPAGNE)
-    def owned(m):
-        return m.author.id==bot.user.id and not m.webhook_id and len(m.embeds)==1 and m.embeds[0].title in (PIN_TITLE,LEGACY_PIN_TITLE,PREVIOUS_PIN_TITLE)
-    pins=parent.pins()
-    if inspect.isawaitable(pins):pins=await pins
-    elif hasattr(pins,"__aiter__"):pins=[m async for m in pins]
-    roots=[getattr(item,"message",item) for item in pins if owned(getattr(item,"message",item))]
-    if not roots:
-        roots=[m async for m in parent.history(limit=100) if owned(m)]
-    if len(roots)>1:raise GuidePublicationError("Ambiguous ranking reference")
-    root=roots[0] if roots else await parent.send(embed=desired,allowed_mentions=discord.AllowedMentions.none(),silent=True)
-    if root.content or root.attachments or root.components:raise GuidePublicationError("Unexpected reference content")
-    if preview and not root.embeds[0].description.startswith(("**Effective January 1, 2027**","**Starts January 1, 2027**","**Launch: January 1, 2027**")):
-        raise GuidePublicationError("Never downgrade an active ranking reference")
-    if root.embeds[0].to_dict()!=desired.to_dict():
-        await root.edit(embed=desired,allowed_mentions=discord.AllowedMentions.none())
-    if not root.pinned:await root.pin(reason="Requested clan points reference")
-    fresh=await parent.fetch_message(root.id)
-    if not fresh.pinned or len(fresh.embeds)!=1 or fresh.embeds[0].title!=PIN_TITLE or fresh.embeds[0].description!=desired.description:
-        raise GuidePublicationError("Reference pin readback mismatch")
-    # Remove only an obsolete guide attachment that contains no member discussion.
-    try:
-        thread=await guild.fetch_channel(root.id)
-    except discord.NotFound:
-        thread=None
-    if thread is not None:
-        if not isinstance(thread,discord.Thread) or thread.parent_id!=parent.id or thread.name!=THREAD_NAME:
-            raise GuidePublicationError("Unexpected attached thread; preserved")
-        known={PREFIX+t for t in TITLES}
-        async for m in thread.history(limit=None):
-            if m.id==root.id:continue
-            if (m.author.id!=bot.user.id or m.webhook_id or m.content or m.components or m.attachments
-                or len(m.embeds)!=1 or m.embeds[0].title not in known):
-                raise GuidePublicationError("Attached guide contains other content; preserved")
-        await thread.delete(reason="Requested removal of obsolete bot-only ranking guide thread")
-    logging.info("Novus clan points reference pin verified message=%s preview=%s",root.id,preview)
+    logging.info("Novus Points guide target resolved channel=%s; drops reference disabled",guide_id)
     return guide_id
