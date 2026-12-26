@@ -38,21 +38,37 @@ def announce(kind,receipt):
     # Only content digests, configured scope, aggregate verification and size.
     log.info("NOVUS recovery %s %s",kind,json.dumps(receipt,sort_keys=True,separators=(",",":")))
 
-async def stream_to_file(stream,path,length):
-    if type(length) is not int or not 0<length<=MAX_BYTES:
+async def stream_to_file(stream,path,length,*,allow_unknown=False):
+    if not ((length is None and allow_unknown) or (type(length) is int and 0<length<=MAX_BYTES)):
         raise ValueError("Bounded recovery transfer required")
     count=0
     with path.open("xb") as handle:
         os.fchmod(handle.fileno(),0o600)
         async for block in stream.iter_chunked(CHUNK):
             count+=len(block)
-            if count>length or count>MAX_BYTES:
+            if (length is not None and count>length) or count>MAX_BYTES:
                 raise ValueError("Recovery transfer exceeds declared size")
             handle.write(block)
-        if count!=length:
+        if not count or (length is not None and count!=length):
             raise ValueError("Incomplete recovery transfer")
         handle.flush()
         os.fsync(handle.fileno())
+
+async def read_receipt(response):
+    # The HTTPS proxy can deliver a valid response using chunked framing.
+    length=response.content_length
+    if (response.status!=200 or response.content_type!="application/json"
+            or (length is not None and not 0<length<=8192)):
+        log.warning("NOVUS recovery POST not acknowledged status=%d",response.status)
+        raise ValueError("Apex off-volume checkpoint not acknowledged")
+    raw=bytearray()
+    async for block in response.content.iter_chunked(1024):
+        raw.extend(block)
+        if len(raw)>8192:
+            raise ValueError("Apex off-volume checkpoint not acknowledged")
+    if not raw or (length is not None and len(raw)!=length):
+        raise ValueError("Apex off-volume checkpoint not acknowledged")
+    return json.loads(raw)
 
 def attach_routes(app,config,root,sync_sources,role_loader,*,require_mount=True):
     """Independent role loader supplied by Sync; no member data in response logs."""
@@ -130,17 +146,13 @@ async def exchange(config,root,sources,*,url=URL,require_mount=True):
     outgoing=directory(root,"outgoing",require_mount=require_mount)
     path,source_receipt=await asyncio.to_thread(create,outgoing,sources,key,"apex",scope)
     announce("apex_local_checkpoint_verified",source_receipt)
-    headers={"Authorization":"Bearer "+token,"X-Novus-Recovery-Scope":scope}
+    headers={"Authorization":"Bearer "+token,"X-Novus-Recovery-Scope":scope,"Accept-Encoding":"identity"}
     timeout=aiohttp.ClientTimeout(total=180,connect=10,sock_read=120)
     async with aiohttp.ClientSession(timeout=timeout,trust_env=False,auto_decompress=False) as session:
         with path.open("rb") as handle:
             async with session.post(url,data=handle,allow_redirects=False,
                        headers={**headers,"Content-Type":"application/octet-stream"}) as response:
-                if (response.status!=200 or response.content_type!="application/json"
-                        or response.content_length is None or response.content_length>8192):
-                    log.warning("NOVUS recovery POST not acknowledged status=%d",response.status)
-                    raise ValueError("Apex off-volume checkpoint not acknowledged")
-                receipt=await response.json()
+                receipt=await read_receipt(response)
                 if receipt!=source_receipt:
                     raise ValueError("Independent Apex checkpoint receipt differs")
         target=target_for(incoming,"sync",scope)
@@ -148,13 +160,13 @@ async def exchange(config,root,sources,*,url=URL,require_mount=True):
         async with session.get(url,allow_redirects=False,headers=headers) as response:
             length=response.content_length
             if (response.status!=200 or response.content_type!="application/octet-stream"
-                    or type(length) is not int or not 0<length<=MAX_BYTES):
+                    or (length is not None and not 0<length<=MAX_BYTES)):
                 log.warning("NOVUS recovery GET not acknowledged status=%d",response.status)
                 raise ValueError("Sync encrypted checkpoint unavailable")
-            space(incoming,3*length)
+            space(incoming,3*(length if length is not None else MAX_BYTES))
             with tempfile.TemporaryDirectory(prefix=".incoming-",dir=incoming) as temp:
                 staged=Path(temp)/"received.nrb"
-                await stream_to_file(response.content,staged,length)
+                await stream_to_file(response.content,staged,length,allow_unknown=True)
                 sync_receipt=await asyncio.to_thread(retain,staged,incoming,key,"sync",scope)
     announce("apex_off_volume_restore_confirmed",receipt)
     announce("sync_off_volume_restore_verified_on_apex",sync_receipt)
