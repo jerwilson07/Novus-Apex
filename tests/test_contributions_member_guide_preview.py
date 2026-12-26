@@ -110,3 +110,23 @@ class PluginCleanupTests(__import__("unittest").IsolatedAsyncioTestCase):
         for message in originals+others:message.delete.assert_not_awaited()
         for thread in threads:thread.send.assert_not_awaited()
         self.assertEqual(threads[2].edit.await_count,2)
+
+class NoDropsGuidePublicationTests(__import__("unittest").IsolatedAsyncioTestCase):
+    async def test_deleted_drop_reference_is_never_recreated(self):
+        from types import SimpleNamespace as NS
+        from unittest.mock import AsyncMock,Mock
+        from contributions_member_guide import publish,GUIDE_CHANNEL_ID,GUIDE_TOPIC,JOIN_CHANNEL_ID,PREFIX,TITLES
+        from novus_channels import SYNC_BOT_ID
+        async def history(**kwargs):
+            for title in (PREFIX+TITLES[0],*TITLES[1:]):
+                yield NS(author=NS(id=SYNC_BOT_ID),webhook_id=None,embeds=[NS(title=title)])
+        guide=NS(id=GUIDE_CHANNEL_ID,name="novus-points-system",topic=GUIDE_TOPIC,history=history,send=AsyncMock())
+        guild=NS(me=object(),text_channels=[guide],fetch_channel=AsyncMock(),get_channel=Mock())
+        bot=NS(get_guild=lambda _:guild)
+        self.assertEqual(await publish(bot,{}),GUIDE_CHANNEL_ID)
+        guild.fetch_channel.assert_not_awaited()
+        guild.get_channel.assert_not_called()
+        guide.send.assert_not_awaited()
+        guild.text_channels=[]
+        self.assertEqual(await publish(bot,{}),JOIN_CHANNEL_ID)
+        guild.fetch_channel.assert_not_awaited()
