@@ -99,6 +99,18 @@ class IngressTests(AioHTTPTestCase):
         form.add_field("file",b"not an image",filename="bad.png",content_type="image/png")
         self.assertEqual((await self.client.post("/dink?token="+TOKEN,data=form)).status,400)
 
+class StrictLootCaptureTests(unittest.TestCase):
+    def test_invalid_items_and_party_are_not_silently_salvaged(self):
+        from dink_feed_ingress import clean_extra
+        for extra in ({"items":[{"id":1,"quantity":1},{}]},
+                      {"items":[{"id":1,"quantity":1},{"id":1,"quantity":2}]},
+                      {"items":[]},{"items":"bad"},{"party":["Vecs","Vecs"]},
+                      {"party":["Vecs"],"amascutMetadata":{"teamSize":2}}):
+            self.assertTrue(clean_extra(extra)["loot_evidence_invalid"])
+        valid=clean_extra({"items":[{"id":1,"quantity":1}],"party":["Vecs","Friend"],
+                           "amascutMetadata":{"teamSize":2}})
+        self.assertEqual(valid["reported_team_size"],2)
+        self.assertNotIn("loot_evidence_invalid",valid)
 class ImageTests(unittest.TestCase):
     def test_invalid_screenshot(self):
         with self.assertRaises(ValueError):

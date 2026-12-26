@@ -50,6 +50,16 @@ class ReadbackTests(unittest.TestCase):
         self.assertNotIn("PRIVATE",json.dumps(result))
         self.assertEqual(before,[p.read_bytes() for p in (self.tokens,self.observations)])
         self.assertEqual(result["cp_writes"],0)
+    def test_party_summary_and_capture_provenance_never_imply_verified_party(self):
+        self.insert(extra={"items":[{"id":123,"quantity":1}],"reported_party":["vecs","PRIVATE"],
+                           "reported_team_size":2,"loot_capture_version":2})
+        self.insert(extra={"items":[{"id":123,"quantity":1}],"reported_party":["other"],"reported_team_size":1})
+        self.insert(extra={"items":[{"id":123,"quantity":1}]})
+        result=inspect_receipts(self.root,snapshot(),now=NOW)
+        self.assertEqual(result["party_metadata_counts"],{"reported_unverified":1,"conflicting":1,"missing":1})
+        self.assertEqual(result["capture_provenance_counts"],{"strict_v2":1,"legacy_unverified":2})
+        self.assertTrue(all(not row["independent_party_verified"] and not row["game_event_verified"] for row in result["recent_loot"]))
+        self.assertNotIn("PRIVATE",json.dumps(result))
     def test_missing_enrollment_or_registry_fails_closed(self):
         with self.assertRaises(ValueError):
             inspect_receipts(self.root,dict(snapshot(),generated_at=NOW-61),now=NOW)
