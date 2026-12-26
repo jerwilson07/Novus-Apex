@@ -14,6 +14,7 @@ from datetime import datetime,timezone
 from contributions_policy import GUILD_ID,positive_int
 from contributions_migration_executor import apply_batch,digest,_approval
 from novus_roles import COUNCIL_IDS,STAFF_IDS
+from contributions_volume_lease import finish_thread
 
 REVIEW_TTL=24*60*60
 EXECUTION_TTL=15*60
@@ -158,6 +159,6 @@ async def apply_authorized(ledger,guild,manifest,approved_policy,*,ticket,key,lo
     council={did for did,r in roles.items() if r&COUNCIL_IDS}
     current=_now(now)
     _open(ticket,"council_approval",key,current,EXECUTION_TTL)
-    return await asyncio.to_thread(apply_batch,ledger,manifest,approval=approval,approved_policy=approved_policy,
+    return await finish_thread(apply_batch,ledger,manifest,approval=approval,approved_policy=approved_policy,
                   staff_ids=staff,council_ids=council,snapshot=snapshot,fresh_proofs=proofs,
                   now=datetime.fromtimestamp(current,timezone.utc))

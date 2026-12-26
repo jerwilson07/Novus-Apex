@@ -165,3 +165,10 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         await runtime.tick()
         await runtime.tick()
         runtime.dink_observation.assert_awaited_once()
+
+    def test_review_runtime_cannot_start_in_migration_maintenance(self):
+        for flag in ("CP_MIGRATION_MAINTENANCE","CP_MIGRATION_EXECUTION_ENABLED"):
+            with patch("contributions_review_runtime.ReviewLedger") as ledger:
+                with self.assertRaisesRegex(ValueError,"migration maintenance"):
+                    configured_runtime(Obj(),{"CP_REVIEW_RUNTIME_ENABLED":"true","CP_REVIEW_RUNTIME_MODE":"recovery_only",flag:"true"})
+                ledger.assert_not_called()

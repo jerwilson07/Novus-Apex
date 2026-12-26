@@ -66,3 +66,19 @@ class BootstrapTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone(),(1,))
                 self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_departure_resets").fetchone(),(0,))
             self.assertEqual(initialize_schema(approved,root=root,require_mount=False),{"status":"existing_preserved"})
+
+    def test_schema_initialization_cannot_overlap_recovery_or_migration(self):
+        from contributions_volume_lease import ledger_lease
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            directory=root/"clan_points"
+            directory.mkdir()
+            env={"CP_LEDGER_INITIALIZE_ENABLED":"true"}
+            for flag in ("CP_MIGRATION_MAINTENANCE","CP_MIGRATION_EXECUTION_ENABLED"):
+                with self.assertRaises(ValueError):
+                    initialize_schema({**env,flag:"true"},root=root,require_mount=False)
+            with ledger_lease(directory):
+                with self.assertRaises(BlockingIOError):
+                    initialize_schema(env,root=root,require_mount=False)
+                self.assertFalse((directory/"review.sqlite3").exists())
+            self.assertEqual(initialize_schema(env,root=root,require_mount=False),{"status":"initialized_empty_schema"})

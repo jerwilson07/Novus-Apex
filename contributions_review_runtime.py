@@ -19,23 +19,7 @@ from contributions_membership import fetch_membership, fetch_membership_https, f
 
 logger = logging.getLogger(__name__)
 
-class VolumeLease:
-    """Prevent overlapping recovery workers using the same persistent volume."""
-    def __init__(self,path):
-        import fcntl
-        self.fd=None
-        fd=os.open(path,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
-        try:
-            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BaseException:
-            os.close(fd)
-            raise
-        self.fd=fd
-
-    def close(self):
-        if self.fd is not None:
-            fd,self.fd=self.fd,None
-            os.close(fd)
+from contributions_volume_lease import VolumeLease,finish_thread
 
 class ReviewRuntime:
     def __init__(self, bot, ledger, archive, *, load_membership, approved_policy_versions=(), interval=60, event_notifications=False, weekly_observation=None, ca_observation=None, pb_observation=None, dink_observation=None, rejoin_observation=None):
@@ -207,6 +191,8 @@ def configured_runtime(bot, environ=None, *, pb_db_path=None, pb_validate=None):
     env = os.environ if environ is None else environ
     if env.get("CP_REVIEW_RUNTIME_ENABLED") != "true":
         return None
+    if env.get("CP_MIGRATION_MAINTENANCE")=="true" or env.get("CP_MIGRATION_EXECUTION_ENABLED")=="true":
+        raise ValueError("CP review recovery cannot start during migration maintenance")
     if env.get("CP_REVIEW_RUNTIME_MODE") != "recovery_only":
         raise ValueError("Only staged recovery-only mode is supported")
     # The volume must be present; never silently write to ephemeral storage.
@@ -269,35 +255,25 @@ def configured_runtime(bot, environ=None, *, pb_db_path=None, pb_validate=None):
         async def observe_dink():
             # Finish an in-flight bounded SQLite transaction before cancellation
             # can let another runtime take the same volume lease.
-            pending=asyncio.create_task(asyncio.to_thread(dink_importer.poll_once,loader))
-            try:
-                return await asyncio.shield(pending)
-            except asyncio.CancelledError:
-                await asyncio.gather(pending,return_exceptions=True)
-                raise
+            return await finish_thread(dink_importer.poll_once,loader)
         async def observe_rejoins():
             from contributions_rejoin_import import fetch_document_details,ingest_v3
             histories,document=await asyncio.to_thread(fetch_document_details,*rejoin_config,version=3)
             snapshot=await load()
             from datetime import timezone
             # Complete the bounded transaction before releasing the runtime lease.
-            pending=asyncio.create_task(asyncio.to_thread(ingest_v3,ledger,histories,document,snapshot,
-                now=datetime.now(timezone.utc)))
-            try:
-                return await asyncio.shield(pending)
-            except asyncio.CancelledError:
-                await asyncio.gather(pending,return_exceptions=True)
-                raise
+            return await finish_thread(ingest_v3,ledger,histories,document,snapshot,
+                now=datetime.now(timezone.utc))
         async def observe_weekly():
             document=await asyncio.to_thread(fetch_published_competitions_https,weekly_url,apex_token,expected_host=apex_host)
-            return await asyncio.to_thread(observe_published_results,ledger,document,now=int(time.time()),launch_at=launch_at)
+            return await finish_thread(observe_published_results,ledger,document,now=int(time.time()),launch_at=launch_at)
         async def observe_achievements():
             snapshot=await load()
-            return await asyncio.to_thread(observe_ca,ledger,snapshot,now=int(time.time()),launch_at=launch_at)
+            return await finish_thread(observe_ca,ledger,snapshot,now=int(time.time()),launch_at=launch_at)
         async def observe_personal_bests():
             snapshot=await load()
             rows=await asyncio.to_thread(read_pb_rows,pb_db_path,launch_at=launch_at)
-            return await asyncio.to_thread(observe_pb,ledger,rows,snapshot,now=int(time.time()),
+            return await finish_thread(observe_pb,ledger,rows,snapshot,now=int(time.time()),
                 launch_at=launch_at,validate_record=pb_validate)
         runtime=ReviewRuntime(bot,ledger,archive,
                              load_membership=load,approved_policy_versions=(),

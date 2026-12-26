@@ -24,8 +24,14 @@ from contributions_review_ledger import ReviewLedger,current_points_view_matches
 from contributions_rank_migration import RankMigration
 from contributions_discord_rank_transport import DiscordRankTransport,launch_catalogue,authority_loader
 from novus_roles import COUNCIL_IDS
+from contributions_volume_lease import ledger_lease,finish_thread
 
-WRITERS=("CP_REVIEW_RUNTIME_ENABLED","CP_DROP_PILOT_ENABLED","CP_PB_OBSERVATION_ENABLED","CP_DINK_RETAINED_IMPORT_ENABLED")
+WRITERS=("CP_REVIEW_RUNTIME_ENABLED","CP_DROP_PILOT_ENABLED","CP_PB_OBSERVATION_ENABLED",
+         "CP_DINK_RETAINED_IMPORT_ENABLED","CP_LEDGER_INITIALIZE_ENABLED",
+         "CP_DEPARTURE_SCHEMA_UPGRADE_ENABLED","CP_REJOIN_IMPORT_ENABLED",
+         "CP_WEEKLY_OBSERVATION_ENABLED","CP_CA_OBSERVATION_ENABLED",
+         "CP_DINK_OBSERVATION_IMPORT_ENABLED","CP_EVENT_NOTIFICATION_RECOVERY_ENABLED",
+         "CP_MANUAL_ACHIEVEMENTS_ENABLED")
 
 def validate_recovery(env,review,*,now=None):
     """Require current operator-attested independent recovery evidence.
@@ -131,7 +137,10 @@ def install(bot,env):
             fd=os.open(path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
             try:
                 fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-                yield
+                # An older recovery process may still hold the volume during a
+                # rolling restart, even though this process has writers disabled.
+                with ledger_lease(root/"clan_points"):
+                    yield
             finally:
                 os.close(fd)
     group=app_commands.Group(name="migrationexecute",description="Private migration maintenance commands",guild_only=True)
@@ -161,9 +170,9 @@ def install(bot,env):
             async with exclusive():
                 from contributions_migration_backup import capture_checkpoint
                 validate_recovery(env,review)
-                checkpoint=await asyncio.to_thread(capture_checkpoint,root,review.fingerprint)
+                checkpoint=await finish_thread(capture_checkpoint,root,review.fingerprint)
                 validate_recovery(env,review)
-                ledger=await asyncio.to_thread(existing_ledger,root)
+                ledger=await finish_thread(existing_ledger,root)
                 out=await apply_authorized(ledger,interaction.guild,doc,review.policy,ticket=ticket,
                     key=review.key,load_fresh_evidence=load_proofs)
             await send_json(interaction,out,"cp-batch-result.json",
@@ -180,7 +189,7 @@ def install(bot,env):
                 _,doc=await context(interaction,manifest)
                 if not re.fullmatch(r"[0-9a-f]{64}",batch_id) or lock.locked():raise ValueError("Invalid batch or busy")
                 async with exclusive():
-                    ledger=await asyncio.to_thread(existing_ledger,root)
+                    ledger=await finish_thread(existing_ledger,root)
                     plan=await configured_plan_loader(ledger,doc,review.policy,load_rank)(batch_id)
                 await send_json(interaction,plan,"post-batch-placement-preview.json","Current CP and tenure placement preview. No role changes authorized.")
             except Exception:
@@ -198,7 +207,7 @@ def install(bot,env):
                 if (confirmation!="SIGN RANK" or lock.locked() or not re.fullmatch(r"[0-9a-f]{64}",batch_id)):
                     raise ValueError("Explicit signature required")
                 async with exclusive():
-                    ledger=await asyncio.to_thread(existing_ledger,root)
+                    ledger=await finish_thread(existing_ledger,root)
                     plan=await configured_plan_loader(ledger,doc,review.policy,load_rank)(batch_id)
                     from contributions_final_placement import proposal
                     row=proposal(plan,member.id)["row"]
@@ -221,7 +230,7 @@ def install(bot,env):
                 ticket_actor(ticket,"rank_placement",review,actor)
                 async with exclusive():
                     validate_recovery(env,review)
-                    ledger=await asyncio.to_thread(existing_ledger,root)
+                    ledger=await finish_thread(existing_ledger,root)
                     if await confirm() is not True:raise ValueError("Exclusive rank ownership not verified")
                     catalogue=launch_catalogue()
                     transport=DiscordRankTransport(interaction.guild,bot.user.id,catalogue,load_primary,confirm)

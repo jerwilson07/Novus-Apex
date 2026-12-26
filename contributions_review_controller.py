@@ -4,6 +4,7 @@ No cog registration, scheduling, live scoring policy or startup side effects.
 Only a trusted runtime may supply the membership loader and approved policy set.
 """
 import asyncio
+from contributions_volume_lease import finish_thread
 import time
 from datetime import datetime, timezone
 import discord
@@ -131,7 +132,7 @@ class ReviewController:
                             reviewer_name=actor.display_name,reviewed_at=datetime.now(timezone.utc),
                             drop_value_gp=row["drop_value_gp"],fixed_reward=row["fixed_reward"])
             action_id = "discord:" + str(interaction.id)
-            state = await asyncio.to_thread(self.ledger.decide,row["event_key"],action_id,actor.id,
+            state = await finish_thread(self.ledger.decide,row["event_key"],action_id,actor.id,
                 decision,row["revision"],staff_ids={actor.id},active_recipient_ids=active,
                 reason=reason,approved_policy_versions=self.approved,
                 bound_message=(DROPS_CHANNEL_ID,mid,bot_id),reviewer_name=actor.display_name)

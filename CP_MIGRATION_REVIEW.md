@@ -69,8 +69,16 @@ job executes a batch or rank change.
   are checked again before CP and rank writes. Never include storage credentials,
   member data or signed download links in the attestation.
 * `CP_MIGRATION_EXECUTION_ENABLED=true` plus
-  `CP_MIGRATION_MAINTENANCE=true` is a separate opt-in. Running review/drop/PB
-  capture and retained import writers block it.
+  `CP_MIGRATION_MAINTENANCE=true` is a separate opt-in. Stop review, drop,
+  PB, weekly/CA, rejoin, Dink, notification, schema initialization/upgrade,
+  and manual achievement capture flags during maintenance. Read-only rank
+  reports may remain available. Confirm the prior replica is stopped before
+  executing; the executor also acquires the normal recovery worker's
+  `review-runtime.lock` alongside its existing maintenance lock. A held lock
+  blocks checkpoint and ledger access, including during a rolling restart.
+  Schema initialization uses the same fence; started SQLite writes are drained
+  before releasing it on cancellation. Resume normal capture only after
+  maintenance is exited. This fence does not replace independent backups.
 * `CP_MIGRATION_EXECUTOR_READ_TOKEN` is independently generated and scoped to
   the authenticated retained migration audit on Sync. The existing rank
   evidence transport and verified manual screenshot archive must be available.

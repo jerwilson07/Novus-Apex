@@ -122,3 +122,42 @@ class MigrationRuntimeTests(TestCase):
                 ledger.assert_not_called()
                 apply.assert_not_awaited()
                 interaction.followup.send.assert_awaited_once()
+
+    def test_cp_command_holds_before_checkpoint_if_previous_worker_still_active(self):
+        import asyncio
+        import discord
+        from discord import app_commands
+        from types import SimpleNamespace as NS
+        from unittest.mock import AsyncMock
+        from contributions_policy import GUILD_ID
+        from contributions_volume_lease import VolumeLease
+        client=discord.Client(intents=discord.Intents.none())
+        bot=NS(tree=app_commands.CommandTree(client))
+        async def load():
+            raise AssertionError("No live evidence read expected")
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp);directory=root/"clan_points";directory.mkdir()
+            (directory/"manual_achievements.sqlite3").touch()
+            with patch("contributions_report_commands.configured_evidence_loader",return_value=(root,load)):
+                self.assertTrue(install(bot,self.env))
+            group=bot.tree.get_command("migrationexecute",guild=discord.Object(id=GUILD_ID))
+            cmd=next(c for c in group.commands if c.name=="cp")
+            interaction=NS(response=NS(defer=AsyncMock()),followup=NS(send=AsyncMock()),guild=NS())
+            lease=VolumeLease(directory/"review-runtime.lock")
+            try:
+                with patch("contributions_migration_runtime._actor",new=AsyncMock(return_value=(None,99))), \
+                     patch("contributions_migration_runtime.read_attachment",new=AsyncMock(side_effect=[{},{}])), \
+                     patch("contributions_migration_discord.MigrationReview.validate"), \
+                     patch("contributions_migration_runtime.ticket_actor"), \
+                     patch("contributions_migration_backup.capture_checkpoint") as backup, \
+                     patch("contributions_migration_runtime.existing_ledger") as ledger, \
+                     patch("contributions_migration_runtime.apply_authorized",new=AsyncMock()) as apply:
+                    asyncio.run(cmd.callback(interaction,None,None,"APPLY CP"))
+                    backup.assert_not_called()
+                    ledger.assert_not_called()
+                    apply.assert_not_awaited()
+                    interaction.followup.send.assert_awaited_once()
+            finally:
+                lease.close()
+            # Failure releases the separate maintenance lock as well.
+            VolumeLease(directory/"migration_maintenance.lock").close()

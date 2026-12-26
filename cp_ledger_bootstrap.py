@@ -7,11 +7,13 @@ from pathlib import Path
 
 from contributions_review_ledger import ReviewLedger
 from cp_ledger_preflight import inspect_ledger
+from contributions_volume_lease import ledger_lease
 
 BLOCKED_FLAGS=("CP_REVIEW_RUNTIME_ENABLED","CP_TRIAL_PROJECTION_ENABLED",
                "CP_RANK_REPORTS_ENABLED","CP_WEEKLY_OBSERVATION_ENABLED",
                "CP_CA_OBSERVATION_ENABLED","CP_PB_OBSERVATION_ENABLED",
-               "CP_EVENT_NOTIFICATION_RECOVERY_ENABLED","CP_REJOIN_IMPORT_ENABLED")
+               "CP_EVENT_NOTIFICATION_RECOVERY_ENABLED","CP_REJOIN_IMPORT_ENABLED",
+               "CP_MIGRATION_MAINTENANCE","CP_MIGRATION_EXECUTION_ENABLED")
 
 def initialize_schema(environ=None,*,root=Path("/data"),require_mount=True):
     env=os.environ if environ is None else environ
@@ -22,6 +24,14 @@ def initialize_schema(environ=None,*,root=Path("/data"),require_mount=True):
     root=Path(root)
     if not root.is_absolute() or root.is_symlink() or not root.is_dir() or (require_mount and not os.path.ismount(root)):
         raise ValueError("Persistent CP volume required")
+    directory=root/"clan_points"
+    directory.mkdir(mode=0o700,exist_ok=True)
+    if directory.is_symlink() or not directory.is_dir():
+        raise ValueError("Unsafe CP directory")
+    with ledger_lease(directory):
+        return _initialize_locked(env,root,require_mount=require_mount)
+
+def _initialize_locked(env,root,*,require_mount):
     existing=inspect_ledger(root,require_mount=require_mount)
     if existing["status"]=="readable_schema":
         # Never alter a previously initialized database, even if it has rows.
