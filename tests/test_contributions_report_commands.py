@@ -66,7 +66,9 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fields["Current Rank"],rank_label("duellist"))
         self.assertIn("650/1,000",fields["Next Rank • "+rank_label("inquisitor")])
         self.assertIn("🟨"*3+"⬛"*2+"  65%",fields["Next Rank • "+rank_label("inquisitor")])
-        self.assertNotIn("Tenure",fields)
+        self.assertEqual(fields["Tenure"],"2 completed months")
+        precise=dict(profile,tenure_extra_days=4)
+        self.assertEqual({f.name:f.value for f in rank_embed(precise).fields}["Tenure"],"2 months, 4 days")
         self.assertEqual(fields["Clan Points"],"**650 CP**")
         self.assertIn("January 18, 2027",fields["Estimated Rank Up"])
         self.assertIn("~100 CP/week",fields["Estimated Rank Up"])
@@ -82,6 +84,7 @@ class ReportCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("250/300",fields["Next Rank • Full Membership"])
         self.assertIn("50 CP remaining",fields["Next Rank • Full Membership"])
         self.assertEqual(fields["Current Rank"],rank_label("squire"))
+        self.assertEqual(fields["Tenure"],"8 days in current trial")
         self.assertIn("Cosmetic and retroactive CP count toward lifetime CP only",fields["Next Rank • Full Membership"])
         met=dict(trial,trial_progress={"trial_points":350,"required_trial_points":300})
         met_fields={f.name:f.value for f in rank_embed(met).fields}

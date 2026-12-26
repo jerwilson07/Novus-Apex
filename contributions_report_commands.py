@@ -67,7 +67,15 @@ def rank_embed(profile,*,avatar_url=None):
     if avatar_url:
         embed.set_thumbnail(url=avatar_url)
     embed.add_field(name="Current Rank",value=rank_name("squire" if profile["membership"]=="trial" else profile.get("current_rank")),inline=True)
-    embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**",inline=True)
+    months=profile.get("completed_months")
+    days=profile.get("trial_days")
+    tenure=(f"{days} day"+("s" if days!=1 else "")+" in current trial" if days is not None else
+            f"{months} completed month"+("s" if months!=1 else "") if months is not None else "Awaiting verification")
+    extra_days=profile.get("tenure_extra_days")
+    if extra_days is not None and months is not None:
+        tenure=f"{months} month"+("s" if months!=1 else "")+f", {extra_days} day"+("s" if extra_days!=1 else "")
+    embed.add_field(name="Tenure",value=tenure,inline=True)
+    embed.add_field(name="Clan Points",value=f"**{profile['lifetime']:,} CP**",inline=False)
     if profile.get("categories"):
         embed.add_field(name="CP Breakdown",value="\n".join(
             f"{name.replace('_',' ').title()} · **{values['lifetime']:,} CP**"
