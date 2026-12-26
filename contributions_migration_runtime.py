@@ -19,7 +19,8 @@ from contributions_migration_discord import configuration,read_attachment,parse_
 from contributions_migration_executor import digest
 from contributions_migration_authorization import _actor,_open,_now,_canonical,EXECUTION_TTL,apply_authorized
 from contributions_migration_evidence import configured_loader
-from contributions_final_placement import configured_plan_loader,issue_placement,apply_placement
+from contributions_final_placement import (configured_plan_loader,issue_placement,apply_placement,
+    issue_placement_batch,apply_placement_batch,open_placement_batch)
 from contributions_review_ledger import ReviewLedger,current_points_view_matches
 from contributions_rank_migration import RankMigration
 from contributions_discord_rank_transport import DiscordRankTransport,launch_catalogue,authority_loader
@@ -254,6 +255,69 @@ def install(bot,env):
                     result=await apply_placement(journal,interaction.guild,review.policy,ticket=ticket,key=review.key,
                         load_plan=configured_plan_loader(ledger,doc,review.policy,load_rank))
                 await send_json(interaction,result,"rank-result.json","Rank journal returned the attached result. No tenure date or membership access was changed.")
+            except Exception:
+                await failure(interaction)
+
+
+        @group.command(name="sign_ranks",description="Sign up to ten explicitly reviewed placements")
+        @app_commands.describe(preview="Private post-batch placement preview JSON",
+            member_ids="Comma-separated Discord IDs from the reviewed preview (max 10)",
+            confirmation="Type SIGN RANKS after reviewing each selected row")
+        async def sign_ranks(interaction:discord.Interaction,manifest:discord.Attachment,
+                             preview:discord.Attachment,member_ids:str,confirmation:str,
+                             allow_lower_rank:bool=False,approve_prestige:bool=False):
+            await interaction.response.defer(ephemeral=True,thinking=True)
+            try:
+                _,doc=await context(interaction,manifest)
+                if confirmation!="SIGN RANKS" or lock.locked():
+                    raise ValueError("Explicit signature required")
+                if not re.fullmatch(r"[0-9]{1,20}(, *[0-9]{1,20}){0,9}",member_ids):
+                    raise ValueError("Explicit member IDs required")
+                ids=[int(v) for v in member_ids.split(",")]
+                reviewed=await read_attachment(preview)
+                batch_id=reviewed["batch_id"]
+                if not re.fullmatch(r"[0-9a-f]{64}",batch_id):
+                    raise ValueError("Invalid batch ID")
+                async with exclusive():
+                    ledger=await finish_thread(existing_ledger,root)
+                    plan=await configured_plan_loader(ledger,doc,review.policy,load_rank)(batch_id)
+                    ticket=await issue_placement_batch(interaction,reviewed,plan,ids,key=review.key,
+                        allow_lower_rank=allow_lower_rank,approve_prestige=approve_prestige)
+                await send_json(interaction,ticket,"rank-batch-approval.json",
+                    "Signed the explicitly selected placements. No roles changed.")
+            except Exception:
+                await failure(interaction)
+
+        @group.command(name="ranks",description="Execute up to ten exact signed placements")
+        @app_commands.describe(confirmation="Type APPLY RANKS to execute the signed placements")
+        async def ranks(interaction:discord.Interaction,manifest:discord.Attachment,
+                        approval:discord.Attachment,confirmation:str):
+            await interaction.response.defer(ephemeral=True,thinking=True)
+            try:
+                actor,doc=await context(interaction,manifest)
+                if confirmation!="APPLY RANKS" or lock.locked():
+                    raise ValueError("Explicit execution required")
+                ticket=await read_attachment(approval)
+                open_placement_batch(ticket,key=review.key,actor=actor)
+                async with exclusive():
+                    async def before_each():
+                        validate_recovery(env,review)
+                        if await confirm() is not True:
+                            raise ValueError("Exclusive rank ownership not verified")
+                    await before_each()
+                    ledger=await finish_thread(existing_ledger,root)
+                    catalogue=launch_catalogue()
+                    transport=DiscordRankTransport(interaction.guild,bot.user.id,catalogue,load_primary,confirm)
+                    await transport.preflight()
+                    path=root/"clan_points"/"rank_migration.sqlite3"
+                    if path.is_symlink() or Path(str(path)+".lock").is_symlink():
+                        raise ValueError("Private rank journal required")
+                    journal=RankMigration(path,catalogue,transport)
+                    result=await apply_placement_batch(journal,interaction.guild,review.policy,ticket=ticket,
+                        key=review.key,actor=actor,load_plan=configured_plan_loader(ledger,doc,review.policy,load_rank),
+                        before_each=before_each)
+                await send_json(interaction,result,"rank-batch-result.json",
+                    "Rank batch "+result["status"]+". Check the attached per-member results and any interrupted journal before retrying.")
             except Exception:
                 await failure(interaction)
 

@@ -215,3 +215,77 @@ def configured_plan_loader(ledger,manifest,policy,load_membership):
         snapshot=await load_membership()
         return await asyncio.to_thread(build_plan,ledger,manifest,policy,snapshot,batch_id)
     return load
+
+
+# Bound each maintenance session so Discord interaction deadlines and the
+# existing short-lived individual signatures still constrain execution.
+MAX_PLACEMENT_BATCH=10
+
+def selected_proposals(reviewed,current,member_ids):
+    if (not isinstance(member_ids,list) or not 1<=len(member_ids)<=MAX_PLACEMENT_BATCH
+            or any(not positive_int(did) for did in member_ids)
+            or len(set(member_ids))!=len(member_ids)):
+        raise ValueError("Select 1-10 distinct member IDs explicitly")
+    out=[]
+    for did in member_ids:
+        p=proposal(current,did)
+        if proposal(reviewed,did)!=p:
+            raise ValueError("Reviewed placement changed; obtain a fresh preview")
+        out.append(p)
+    return out
+
+async def issue_placement_batch(interaction,reviewed,current,member_ids,*,key,
+                                allow_lower_rank,approve_prestige,now=None):
+    now=_now(now)
+    selected=selected_proposals(reviewed,current,member_ids)
+    _,actor=await _actor(interaction,COUNCIL_IDS)
+    if actor in member_ids:
+        raise PermissionError("Independent Council decision required for every selected member")
+    tickets=[]
+    for p in selected:
+        tickets.append(await issue_placement(interaction,current,p["row"]["discord_id"],key=key,
+            allow_lower_rank=allow_lower_rank,approve_prestige=approve_prestige,now=now))
+    return _seal("rank_placement_batch",{"council_actor":actor,"tickets":tickets},key,now)
+
+def open_placement_batch(ticket,*,key,actor,now=None):
+    ts=_now(now)
+    body=_open(ticket,"rank_placement_batch",key,ts,EXECUTION_TTL)
+    tickets=body["tickets"]
+    if (body["council_actor"]!=actor or not isinstance(tickets,list)
+            or not 1<=len(tickets)<=MAX_PLACEMENT_BATCH):
+        raise PermissionError("Exact signed batch and current signatory required")
+    proposals=[]
+    for item in tickets:
+        entry=_open(item,"rank_placement",key,ts,EXECUTION_TTL)
+        p=entry["proposal"]
+        if entry["council_actor"]!=actor or p["row"]["discord_id"]==actor:
+            raise PermissionError("Independent Council decision required")
+        proposals.append(p)
+    ids=[p["row"]["discord_id"] for p in proposals]
+    if len(ids)!=len(set(ids)) or len({(p["batch_id"],p["policy_digest"],p["manifest_fingerprint"])
+                                      for p in proposals})!=1:
+        raise ValueError("Duplicate or mixed placement scope")
+    return tickets,proposals
+
+async def apply_placement_batch(journal,guild,policy,*,ticket,key,actor,load_plan,before_each):
+    tickets,proposals=open_placement_batch(ticket,key=key,actor=actor)
+    # Reject a stale selection before ANY writes. Each individual apply then
+    # independently fetches fresh evidence, roles and journal state again.
+    current=await load_plan(proposals[0]["batch_id"])
+    if any(proposal(current,p["row"]["discord_id"])!=p for p in proposals):
+        raise ValueError("One or more signed placements changed; no batch writes")
+    results=[]
+    for index,(item,p) in enumerate(zip(tickets,proposals)):
+        did=p["row"]["discord_id"]
+        try:
+            open_placement_batch(ticket,key=key,actor=actor)
+            await before_each()
+            result=await apply_placement(journal,guild,policy,ticket=item,key=key,load_plan=load_plan)
+            results.append({"discord_id":did,**result})
+        except Exception:
+            # The interrupted member may have a pending durable role journal.
+            # Never resume or skip automatically, and do not expose exceptions.
+            results.append({"discord_id":did,"status":"interrupted_check_journal"})
+            return {"status":"stopped","results":results,
+                    "not_attempted":[q["row"]["discord_id"] for q in proposals[index+1:]]}
+    return {"status":"complete","results":results,"not_attempted":[]}

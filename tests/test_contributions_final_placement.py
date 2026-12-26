@@ -94,3 +94,59 @@ class FinalPlacementTests(IsolatedAsyncioTestCase):
         row["prestige_wom_id"]=110
         self.assertEqual(evaluate(gates,row,100,20000,self.ts),(None,"prestige_evidence_unverified"))
         self.assertEqual(evaluate(gates,row,100,3500,self.ts),("knight",None))
+
+
+class PlacementBatchTests(IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.guild=Guild()
+        self.key=b"fixture-key-only-0123456789abcdef"
+        self.plan={"batch_id":"a"*64,"policy_digest":"b"*64,"manifest_fingerprint":"c"*64,
+                   "authorized_role_changes":0,"rows":[
+            {"discord_id":did,"from_rank":"paladin","candidate":"expert","holds":[],
+             "lifetime_cp":2000,"completed_months":12} for did in (10,20,30,90)]}
+
+    async def sign(self,ids=None,reviewed=None,allow=True):
+        from contributions_final_placement import issue_placement_batch
+        return await issue_placement_batch(self.guild.interaction(90),
+            self.plan if reviewed is None else reviewed,self.plan,[10,20,30] if ids is None else ids,
+            key=self.key,allow_lower_rank=allow,approve_prestige=False)
+
+    async def test_exact_batch_and_independent_signatory(self):
+        from contributions_final_placement import open_placement_batch
+        ticket=await self.sign()
+        _,p=open_placement_batch(ticket,key=self.key,actor=90)
+        self.assertEqual([v["row"]["discord_id"] for v in p],[10,20,30])
+        with self.assertRaises(PermissionError):open_placement_batch(ticket,key=self.key,actor=91)
+        altered=copy.deepcopy(ticket)
+        altered["payload"]["body"]["tickets"].pop()
+        with self.assertRaises(PermissionError):open_placement_batch(altered,key=self.key,actor=90)
+        for ids in ([],[10,10],list(range(1,12))):
+            with self.assertRaises(ValueError):await self.sign(ids)
+        with self.assertRaises(PermissionError):await self.sign([10,90])
+        with self.assertRaises(PermissionError):await self.sign(allow=False)
+        reviewed=copy.deepcopy(self.plan)
+        reviewed["rows"][0]["lifetime_cp"]+=1
+        with self.assertRaises(ValueError):await self.sign(reviewed=reviewed)
+
+    async def test_drift_before_first_write_and_stop_on_interruption(self):
+        from unittest.mock import AsyncMock,patch
+        from contributions_final_placement import apply_placement_batch
+        ticket=await self.sign()
+        loader=AsyncMock(return_value=copy.deepcopy(self.plan))
+        guard=AsyncMock()
+        loader.return_value["rows"][1]["lifetime_cp"]+=1
+        kwargs=dict(ticket=ticket,key=self.key,actor=90,load_plan=loader,before_each=guard)
+        with patch("contributions_final_placement.apply_placement",new=AsyncMock()) as apply:
+            with self.assertRaises(ValueError):await apply_placement_batch(None,self.guild,{},**kwargs)
+            apply.assert_not_awaited()
+            guard.assert_not_awaited()
+        loader.return_value=self.plan
+        with patch("contributions_final_placement.apply_placement",
+                   new=AsyncMock(side_effect=[{"status":"applied","change_id":"first"},OSError("interrupted")])) as apply:
+            out=await apply_placement_batch(None,self.guild,{},**kwargs)
+            self.assertEqual(out["status"],"stopped")
+            self.assertEqual(out["results"],[{"discord_id":10,"status":"applied","change_id":"first"},
+                                             {"discord_id":20,"status":"interrupted_check_journal"}])
+            self.assertEqual(out["not_attempted"],[30])
+            self.assertEqual(apply.await_count,2)
+            self.assertEqual(guard.await_count,2)

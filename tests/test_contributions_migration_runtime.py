@@ -108,7 +108,7 @@ class MigrationRuntimeTests(TestCase):
                      "CP_MIGRATION_RANK_ROLLBACK_ENABLED":"true"}
                 self.assertTrue(install(bot,env))
             group=bot.tree.get_command("migrationexecute",guild=discord.Object(id=GUILD_ID))
-            self.assertEqual({c.name for c in group.commands},{"cp","preview","sign_rank","rank"})
+            self.assertEqual({c.name for c in group.commands},{"cp","preview","sign_rank","rank","sign_ranks","ranks"})
             self.assertIsNone(bot.tree.get_command("migrationexecute"))
             self.assertFalse((root/"clan_points"/"review.sqlite3").exists())
 
