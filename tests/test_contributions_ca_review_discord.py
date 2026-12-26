@@ -39,7 +39,7 @@ class CAAuditContextTests(unittest.IsolatedAsyncioTestCase):
         self.channel.overwrites={self.staff_role:discord.PermissionOverwrite(view_channel=True)}
         e=discord.Embed(title="NOVUS | Daily Audit")
         e.set_footer(text="December 18, 2026")
-        e.add_field(name="Combat Achievement Audit",value="new rank grants require CP eligibility")
+        e.add_field(name="Combat Achievement Audit",value="new rank grants require NP eligibility")
         self.message=S(id=101,guild=self.guild,channel=self.channel,
                        author=S(id=SYNC_BOT_ID,bot=True),webhook_id=None,
                        created_at=now,embeds=[e])

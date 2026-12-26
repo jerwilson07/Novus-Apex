@@ -65,7 +65,7 @@ def configuration(env):
             or policy.get("transition",{}).get("grandfather") is not False
             or policy["transition"].get("preserve_tenure") is not True
             or policy["transition"].get("require_cp_all_membership_ranks") is not True):
-        raise ValueError("Separately approved CP and tenure policy required")
+        raise ValueError("Separately approved NP and tenure policy required")
     cutoff=env["CP_MIGRATION_CUTOFF"]
     date=datetime.fromisoformat(cutoff)
     if date.tzinfo is None or stamp(date)!=cutoff or date>datetime.now(timezone.utc):
@@ -132,16 +132,16 @@ def install(tree,env):
         return False
     import discord
     from discord import app_commands
-    group=app_commands.Group(name="migrationreview",description="Private CP migration review (does not award CP)",guild_only=True)
+    group=app_commands.Group(name="migrationreview",description="Private NP migration review (does not award NP)",guild_only=True)
 
     async def send(interaction,ticket,name):
         raw=_canonical(ticket)
-        await interaction.followup.send("Signed review created for the pinned manifest. No CP or roles changed. Keep the file private.",
+        await interaction.followup.send("Signed review created for the pinned manifest. No NP or roles changed. Keep the file private.",
             file=discord.File(io.BytesIO(raw),filename=name),ephemeral=True,
             allowed_mentions=discord.AllowedMentions.none())
 
     async def failure(interaction):
-        await interaction.followup.send("Migration review rejected or unavailable. Check your current role, pinned manifest, receipt scope and confirmation. No CP or roles changed.",ephemeral=True)
+        await interaction.followup.send("Migration review rejected or unavailable. Check your current role, pinned manifest, receipt scope and confirmation. No NP or roles changed.",ephemeral=True)
 
     @group.command(name="staff",description="Sign an explicitly reviewed receipt selection")
     @app_commands.describe(manifest="Private Council review JSON",confirmation="Type REVIEW after reviewing the exact receipts",
@@ -158,9 +158,9 @@ def install(tree,env):
         except Exception:
             await failure(interaction)
 
-    @group.command(name="council",description="Authorize the exact reviewed CP plan; no execution")
+    @group.command(name="council",description="Authorize the exact reviewed NP plan; no execution")
     @app_commands.describe(manifest="Private Council review JSON",reviews="JSON array of signed staff review objects",
-        deferred="Type defer-all-held to explicitly defer unresolved placements",confirmation="Type AUTHORIZE to sign this CP plan")
+        deferred="Type defer-all-held to explicitly defer unresolved placements",confirmation="Type AUTHORIZE to sign this NP plan")
     async def council(interaction:discord.Interaction,manifest:discord.Attachment,reviews:discord.Attachment,
                       deferred:str,confirmation:str):
         await interaction.response.defer(ephemeral=True,thinking=True)
@@ -193,7 +193,7 @@ def install(tree,env):
             else:
                 message+=" Complete coverage. Use the combined file for /migrationreview council if you approve this exact plan."
                 data,name=result["reviews"],"combined-staff-reviews.json"
-            await interaction.followup.send(message+" No CP or roles changed.",
+            await interaction.followup.send(message+" No NP or roles changed.",
                 file=discord.File(io.BytesIO(_canonical(data)),filename=name),ephemeral=True,
                 allowed_mentions=discord.AllowedMentions.none())
         except Exception:

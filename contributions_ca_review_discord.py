@@ -40,7 +40,7 @@ def complete_ca_audit(message, *, now=None):
         e.title in ("Daily Audit", "NOVUS | Daily Audit")
         and e.footer.text in footers
         and any(f.name == "Combat Achievement Audit"
-                and "new rank grants require CP eligibility" in (f.value or "")
+                and any(marker in (f.value or "") for marker in ("new rank grants require NP eligibility","new rank grants require CP eligibility"))
                 for f in e.fields)
         for e in message.embeds
     )
