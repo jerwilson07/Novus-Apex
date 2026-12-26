@@ -6,15 +6,15 @@ import logging
 from novus_channels import GUILD_ID
 from novus_roles import COUNCIL_IDS
 from novus_brand_palette import CHAMPAGNE
-from contributions_member_guide import GuidePublicationError,DROP_CHANNEL_ID,THREAD_NAME,publication_policy
+from contributions_member_guide import GuidePublicationError,DROP_CHANNEL_ID,THREAD_NAME,publication_policy,JOIN_CHANNEL_ID,GUIDE_TOPIC
 
 THREADS=("Dink Plugin Setup","RuneProfile Plugin Setup","WOM Plugin Setup")
 TITLE="NOVUS | Ranking System Update"
 
 def text_for(name,guide,policy,*,preview=False):
     """Supplement the original installation steps, rather than replace them."""
-    tail=f"\n\n**Rank progression:** Use /rank. For points, eligibility and complete rules, open **Explore Novus → Ranking System** in <#{guide}>."
-    if preview:tail=f"\n\n**Rank progression:** Use /rank. For points, eligibility and full rules, open **Explore Novus → Ranking System** in <#{guide}>. Effective January 1."
+    destination=f"<#{guide}>" if guide!=JOIN_CHANNEL_ID else f"**Explore Novus → Ranking System** in <#{guide}>"
+    tail=f"\n\n**Rank progression:** Use /rank. For points, eligibility and full rules, see {destination}."+(" Effective January 1." if preview else "")
     if name==THREADS[0]:
         drop=policy["drop"]
         return ("Continue using the Dink installation and notification settings in the original posts above. "
@@ -41,17 +41,18 @@ def text_for(name,guide,policy,*,preview=False):
     raise GuidePublicationError("Unknown plugin thread")
 
 def forum_name(name):
-    return name.replace("│","|").replace("┃","|").rsplit("|",1)[-1].strip().casefold()=="plugin-setup"
+    return name.replace("｜","|").replace("│","|").replace("┃","|").rsplit("|",1)[-1].strip().casefold()=="plugin-setup"
 
 async def publish_plugins(bot,env,guide_id):
     import discord
     policy,preview=publication_policy(env)
     guild=bot.get_guild(GUILD_ID)
     if guild is None or guild.me is None:raise GuidePublicationError("Pinned guild unavailable")
-    channels=await guild.fetch_channels()
-    forums=[c for c in channels if isinstance(c,discord.ForumChannel) and forum_name(c.name)]
-    guide=await guild.fetch_channel(guide_id)
-    if len(forums)!=1 or not isinstance(guide,discord.TextChannel) or guide.guild.id!=GUILD_ID or guide.id!=1537889319220551753 or "join-novus" not in guide.name.casefold():raise GuidePublicationError("Plugin forum or ranking guide ambiguous")
+    forums=[c for c in guild.channels if isinstance(c,discord.ForumChannel) and forum_name(c.name)]
+    guide=guild.get_channel(guide_id)
+    guide_valid=(isinstance(guide,discord.TextChannel) and guide.guild.id==GUILD_ID
+        and ((guide.id==JOIN_CHANNEL_ID and "join-novus" in guide.name.casefold()) or (guide.topic==GUIDE_TOPIC and guide.name.endswith("clan-points"))))
+    if len(forums)!=1 or not guide_valid:raise GuidePublicationError("Plugin forum or ranking guide ambiguous")
     forum=forums[0]
     # Fetch active and archived forum posts; never create replacement threads.
     candidates={t.id:t for t in await guild.active_threads() if t.parent_id==forum.id and t.name in THREADS}
