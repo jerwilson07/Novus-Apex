@@ -1007,6 +1007,9 @@ class PB(commands.Bot):
   if os.environ.get("CP_VECS_PROFILE_PILOT_ENABLED")=="true":
    from cp_vecs_profile_pilot import run_vecs
    self._cp_vecs_task=start_logged_task(run_vecs(self,pb_preview=vecs_board_preview),name="cp-vecs-profile-pilot")
+  if os.environ.get("NOVUS_RECOVERY_EXCHANGE_ENABLED")=="true":
+   from contributions_recovery_exchange import run_apex
+   self._recovery_exchange_task=start_logged_task(run_apex(self,os.environ),name="novus-reciprocal-recovery")
   # Back up only the existing database on the persistent volume.
   if Path(DBPATH).is_absolute() and Path(DBPATH).resolve().is_relative_to(Path('/data')) and os.path.ismount('/data'):
    from novus_db_backup import run_backups
@@ -1041,6 +1044,10 @@ class PB(commands.Bot):
   else:await self.tree.sync()
 
  async def close(self):
+  recovery=getattr(self,"_recovery_exchange_task",None)
+  if recovery:
+   recovery.cancel()
+   await asyncio.gather(recovery,return_exceptions=True)
   manual_web_task=getattr(self,"_cp_manual_web_task",None)
   if manual_web_task:
    manual_web_task.cancel()
