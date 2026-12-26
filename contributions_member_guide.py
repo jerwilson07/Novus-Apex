@@ -117,7 +117,7 @@ GUIDE_TOPIC="Novus Points reference | ranking-guide-v1"
 
 def guide_channel_matches(channel):
     return (channel.id==GUIDE_CHANNEL_ID and channel.topic in (GUIDE_TOPIC,LEGACY_GUIDE_TOPIC)
-            and channel.name.endswith(("novus-points","clan-points")))
+            and channel.name.endswith(("novus-points-system","novus-points","clan-points")))
 
 async def resolve_guide_target(guild):
     """Link only to the complete, Sync-authored dedicated guide; otherwise use its dropdown."""

@@ -1,7 +1,7 @@
 """Retire only Apex's redundant ranking addenda in the existing setup forum.
 
 Original user-authored instructions, links, screenshots and thread history
-remain untouched. Ranking rules live in #novus-points; do not repost addenda.
+remain untouched. Ranking rules live in #novus-points-system; do not repost addenda.
 """
 import logging
 from novus_channels import GUILD_ID

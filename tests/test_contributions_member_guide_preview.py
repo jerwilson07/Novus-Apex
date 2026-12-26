@@ -21,7 +21,7 @@ class MemberGuidePreviewTests(TestCase):
         from types import SimpleNamespace
         from contributions_member_guide import GUIDE_CHANNEL_ID,GUIDE_TOPIC,LEGACY_GUIDE_TOPIC,guide_channel_matches,PREVIOUS_PIN_TITLE
         self.assertEqual(PREVIOUS_PIN_TITLE,"NOVUS | Clan Points")
-        for topic,name in ((LEGACY_GUIDE_TOPIC,"clan-points"),(GUIDE_TOPIC,"novus-points")):
+        for topic,name in ((LEGACY_GUIDE_TOPIC,"clan-points"),(GUIDE_TOPIC,"novus-points"),(GUIDE_TOPIC,"novus-points-system")):
             self.assertTrue(guide_channel_matches(SimpleNamespace(id=GUIDE_CHANNEL_ID,topic=topic,name=name)))
             self.assertFalse(guide_channel_matches(SimpleNamespace(id=1,topic=topic,name=name)))
         policy,preview=publication_policy({})
