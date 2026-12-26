@@ -263,9 +263,12 @@ def create(directory, sources, key, source, scope, *, role_snapshot=None):
     if set(sources)!=set(DBS[source]):
         raise ValueError("Exact recovery databases required")
     estimate=0
-    for path in sources.values():
+    for name,path in sources.items():
         path=Path(path)
-        size=file_size(path)
+        try:
+            size=file_size(path)
+        except ValueError as exc:
+            raise ValueError(name+": "+str(exc)) from exc
         wal=path.with_name(path.name+"-wal")
         estimate+=size+(wal.stat().st_size if wal.is_file() else 0)
     if estimate>MAX_BYTES-2*CHUNK:
@@ -276,7 +279,10 @@ def create(directory, sources, key, source, scope, *, role_snapshot=None):
         files={}
         for name,path in sources.items():
             saved=root/name
-            copy_db(Path(path),saved,source,name)
+            try:
+                copy_db(Path(path),saved,source,name)
+            except ValueError as exc:
+                raise ValueError(name+": "+str(exc)) from exc
             files[name]=saved
         if source=="sync":
             validate_role(role_snapshot)
