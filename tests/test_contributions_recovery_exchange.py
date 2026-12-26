@@ -11,7 +11,7 @@ from contributions_recovery_bundle import (
     canonical, create, verify, retain, directory, target_for, configuration,
     GUILD_ID, GROUP_ID, ROLE_IDS, ROLE_NAMES,
 )
-from contributions_recovery_exchange import attach_routes, exchange, PATH
+from contributions_recovery_exchange import attach_routes, exchange, PATH, read_receipt, stream_to_file
 import hashlib
 
 SCOPE="a"*64
@@ -38,10 +38,11 @@ def fixture(root):
     source.commit()
     ap={"review.sqlite3":apex/"review.sqlite3","manual_achievements.sqlite3":apex/"manual_achievements.sqlite3"}
     with sqlite3.connect(ap["review.sqlite3"]) as db:
-        db.execute("CREATE TABLE reviewed_points (points INTEGER)")
-        db.execute("CREATE TABLE reviewed_submissions (state TEXT)")
-        db.execute("CREATE VIEW reviewed_current_points AS SELECT * FROM reviewed_points")
-        db.execute("INSERT INTO reviewed_points VALUES (42)")
+        db.execute("CREATE TABLE reviewed_points (event_key TEXT, discord_id INTEGER, category TEXT, direction INTEGER, points INTEGER, revision INTEGER, occurred_at INTEGER, policy_version TEXT)")
+        db.execute("CREATE TABLE reviewed_submissions (event_key TEXT, state TEXT, revision INTEGER)")
+        db.execute("CREATE TABLE reviewed_proposals (event_key TEXT, revision INTEGER, evidence_ref TEXT)")
+        db.execute("CREATE TABLE reviewed_unlock_acquisitions (event_key TEXT, revision INTEGER, acquired_at INTEGER, evidence_ref TEXT)")
+        db.execute("INSERT INTO reviewed_points(points) VALUES (42)")
     with sqlite3.connect(ap["manual_achievements.sqlite3"]) as db:
         db.execute("CREATE TABLE manual_achievement_claims (proof TEXT)")
         db.execute("INSERT INTO manual_achievement_claims VALUES ('secret-proof')")
@@ -87,9 +88,44 @@ class BundleTests(unittest.TestCase):
                 with self.assertRaises(ValueError):create(outgoing,sources,KEY,"sync",SCOPE)
                 self.assertFalse(target_for(outgoing,"sync",SCOPE).exists())
                 with self.assertRaises(ValueError):create(outgoing,{},KEY,"apex",SCOPE)
+                with sqlite3.connect(ap["review.sqlite3"]) as broken:
+                    broken.execute("DROP TABLE reviewed_proposals")
+                with self.assertRaisesRegex(ValueError,"schema mismatch"):
+                    create(outgoing,ap,KEY,"apex",SCOPE)
+                self.assertFalse(target_for(outgoing,"apex",SCOPE).exists())
             finally:db.close()
 
 class ExchangeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_chunked_receipts_and_bounded_payloads(self):
+        async def chunked(request):
+            response=web.StreamResponse(headers={"Content-Type":"application/json"})
+            await response.prepare(request)
+            await response.write(b'{"ok":')
+            await response.write(b'true}')
+            await response.write_eof()
+            return response
+        async def oversized(request):
+            response=web.StreamResponse(headers={"Content-Type":"application/json"})
+            await response.prepare(request)
+            await response.write(b'x'*8193)
+            await response.write_eof()
+            return response
+        app=web.Application()
+        app.router.add_get("/chunked",chunked)
+        app.router.add_get("/oversized",oversized)
+        async with TestServer(app) as server, ClientSession() as client:
+            async with client.get(server.make_url("/chunked")) as resp:
+                self.assertIsNone(resp.content_length)
+                self.assertEqual(await read_receipt(resp),{"ok":True})
+            async with client.get(server.make_url("/oversized")) as resp:
+                with self.assertRaises(ValueError):
+                    await read_receipt(resp)
+            with tempfile.TemporaryDirectory() as temp:
+                path=Path(temp)/"bytes"
+                async with client.get(server.make_url("/chunked")) as resp:
+                    await stream_to_file(resp.content,path,None,allow_unknown=True)
+                self.assertEqual(path.read_bytes(),b'{"ok":true}')
+
     async def test_reciprocal_exchange_and_replay(self):
         with tempfile.TemporaryDirectory() as temp:
             sync,apex,sources,ap,db=fixture(Path(temp))
