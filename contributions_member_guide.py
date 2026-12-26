@@ -19,7 +19,7 @@ PIN_TITLE="NOVUS | Clan Points"
 LEGACY_PIN_TITLE="NOVUS | Drop Points"
 THREAD_NAME="Novus Ranking System"
 PREFIX="NOVUS | "
-PREVIEW_BANNER="**Launch: January 1, 2027**\nCP earnings, retroactive credit, achievement submissions and new rank placement are not active yet. The values below are the planned launch rules. Existing ranks remain in effect until activation.\n\n"
+PREVIEW_BANNER="**Effective January 1, 2027**\n\n"
 SOURCE_LABELS={"cox":"Chambers of Xeric","tob":"Theatre of Blood","toa":"Tombs of Amascut","tfa":"The Fractured Archive",
     "nightmare":"Nightmare / Phosani","yama":"Yama","dt2":"Desert Treasure II","colosseum":"Fortis Colosseum","nex":"Nex","doom":"Doom of Mokhaiotl"}
 RAIDS=("cox","tob","toa","tfa")
@@ -38,7 +38,7 @@ def render(policy,*,preview=False):
         f"**Trials:** Complete your assigned pathway, earn {trial['trial_points_required']:,} eligible CP during the current trial, and obtain staff approval. Cosmetics and retroactive achievements do not count toward the trial requirement. Approved CP and tenure carry forward; graduation does not spend CP.\n\n"
         "**Tenure:** A confirmed departure resets tenure. Rejoining within 48 hours restores the previous eligible tenure, excluding time outside Novus. After 48 hours, tenure starts from the latest rejoin. Confirmed name changes are not departures.\n\n"
         "Rank placement requires both verified tenure and CP. Staff and separately earned skill ranks are independent of membership progression.")
-    if preview:intro=PREVIEW_BANNER+intro.replace("Use **/rank** to see your current rank, tenure, CP and next requirements.","From launch, use **/rank** to see your current rank, tenure, CP and next requirements.").replace("or submit proof privately","or from launch submit proof privately")
+    if preview:intro=PREVIEW_BANNER+intro
     ranks=[]
     raid_labels={"cox_cm":"CoX CM","tob_hm":"ToB HM","toa_expert":"ToA Expert","tfa":"TFA"}
     for row in policy["rank_gates"]:
@@ -111,7 +111,7 @@ def publication_policy(env):
 
 def pin_description(policy,preview):
     drop=policy["drop"]
-    start="**Starts January 1, 2027**\n\n" if preview else ""
+    start="**Effective January 1, 2027**\n\n" if preview else ""
     return (start+f"**{drop['gp_per_point']//1000000}M GP = 1 CP** · {drop['minimum_points']} to {drop['maximum_points_per_person_per_drop']} CP per eligible player, per drop.\n\n"
             "• Split by total party size; clan members only earn CP.\n"
             "• Duos: both must be clan members. Teams of 3+: at least two.\n"
@@ -145,7 +145,7 @@ async def publish(bot,env):
     if len(roots)>1:raise GuidePublicationError("Ambiguous ranking reference")
     root=roots[0] if roots else await parent.send(embed=desired,allowed_mentions=discord.AllowedMentions.none(),silent=True)
     if root.content or root.attachments or root.components:raise GuidePublicationError("Unexpected reference content")
-    if preview and not root.embeds[0].description.startswith(("**Starts January 1, 2027**","**Launch: January 1, 2027**")):
+    if preview and not root.embeds[0].description.startswith(("**Effective January 1, 2027**","**Starts January 1, 2027**","**Launch: January 1, 2027**")):
         raise GuidePublicationError("Never downgrade an active ranking reference")
     if root.embeds[0].to_dict()!=desired.to_dict():
         await root.edit(embed=desired,allowed_mentions=discord.AllowedMentions.none())

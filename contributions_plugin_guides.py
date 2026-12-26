@@ -14,7 +14,7 @@ TITLE="NOVUS | Ranking System Update"
 def text_for(name,guide,policy,*,preview=False):
     """Supplement the original installation steps, rather than replace them."""
     tail=f"\n\n**Rank progression:** Use /rank. For points, eligibility and complete rules, open **Explore Novus → Ranking System** in <#{guide}>."
-    if preview:tail=f"\n\n**January 1:** CP gains, retroactive credit and new submissions begin at launch. Open **Explore Novus → Ranking System** in <#{guide}>, and use /rank from launch."
+    if preview:tail=f"\n\n**Rank progression:** Use /rank. For points, eligibility and full rules, open **Explore Novus → Ranking System** in <#{guide}>. Effective January 1."
     if name==THREADS[0]:
         drop=policy["drop"]
         return ("Continue using the Dink installation and notification settings in the original posts above. "
@@ -41,7 +41,7 @@ def text_for(name,guide,policy,*,preview=False):
     raise GuidePublicationError("Unknown plugin thread")
 
 def forum_name(name):
-    return name.strip().casefold().endswith("plugin-setup")
+    return name.replace("│","|").replace("┃","|").rsplit("|",1)[-1].strip().casefold()=="plugin-setup"
 
 async def publish_plugins(bot,env,guide_id):
     import discord
@@ -80,7 +80,7 @@ async def publish_plugins(bot,env,guide_id):
         selected.append((thread,updates[0] if updates else None,thread.archived))
     # All three thread identities and starter messages have been verified first.
     for thread,existing,archived in selected:
-        embed=discord.Embed(title=TITLE,description=(("**Launch: January 1, 2027** · Upcoming rules\n\n" if preview else "")+text_for(thread.name,guide.id,policy,preview=preview)),color=CHAMPAGNE)
+        embed=discord.Embed(title=TITLE,description=(("**Effective January 1, 2027**\n\n" if preview else "")+text_for(thread.name,guide.id,policy,preview=preview)),color=CHAMPAGNE)
         if existing and existing.embeds[0].description==embed.description and existing.embeds[0].colour==embed.colour:
             continue
         if archived:await thread.edit(archived=False,reason="Refresh existing Novus plugin instructions")
