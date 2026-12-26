@@ -12,7 +12,7 @@ from contextlib import closing
 from datetime import timedelta
 from urllib.error import HTTPError
 from urllib.request import Request,build_opener,ProxyHandler,HTTPRedirectHandler
-from contributions_rejoin_transport import transport_settings,fetch_document_details
+from contributions_rejoin_transport import transport_settings,fetch_document_details,validate_departures
 
 log=logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ def check_rejection(url,headers,expected):
             exc.close()
 
 def summarize(histories,document):
-    if document["schema_version"]!=2:
+    if document["schema_version"]!=3:
         raise ValueError("Aggregate diagnostic schema unavailable")
     grace=first_long=repeat=0
     for episodes in histories.values():
@@ -49,7 +49,32 @@ def summarize(histories,document):
         else:
             grace+=1
         repeat+=len(episodes)-1
-    return {"recorded_bindings":document["recorded_bindings"],"verified_members":len(histories),
+    departures=validate_departures(document,document["generated_at"],histories)
+    completed=unmatched=waiting=expired=repeat_exits=conflicts=0
+    for did,receipts in departures.items():
+        history=histories.get(did,[])
+        lefts={row["departed_at"] for row in history}
+        open_rows=[row for row in receipts if row["departed_at"] not in lefts]
+        completed+=len(receipts)-len(open_rows)
+        unmatched+=len(open_rows)
+        # Match the writer's chronological checks. These are historical
+        # receipts, never proof of current absence or authority to reset CP.
+        if len(open_rows)>1 or (open_rows and history and
+                open_rows[0]["departed_at"]<=history[-1]["rejoined_at"]):
+            conflicts+=1
+            continue
+        for row in open_rows:
+            if history:
+                repeat_exits+=1
+            elif row["verified_at"]-row["departed_at"]>timedelta(hours=48):
+                expired+=1
+            else:
+                waiting+=1
+    return {"schema_version":3,"departure_receipts":sum(map(len,departures.values())),
+            "completed_departure_receipts":completed,"unmatched_departure_receipts":unmatched,
+            "first_awaiting_grace_evidence":waiting,"first_grace_expiry_candidates":expired,
+            "repeat_departure_candidates":repeat_exits,"departure_history_conflicts":conflicts,
+            "current_absence_inferred":False,"recorded_bindings":document["recorded_bindings"],"verified_members":len(histories),
             "verified_episodes":grace+first_long+repeat,"held_members":document["held_members"],
             "hold_reasons":document["hold_reasons"],"first_grace":grace,
             "first_over_48h":first_long,"repeat_rejoins":repeat,"balance_writes":0}
@@ -57,7 +82,7 @@ def summarize(histories,document):
 def probe(url,token):
     check_rejection(url,{},404)
     check_rejection(url,{"Authorization":"Bearer "+token},400)
-    histories,document=fetch_document_details(url,token)
+    histories,document=fetch_document_details(url,token,version=3)
     return summarize(histories,document)
 
 def retained_scope(env):
