@@ -1733,9 +1733,9 @@ async def on_ready():
     logging.warning("Rank bar emoji provisioning unavailable: %s",type(exc).__name__)
    try:
     from contributions_member_guide import publish as publish_rank_guide
-    await publish_rank_guide(bot,os.environ)
+    guide_id=await publish_rank_guide(bot,os.environ)
     from contributions_plugin_guides import publish_plugins
-    await publish_plugins(bot,os.environ)
+    await publish_plugins(bot,os.environ,guide_id)
    except Exception as exc:
     logging.warning("Novus ranking guide or plugin publication withheld: %s",type(exc).__name__)
   start_logged_task(load_rank_sprites(),name="achievement-sprite-provisioning")

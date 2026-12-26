@@ -11,9 +11,9 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from achievement_sprites import with_achievement_icon,bind_application_sprites
 
-CATEGORY_ID=1532824279391928563
-CHANNEL_NAME="ranking-system"
-TOPIC="NOVUS | Ranking System • Official Clan Points guide"
+DROP_CHANNEL_ID=1532827868155871342
+PIN_TITLE="NOVUS | Drop Points"
+THREAD_NAME="Novus Ranking System"
 PREFIX="NOVUS | "
 PREVIEW_BANNER="**Launch: January 1, 2027**\nCP earnings, retroactive credit, achievement submissions and new rank placement are not active yet. The values below are the planned launch rules. Existing ranks remain in effect until activation.\n\n"
 SOURCE_LABELS={"cox":"Chambers of Xeric","tob":"Theatre of Blood","toa":"Tombs of Amascut","tfa":"The Fractured Archive",
@@ -114,8 +114,7 @@ async def publish(bot,env):
     policy,preview=publication_policy(env)
     guild=bot.get_guild(GUILD_ID)
     if guild is None or guild.me is None:raise ValueError("Pinned Novus guild unavailable")
-    category=await guild.fetch_channel(CATEGORY_ID)
-    if not isinstance(category,discord.CategoryChannel):raise ValueError("Guide category unavailable")
+
     # Use existing authentic sprite IDs; never create or replace artwork here.
     refresh_prestige_rank_icons(guild.emojis)
     try:
@@ -127,29 +126,54 @@ async def publish(bot,env):
     for src,embed in zip(SOURCES,desired[5:]):
         if src in EMOJI_DATA:
             embed.set_thumbnail(url=f"https://cdn.discordapp.com/emojis/{EMOJI_DATA[src][1]}.png")
-    channels=[c for c in await guild.fetch_channels() if c.name==CHANNEL_NAME]
-    if len(channels)>1:raise ValueError("Ambiguous ranking guide channel")
-    if channels:
-        channel=channels[0]
-        if not isinstance(channel,discord.TextChannel) or channel.category_id!=CATEGORY_ID or channel.topic!=TOPIC:
-            raise ValueError("Existing channel is not the dedicated guide")
-    else:
-        reader=discord.PermissionOverwrite(view_channel=True,read_message_history=True,send_messages=False,
-            create_public_threads=False,create_private_threads=False,send_messages_in_threads=False)
-        denied=discord.PermissionOverwrite(view_channel=False,send_messages=False)
-        writer=discord.PermissionOverwrite(view_channel=True,read_message_history=True,send_messages=True,embed_links=True)
-        roles=[guild.get_role(i) for i in (MEMBER_ROLE_ID,TRIAL_MEMBER_ROLE_ID,*sorted(STAFF_IDS))]
-        if any(r is None for r in roles):raise ValueError("Guide reader role missing")
-        sync=await guild.fetch_member(SYNC_BOT_ID)
-        if not sync.bot:raise ValueError("Sync identity unavailable")
-        overwrites={guild.default_role:denied,guild.me:writer,sync:reader,**{r:reader for r in roles}}
-        channel=await guild.create_text_channel(CHANNEL_NAME,category=category,topic=TOPIC,
-                    overwrites=overwrites,reason="Publish the informational Novus ranking guide")
+    drop_id=int(policy["drop"]["review"]["channel_id"])
+    if drop_id!=DROP_CHANNEL_ID:raise ValueError("Unexpected drop channel policy")
+    parent=await guild.fetch_channel(drop_id)
+    if not isinstance(parent,discord.TextChannel) or parent.guild.id!=GUILD_ID or "drop" not in parent.name.casefold():
+        raise ValueError("Pinned drops channel unavailable")
+    perms=parent.permissions_for(guild.me)
+    if not (perms.manage_messages and perms.manage_threads and perms.create_public_threads and perms.send_messages_in_threads):
+        raise ValueError("Guide publication permissions unavailable")
+    pin_description=desired[4].description+"\n\n**Full ranking guide:** Select **Ranking System** in <#1537889319220551753>, or open the attached guide thread."
+    if preview:pin_description="**Launch: January 1, 2027** · Planned CP rules. New earnings and submissions begin at launch.\n\n"+pin_description
+    pin_embed=discord.Embed(title=PIN_TITLE,description=pin_description,color=CHAMPAGNE)
+    roots=[]
+    pins=parent.pins()
+    import inspect
+    if inspect.isawaitable(pins):pins=await pins
+    elif hasattr(pins,"__aiter__"):pins=[m async for m in pins]
+    for item in pins:
+        m=getattr(item,"message",item)
+        if m.author.id==bot.user.id and not m.webhook_id and len(m.embeds)==1 and m.embeds[0].title==PIN_TITLE:
+            roots.append(m)
+    if len(roots)>1:raise ValueError("Ambiguous ranking guide pins")
+    if not roots:
+        async for m in parent.history(limit=100):
+            if m.author.id==bot.user.id and not m.webhook_id and len(m.embeds)==1 and m.embeds[0].title==PIN_TITLE:
+                roots.append(m)
+    if len(roots)>1:raise ValueError("Ambiguous unpublished guide")
+    root=roots[0] if roots else await parent.send(embed=pin_embed,allowed_mentions=discord.AllowedMentions.none(),silent=True)
+    if root.content or root.attachments or root.components:raise ValueError("Unexpected guide pin")
+    if preview and not root.embeds[0].description.startswith("**Launch: January 1, 2027**"):
+        raise ValueError("Never downgrade an active drop guide")
+    if not root.pinned:
+        await root.pin(reason="Requested Novus ranking reference")
+        root=await parent.fetch_message(root.id)
+        if not root.pinned:raise ValueError("Drop reference pin not verified")
+    try:
+        channel=await guild.fetch_channel(root.id)
+    except discord.NotFound:
+        channel=await root.create_thread(name=THREAD_NAME,auto_archive_duration=1440,reason="Attach the complete ranking guide to the drop reference")
+    if not isinstance(channel,discord.Thread) or channel.id!=root.id or channel.parent_id!=parent.id or channel.name!=THREAD_NAME:
+        raise ValueError("Unexpected attached ranking guide")
+    if channel.archived or channel.locked:
+        await channel.edit(archived=False,locked=False,reason="Refresh the policy-backed guide")
     def signature(e):
         return e.title,e.description,e.colour,str(e.thumbnail.url or "")
     found={}
     titles={e.title for e in desired}
     async for message in channel.history(limit=50,oldest_first=True):
+        if message.id==root.id:continue
         if (message.author.id!=bot.user.id or message.webhook_id or message.content or message.components
             or message.attachments or len(message.embeds)!=1 or message.embeds[0].title not in titles
             or message.embeds[0].title in found):
@@ -168,4 +192,10 @@ async def publish(bot,env):
         fresh=await channel.fetch_message(message.id)
         if fresh.author.id!=bot.user.id or len(fresh.embeds)!=1 or signature(fresh.embeds[0])!=signature(embed):
             raise ValueError("Guide readback mismatch")
-    logging.info("Novus ranking guide verified channel=%s sections=%s preview=%s",channel.id,len(desired),preview)
+    if signature(root.embeds[0])!=signature(pin_embed):
+        await root.edit(embed=pin_embed,allowed_mentions=discord.AllowedMentions.none())
+    fresh=await parent.fetch_message(root.id)
+    if not fresh.pinned or signature(fresh.embeds[0])!=signature(pin_embed):raise ValueError("Drop guide pin readback mismatch")
+    await channel.edit(archived=True,locked=True,reason="Keep the Novus ranking guide read-only")
+    logging.info("Novus ranking guide pin and thread verified channel=%s sections=%s preview=%s",channel.id,len(desired),preview)
+    return channel.id
