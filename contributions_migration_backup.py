@@ -113,3 +113,66 @@ def capture_checkpoint(root,fingerprint):
         finally:
             os.close(fd)
     return receipt
+
+def verify_retrieved_checkpoint(checkpoint, fingerprint):
+    """Check an independently retrieved checkpoint in disposable scratch storage.
+
+    Verifies file inventory, exact receipt fingerprint, byte counts and hashes,
+    and a full SQLite integrity check of isolated restored copies. Never opens
+    production DBs or returns an operator recovery attestation. The caller must
+    separately establish independent storage provenance and the role snapshot.
+    """
+    checkpoint=Path(checkpoint)
+    if (not checkpoint.is_absolute() or checkpoint.is_symlink()
+            or not checkpoint.is_dir() or not isinstance(fingerprint,str)
+            or not re.fullmatch(r"[0-9a-f]{64}",fingerprint)):
+        raise ValueError("Retrieved checkpoint directory and review fingerprint required")
+    if {p.name for p in checkpoint.iterdir()}!=set(FILES)|{"receipt.json"}:
+        raise ValueError("Unexpected checkpoint inventory")
+    receipt_path=checkpoint/"receipt.json"
+    if receipt_path.is_symlink() or not receipt_path.is_file() or receipt_path.stat().st_size>16384:
+        raise ValueError("Invalid checkpoint receipt")
+    def unique(pairs):
+        out={}
+        for key,value in pairs:
+            if key in out:
+                raise ValueError("Duplicate checkpoint receipt field")
+            out[key]=value
+        return out
+    with receipt_path.open(encoding="utf-8") as handle:
+        receipt=json.load(handle,object_pairs_hook=unique)
+    if (not isinstance(receipt,dict) or set(receipt)!={"checkpoint_id","manifest_fingerprint","created_at",
+            "restoration_rehearsed","files"} or receipt["manifest_fingerprint"]!=fingerprint
+            or receipt["restoration_rehearsed"] is not True
+            or not isinstance(receipt["checkpoint_id"],str)
+            or not re.fullmatch(r"[0-9]{8}T[0-9]{6}Z-[0-9a-f]{32}",receipt["checkpoint_id"])
+            or not isinstance(receipt["created_at"],str) or not isinstance(receipt["files"],dict)
+            or set(receipt["files"])!=set(FILES)):
+        raise ValueError("Checkpoint receipt does not match the pinned review")
+    created=datetime.fromisoformat(receipt["created_at"])
+    if created.tzinfo is None:
+        raise ValueError("Checkpoint timestamp must be timezone-aware")
+    with tempfile.TemporaryDirectory(prefix="novus-recovery-verify-") as temp:
+        scratch=Path(temp)
+        for name in FILES:
+            source=checkpoint/name
+            meta=receipt["files"][name]
+            if (source.is_symlink() or not source.is_file() or not isinstance(meta,dict)
+                    or set(meta)!={"sha256","bytes"} or type(meta["bytes"]) is not int or meta["bytes"]<=0
+                    or not isinstance(meta["sha256"],str) or not re.fullmatch(r"[0-9a-f]{64}",meta["sha256"])
+                    or source.stat().st_size!=meta["bytes"]):
+                raise ValueError("Invalid checkpoint file receipt")
+            if shutil.disk_usage(scratch).free<meta["bytes"]+10*1024*1024:
+                raise OSError("Insufficient isolated restore space")
+            copy=scratch/name
+            shutil.copyfile(source,copy)
+            os.chmod(copy,0o600)
+            if copy.stat().st_size!=meta["bytes"] or sha256(copy)!=meta["sha256"]:
+                raise ValueError("Retrieved checkpoint file hash mismatch")
+            verify_copy(copy,name)
+            with closing(sqlite3.connect(copy.as_uri()+"?mode=ro&immutable=1",uri=True,timeout=5)) as db:
+                if db.execute("PRAGMA integrity_check").fetchall()!=[("ok",)]:
+                    raise ValueError("Retrieved checkpoint SQLite integrity verification failed")
+    return {"checkpoint_id":receipt["checkpoint_id"],"manifest_fingerprint":fingerprint,
+            "files_verified":len(FILES),"isolated_restore_verified":True,
+            "storage_provenance_verified":False,"role_snapshot_verified":False}
