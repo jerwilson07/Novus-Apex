@@ -5,7 +5,7 @@ import json
 import logging
 from novus_channels import GUILD_ID,SYNC_BOT_ID
 from novus_roles import MEMBER_ROLE_ID,TRIAL_MEMBER_ROLE_ID,STAFF_IDS
-from novus_emojis import EMOJIS,rank_label,refresh_prestige_rank_icons
+from novus_emojis import EMOJIS,EMOJI_DATA,rank_label,refresh_prestige_rank_icons
 from contributions_migration_executor import digest
 from contributions_final_placement import validate_policy
 from achievement_sprites import with_achievement_icon,bind_application_sprites
@@ -14,10 +14,11 @@ CATEGORY_ID=1532824279391928563
 CHANNEL_NAME="ranking-system"
 TOPIC="NOVUS | Ranking System • Official Clan Points guide"
 PREFIX="NOVUS | "
-TITLES=("Ranking System","Rank Progression","Achievements & Cosmetics","Community & Personal Bests","Drop Valuation","Drop Floors • Raids","Drop Floors • Bosses")
 SOURCE_LABELS={"cox":"Chambers of Xeric","tob":"Theatre of Blood","toa":"Tombs of Amascut","tfa":"The Fractured Archive",
     "nightmare":"Nightmare / Phosani","yama":"Yama","dt2":"Desert Treasure II","colosseum":"Fortis Colosseum","nex":"Nex","doom":"Doom of Mokhaiotl"}
 RAIDS=("cox","tob","toa","tfa")
+SOURCES=RAIDS+("nightmare","yama","dt2","colosseum","nex","doom")
+TITLES=("Ranking System","Rank Progression","Achievements & Cosmetics","Community & Personal Bests","Drop Valuation")+tuple(SOURCE_LABELS[k] for k in SOURCES)
 MEGAS=dict(zip(RAIDS,("Twisted bow","Scythe of Vitur","Tumeken's shadow","Obligator")))
 
 def label(key):
@@ -55,7 +56,7 @@ def render(policy):
           f"Successful recruitment · **{community['successful_recruitment']} CP**",
           f"Server boost · **{community['server_boost']} CP** (monthly cap {community['server_boost_cap_per_member_month']})",
           f"Member of the Month · **{community['member_of_month']} CP**",
-          "Event-specific rewards require verified participation and applicable approval. No CP for ordinary boss or raid KC.",
+          "Council may approve variable special-event rewards based on documented contributions. Event rewards require verified participation and applicable approval. No CP for ordinary boss or raid KC.",
           "\n**Personal best improvements**",
           " · ".join(f"#{n}: {v} CP" for n,v in pb["placement_points"].items()),"Eligible personal improvements only; placement is measured at approval and earned CP is retained if overtaken."]
     # Do not promise retired event formats; their configured awards apply only
@@ -64,20 +65,15 @@ def render(policy):
     comm.extend(["\n**Special events (when held)**",f"Bingo participation {b['participation']} CP · third {b['third']} · second {b['second']} · first {b['first']} · MVP bonus {b['mvp_bonus']}. Placement rewards do not stack.",
         f"Tournament participation {t['tournament_participation']} CP · winner {t['tournament_winner']} CP; no stacking. Other special events require Council approval."])
     valuation=(f"**{drop['gp_per_point']:,} GP = 1 CP** · minimum {drop['minimum_points']} CP after individual split · maximum {drop['maximum_points_per_person_per_drop']} CP per eligible person per drop.\n\n"
-        "Use the verified effective GP value (the greater of the current Wiki quote and the listed floor), split by actual party size, then round each eligible share half up. Both players must be clan members in a duo; parties of three or more require at least two clan members. Only eligible clan members receive CP. FFA is ineligible. Missing encounter, party or price evidence is held for review, not guessed. Dink is preferred; manual proof is available when needed.\n\n"
-        "Floors below are minimum **GP values in millions**, not guaranteed individual CP. Megarares use verified market valuation. DT2 vestiges use ring value less 5M; Soulreaper components use one quarter of the axe value; Mokhaiotl cloth uses derived value from the completed gear. All retain their listed floor.")
-    def floors(keys):
-        lines=[]
-        for src in keys:
-            icon=EMOJIS.get(src,"")
-            lines.append(f"**{icon+' ' if icon else ''}{SOURCE_LABELS[src]}**")
-            lines.extend(f"{label(item)} · **{v}M**" for item,v in policy["minimum_gp_millions"][src].items())
-            if src in MEGAS and MEGAS[src].lower() in policy["megarares"]:
-                lines.append(f"{MEGAS[src]} · Market value")
-            lines.append("")
-        return "\n".join(lines).strip()
-    sections=(intro,"\n".join(ranks),"\n".join(fixed),"\n".join(comm),valuation,floors(RAIDS),
-        floors(tuple(k for k in policy["minimum_gp_millions"] if k not in RAIDS)))
+        "Use the verified effective GP value (the greater of the current Wiki quote and the listed floor), split by actual party size, then round each eligible share half up. Both players must be clan members in a duo; parties of three or more require at least two clan members. The drop must be received by an eligible clan member; only eligible clan members receive CP. FFA is ineligible. Missing encounter, party or price evidence is held for review, not guessed. Dink is preferred; manual proof is available when needed.\n\n"
+        "Floors below are minimum **GP values in millions**, not guaranteed individual CP. Megarares use verified market valuation. DT2 vestiges use ring value less 5M; Soulreaper components use one quarter of the axe value; Mokhaiotl cloth uses derived value from the completed gear. All retain their listed floor.\n\n**Worked examples**\n• 180M drop, 3 eligible clan members: 60 CP each.\n• 200M drop, 3 clan members + 2 guests: 40 CP per eligible clan member.\n• 400M solo drop: 250 CP (capped).")
+
+    def floors(src):
+        lines=[f"{label(item)} · **{v}M GP**" for item,v in policy["minimum_gp_millions"][src].items()]
+        if src in MEGAS and MEGAS[src].lower() in policy["megarares"]:
+            lines.append(f"{MEGAS[src]} · Market value")
+        return "\n".join(lines)
+    sections=(intro,"\n".join(ranks),"\n".join(fixed),"\n".join(comm),valuation)+tuple(floors(k) for k in SOURCES)
     result=[(PREFIX+t,body) for t,body in zip(TITLES,sections)]
     if any(len(body)>4096 for _,body in result):raise ValueError("Ranking guide section exceeds Discord limits")
     return result
@@ -111,6 +107,10 @@ async def publish(bot,env):
     except Exception:
         logging.warning("Ranking guide application sprites unavailable; using text labels")
     desired=[discord.Embed(title=t,description=b,color=CHAMPAGNE) for t,b in render(policy)]
+    # Reuse the existing authentic guild boss/raid icons as card thumbnails.
+    for src,embed in zip(SOURCES,desired[5:]):
+        if src in EMOJI_DATA:
+            embed.set_thumbnail(url=f"https://cdn.discordapp.com/emojis/{EMOJI_DATA[src][1]}.png")
     channels=[c for c in await guild.fetch_channels() if c.name==CHANNEL_NAME]
     if len(channels)>1:raise ValueError("Ambiguous ranking guide channel")
     if channels:
@@ -129,6 +129,8 @@ async def publish(bot,env):
         overwrites={guild.default_role:denied,guild.me:writer,sync:reader,**{r:reader for r in roles}}
         channel=await guild.create_text_channel(CHANNEL_NAME,category=category,topic=TOPIC,
                     overwrites=overwrites,reason="Publish the approved Novus ranking guide")
+    def signature(e):
+        return e.title,e.description,e.colour,str(e.thumbnail.url or "")
     found={}
     titles={e.title for e in desired}
     async for message in channel.history(limit=50,oldest_first=True):
@@ -143,9 +145,9 @@ async def publish(bot,env):
         message=found.get(embed.title)
         if message is None:
             message=await channel.send(embed=embed,allowed_mentions=discord.AllowedMentions.none(),silent=True)
-        elif message.embeds[0].to_dict()!=embed.to_dict():
+        elif signature(message.embeds[0])!=signature(embed):
             await message.edit(embed=embed,allowed_mentions=discord.AllowedMentions.none())
         fresh=await channel.fetch_message(message.id)
-        if fresh.author.id!=bot.user.id or len(fresh.embeds)!=1 or fresh.embeds[0].title!=embed.title or fresh.embeds[0].description!=embed.description:
+        if fresh.author.id!=bot.user.id or len(fresh.embeds)!=1 or signature(fresh.embeds[0])!=signature(embed):
             raise ValueError("Guide readback mismatch")
     logging.info("Novus ranking guide verified channel=%s sections=%s",channel.id,len(desired))

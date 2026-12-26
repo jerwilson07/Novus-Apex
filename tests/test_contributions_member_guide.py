@@ -18,7 +18,7 @@ class MemberGuideTests(TestCase):
             self.assertIn(f"{key.title()} · **{value:,} CP**",text)
         for items in self.policy["minimum_gp_millions"].values():
             for key,value in items.items():
-                self.assertIn(f"{key.title()} · **{value}M**",text)
+                self.assertIn(f"{key.title()} · **{value}M GP**",text)
         self.assertIn("within 48 hours",text)
         self.assertIn("RuneProfile",text)
         self.assertIn("Submit Achievement",text)
