@@ -52,12 +52,9 @@ class RankRouterTests(unittest.IsolatedAsyncioTestCase):
         staff=person(roles=(next(iter(COUNCIL_IDS)),))
         i=interaction(staff)
         await prelaunch.rank(i)
-        view=i.followup.send.await_args.kwargs["view"]
-        self.assertEqual(labels(view),["Review Achievements","Rank Progress"])
-        await view.children[1].callback(i)
-        council.assert_awaited_once_with(i)
-        i.user=person(id=55,roles=(next(iter(COUNCIL_IDS)),))
-        await view.children[1].callback(i)
+        council.assert_awaited_once_with(i,achievement_service=service,predeferred=True)
+        i.response.defer.assert_awaited_once()
+        i.followup.send.assert_not_awaited()
         self.assertEqual(council.await_count,1)
         for invalid in (interaction(user,guild_id=GUILD_ID+1),
                         interaction(user,fresh=person()),
@@ -77,6 +74,15 @@ class RankRouterTests(unittest.IsolatedAsyncioTestCase):
         await view.children[0].callback(i)
         council.assert_awaited_once_with(i)
         self.assertIsNone(rank_tools_view(interaction(person()),None,council_callback=council))
+
+    async def test_live_rank_tools_do_not_open_a_second_progress_screen(self):
+        council=AsyncMock()
+        claims=Obj(picker=AsyncMock(),queue=AsyncMock())
+        reports=ReportCommands(ContributionReports.__new__(ContributionReports),AsyncMock(),
+            achievement_service=claims,council_callback=council)
+        staff=person(roles=(MEMBER_ROLE_ID,VERIFIED_ROLE_ID,next(iter(COUNCIL_IDS))))
+        view=reports._rank_tools(interaction(staff))["view"]
+        self.assertEqual(labels(view),["Submit Achievement","Review Achievements"])
 
     async def test_report_configuration_failure_falls_back_to_council(self):
         bot=make_bot()
