@@ -6,7 +6,7 @@ import logging
 from novus_channels import GUILD_ID
 from novus_roles import COUNCIL_IDS
 from novus_brand_palette import CHAMPAGNE
-from contributions_member_guide import DROP_CHANNEL_ID,THREAD_NAME,publication_policy
+from contributions_member_guide import GuidePublicationError,DROP_CHANNEL_ID,THREAD_NAME,publication_policy
 
 THREADS=("Dink Plugin Setup","RuneProfile Plugin Setup","WOM Plugin Setup")
 TITLE="NOVUS | Ranking System Update"
@@ -38,7 +38,7 @@ def text_for(name,guide,policy,*,preview=False):
                 "Ordinary raid or boss KC is not CP by itself.\n\n"
                 "**Tenure:** A confirmed departure makes tenure inactive. Rejoining within 48 hours restores prior eligible tenure, excluding time outside Novus. "
                 "After 48 hours, tenure starts from your most recent genuine rejoin. Confirmed RSN changes preserve continuity."+tail)
-    raise ValueError("Unknown plugin thread")
+    raise GuidePublicationError("Unknown plugin thread")
 
 def forum_name(name):
     return name.rsplit("|",1)[-1].strip().casefold()=="plugin-setup"
@@ -47,11 +47,11 @@ async def publish_plugins(bot,env,guide_id):
     import discord
     policy,preview=publication_policy(env)
     guild=bot.get_guild(GUILD_ID)
-    if guild is None or guild.me is None:raise ValueError("Pinned guild unavailable")
+    if guild is None or guild.me is None:raise GuidePublicationError("Pinned guild unavailable")
     channels=await guild.fetch_channels()
     forums=[c for c in channels if isinstance(c,discord.ForumChannel) and forum_name(c.name)]
     guide=await guild.fetch_channel(guide_id)
-    if len(forums)!=1 or not isinstance(guide,discord.Thread) or guide.parent_id!=DROP_CHANNEL_ID or guide.name!=THREAD_NAME:raise ValueError("Plugin forum or ranking guide ambiguous")
+    if len(forums)!=1 or not isinstance(guide,discord.Thread) or guide.parent_id!=DROP_CHANNEL_ID or guide.name!=THREAD_NAME:raise GuidePublicationError("Plugin forum or ranking guide ambiguous")
     forum=forums[0]
     # Fetch active and archived forum posts; never create replacement threads.
     candidates={t.id:t for t in await guild.active_threads() if t.parent_id==forum.id and t.name in THREADS}
@@ -60,23 +60,23 @@ async def publish_plugins(bot,env,guide_id):
     selected=[]
     for name in THREADS:
         matches=[t for t in candidates.values() if t.name==name]
-        if len(matches)!=1:raise ValueError("Plugin thread missing or ambiguous")
+        if len(matches)!=1:raise GuidePublicationError("Plugin thread missing or ambiguous")
         thread=matches[0]
-        if thread.locked:raise ValueError("Plugin thread locked")
+        if thread.locked:raise GuidePublicationError("Plugin thread locked")
         original=await thread.fetch_message(thread.id)
         if (original.author.bot or original.webhook_id or original.author.id!=thread.owner_id
                 or not (original.content or original.embeds or original.attachments)):
-            raise ValueError("Original instructions unavailable")
+            raise GuidePublicationError("Original instructions unavailable")
         owner=await guild.fetch_member(original.author.id)
         if not COUNCIL_IDS.intersection(r.id for r in owner.roles):
-            raise ValueError("Unverified original instruction author")
+            raise GuidePublicationError("Unverified original instruction author")
         # Existing human instructions are the base; only identify our own exact addendum.
         updates=[]
         async for m in thread.history(limit=100):
             if (m.author.id==bot.user.id and m.webhook_id is None and not m.content
                     and not m.attachments and not m.components and len(m.embeds)==1 and m.embeds[0].title==TITLE):
                 updates.append(m)
-        if len(updates)>1:raise ValueError("Duplicate plugin guidance")
+        if len(updates)>1:raise GuidePublicationError("Duplicate plugin guidance")
         selected.append((thread,updates[0] if updates else None,thread.archived))
     # All three thread identities and starter messages have been verified first.
     for thread,existing,archived in selected:
@@ -91,7 +91,7 @@ async def publish_plugins(bot,env,guide_id):
                 message=await thread.send(embed=embed,allowed_mentions=discord.AllowedMentions.none(),silent=True)
             fresh=await thread.fetch_message(message.id)
             if fresh.author.id!=bot.user.id or len(fresh.embeds)!=1 or fresh.embeds[0].title!=TITLE or fresh.embeds[0].description!=embed.description:
-                raise ValueError("Plugin guidance readback mismatch")
+                raise GuidePublicationError("Plugin guidance readback mismatch")
         finally:
             if archived:await thread.edit(archived=True,reason="Restore original forum archive state")
     logging.info("Novus plugin ranking updates verified threads=%s",len(selected))

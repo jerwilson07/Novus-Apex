@@ -11,6 +11,9 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from achievement_sprites import with_achievement_icon,bind_application_sprites
 
+class GuidePublicationError(ValueError):
+    """Safe, fixed publication failure reason; never includes remote data."""
+
 DROP_CHANNEL_ID=1532827868155871342
 PIN_TITLE="NOVUS | Drop Points"
 THREAD_NAME="Novus Ranking System"
@@ -78,7 +81,7 @@ def render(policy,*,preview=False):
         return "\n".join(lines)
     sections=(intro,"\n".join(ranks),"\n".join(fixed),"\n".join(comm),valuation)+tuple(floors(k) for k in SOURCES)
     result=[(PREFIX+t,body) for t,body in zip(TITLES,sections)]
-    if any(len(body)>4096 for _,body in result):raise ValueError("Ranking guide section exceeds Discord limits")
+    if any(len(body)>4096 for _,body in result):raise GuidePublicationError("Ranking guide section exceeds Discord limits")
     return result
 
 def configured_policy(env):
@@ -87,10 +90,10 @@ def configured_policy(env):
     from contributions_final_placement import validate_policy
     policy=json.loads(env["CP_MIGRATION_APPROVED_POLICY_JSON"])
     if digest(policy)!=env["CP_MIGRATION_APPROVED_POLICY_DIGEST"]:
-        raise ValueError("Exact approved ranking policy required")
+        raise GuidePublicationError("Exact approved ranking policy required")
     validate_policy(policy)
     if policy["transition"].get("unverified_achievement_credit")!="verified_only":
-        raise ValueError("Verified-only launch policy required")
+        raise GuidePublicationError("Verified-only launch policy required")
     return policy
 
 def publication_policy(env):
@@ -98,22 +101,22 @@ def publication_policy(env):
     if approved is not None:
         start=datetime.fromisoformat(env["CP_LAUNCH_AT"])
         if start.tzinfo is None or datetime.now(timezone.utc)<start or start<datetime(2027,1,1,tzinfo=ZoneInfo("America/Detroit")):
-            raise ValueError("CP activation not yet available")
+            raise GuidePublicationError("CP activation not yet available")
         return approved,False
     policy=json.loads((Path(__file__).parent/"contributions_member_guide_preview.json").read_text())
     if policy.get("approved") is not False or any(policy.get("activation",{}).values()):
-        raise ValueError("Read-only preview policy required")
+        raise GuidePublicationError("Read-only preview policy required")
     return policy,True
 
 async def publish(bot,env):
-    """Create only the dedicated guide channel, then update its exact owned messages.
+    """Maintain the reference pin and its attached guide, then update exact owned messages.
     Reconnect/redeploy does not duplicate posts. Unknown content fails closed.
     """
     import discord
     from novus_brand_palette import CHAMPAGNE
     policy,preview=publication_policy(env)
     guild=bot.get_guild(GUILD_ID)
-    if guild is None or guild.me is None:raise ValueError("Pinned Novus guild unavailable")
+    if guild is None or guild.me is None:raise GuidePublicationError("Pinned Novus guild unavailable")
 
     # Use existing authentic sprite IDs; never create or replace artwork here.
     refresh_prestige_rank_icons(guild.emojis)
@@ -127,13 +130,15 @@ async def publish(bot,env):
         if src in EMOJI_DATA:
             embed.set_thumbnail(url=f"https://cdn.discordapp.com/emojis/{EMOJI_DATA[src][1]}.png")
     drop_id=int(policy["drop"]["review"]["channel_id"])
-    if drop_id!=DROP_CHANNEL_ID:raise ValueError("Unexpected drop channel policy")
+    if drop_id!=DROP_CHANNEL_ID:raise GuidePublicationError("Unexpected drop channel policy")
     parent=await guild.fetch_channel(drop_id)
     if not isinstance(parent,discord.TextChannel) or parent.guild.id!=GUILD_ID or "drop" not in parent.name.casefold():
-        raise ValueError("Pinned drops channel unavailable")
+        raise GuidePublicationError("Pinned drops channel unavailable")
     perms=parent.permissions_for(guild.me)
-    if not (perms.manage_messages and perms.manage_threads and perms.create_public_threads and perms.send_messages_in_threads):
-        raise ValueError("Guide publication permissions unavailable")
+    required={"pin":getattr(perms,"pin_messages",False) or perms.manage_messages,"manage_threads":perms.manage_threads,"create_public_threads":perms.create_public_threads,"send_messages_in_threads":perms.send_messages_in_threads}
+    if not all(required.values()):
+        logging.warning("Ranking guide permission preflight missing=%s",",".join(k for k,v in required.items() if not v))
+        raise GuidePublicationError("Guide publication permissions unavailable")
     pin_description=desired[4].description+"\n\n**Full ranking guide:** Select **Ranking System** in <#1537889319220551753>, or open the attached guide thread."
     if preview:pin_description="**Launch: January 1, 2027** · Planned CP rules. New earnings and submissions begin at launch.\n\n"+pin_description
     pin_embed=discord.Embed(title=PIN_TITLE,description=pin_description,color=CHAMPAGNE)
@@ -146,26 +151,26 @@ async def publish(bot,env):
         m=getattr(item,"message",item)
         if m.author.id==bot.user.id and not m.webhook_id and len(m.embeds)==1 and m.embeds[0].title==PIN_TITLE:
             roots.append(m)
-    if len(roots)>1:raise ValueError("Ambiguous ranking guide pins")
+    if len(roots)>1:raise GuidePublicationError("Ambiguous ranking guide pins")
     if not roots:
         async for m in parent.history(limit=100):
             if m.author.id==bot.user.id and not m.webhook_id and len(m.embeds)==1 and m.embeds[0].title==PIN_TITLE:
                 roots.append(m)
-    if len(roots)>1:raise ValueError("Ambiguous unpublished guide")
+    if len(roots)>1:raise GuidePublicationError("Ambiguous unpublished guide")
     root=roots[0] if roots else await parent.send(embed=pin_embed,allowed_mentions=discord.AllowedMentions.none(),silent=True)
-    if root.content or root.attachments or root.components:raise ValueError("Unexpected guide pin")
+    if root.content or root.attachments or root.components:raise GuidePublicationError("Unexpected guide pin")
     if preview and not root.embeds[0].description.startswith("**Launch: January 1, 2027**"):
-        raise ValueError("Never downgrade an active drop guide")
+        raise GuidePublicationError("Never downgrade an active drop guide")
     if not root.pinned:
         await root.pin(reason="Requested Novus ranking reference")
         root=await parent.fetch_message(root.id)
-        if not root.pinned:raise ValueError("Drop reference pin not verified")
+        if not root.pinned:raise GuidePublicationError("Drop reference pin not verified")
     try:
         channel=await guild.fetch_channel(root.id)
     except discord.NotFound:
         channel=await root.create_thread(name=THREAD_NAME,auto_archive_duration=1440,reason="Attach the complete ranking guide to the drop reference")
     if not isinstance(channel,discord.Thread) or channel.id!=root.id or channel.parent_id!=parent.id or channel.name!=THREAD_NAME:
-        raise ValueError("Unexpected attached ranking guide")
+        raise GuidePublicationError("Unexpected attached ranking guide")
     if channel.archived or channel.locked:
         await channel.edit(archived=False,locked=False,reason="Refresh the policy-backed guide")
     def signature(e):
@@ -177,12 +182,12 @@ async def publish(bot,env):
         if (message.author.id!=bot.user.id or message.webhook_id or message.content or message.components
             or message.attachments or len(message.embeds)!=1 or message.embeds[0].title not in titles
             or message.embeds[0].title in found):
-            raise ValueError("Unexpected guide history; no edits made")
+            raise GuidePublicationError("Unexpected guide history; no edits made")
         found[message.embeds[0].title]=message
     if list(found)!=[e.title for e in desired][:len(found)]:
-        raise ValueError("Guide panel order differs")
+        raise GuidePublicationError("Guide panel order differs")
     if preview and found and not found[desired[0].title].embeds[0].description.startswith(PREVIEW_BANNER):
-        raise ValueError("Never replace active guide with a preview")
+        raise GuidePublicationError("Never replace active guide with a preview")
     for embed in desired:
         message=found.get(embed.title)
         if message is None:
@@ -191,11 +196,11 @@ async def publish(bot,env):
             await message.edit(embed=embed,allowed_mentions=discord.AllowedMentions.none())
         fresh=await channel.fetch_message(message.id)
         if fresh.author.id!=bot.user.id or len(fresh.embeds)!=1 or signature(fresh.embeds[0])!=signature(embed):
-            raise ValueError("Guide readback mismatch")
+            raise GuidePublicationError("Guide readback mismatch")
     if signature(root.embeds[0])!=signature(pin_embed):
         await root.edit(embed=pin_embed,allowed_mentions=discord.AllowedMentions.none())
     fresh=await parent.fetch_message(root.id)
-    if not fresh.pinned or signature(fresh.embeds[0])!=signature(pin_embed):raise ValueError("Drop guide pin readback mismatch")
+    if not fresh.pinned or signature(fresh.embeds[0])!=signature(pin_embed):raise GuidePublicationError("Drop guide pin readback mismatch")
     await channel.edit(archived=True,locked=True,reason="Keep the Novus ranking guide read-only")
     logging.info("Novus ranking guide pin and thread verified channel=%s sections=%s preview=%s",channel.id,len(desired),preview)
     return channel.id
