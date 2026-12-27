@@ -95,7 +95,7 @@ class ManualArchiveTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM reviewed_submissions").fetchone()[0],0)
         result=queue_attested_receipt(self.archive,ledger,receipt.receipt_key,evidence,self.snapshot,**args)
         self.assertEqual(result["status"],"pending")
-        self.assertEqual(result["awards"],{11:150,12:150})
+        self.assertEqual(result["awards"],{11:100,12:100})
         self.assertEqual(ledger.totals(11)["points"],0)
         self.assertEqual(queue_attested_receipt(self.archive,ledger,receipt.receipt_key,evidence,self.snapshot,**args),result)
 

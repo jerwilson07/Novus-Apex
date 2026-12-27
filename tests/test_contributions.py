@@ -200,7 +200,7 @@ class RankingSystemTests(unittest.TestCase):
         entry=CatalogueEntry(123,"fixture")
         quote=Quote(123,300000000,1000,1000)
         result=preview_drop(entry,quote,1,"Vecs",team,verified_party=True)
-        self.assertEqual(result["awards"],{MEMBER:150,MEMBER+1:150})
+        self.assertEqual(result["awards"],{MEMBER:100,MEMBER+1:100})
         self.assertEqual(result["point_pool"],300)
         result=preview_drop(entry,Quote(123,1200000000,1000,1000),1,"Vecs",team,verified_party=True)
         self.assertEqual(result["awards"],{MEMBER:250,MEMBER+1:250})

@@ -61,7 +61,7 @@ class DinkImportTests(unittest.TestCase):
             replace(evidence,evidence_ref="wrong:proof"),snapshot(),**args)["status"],"needs_review")
         queued=queue_attested_observation(self.importer,ledger,receipt.receipt_key,20997,evidence,snapshot(),**args)
         self.assertEqual(queued["status"],"pending")
-        self.assertEqual(queued["awards"],{11:150,12:150})
+        self.assertEqual(queued["awards"],{11:100,12:100})
         self.assertEqual(ledger.totals(11)["points"],0)
 
     def test_legacy_capture_retained_but_never_enters_automated_drop_queue(self):

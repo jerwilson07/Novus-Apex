@@ -104,7 +104,7 @@ class CataloguedDropTests(unittest.TestCase):
     def test_eligible_clan_share_and_private_guest_count(self):
         prices={"data":{"20997":{"high":300000000,"low":300000000,"highTime":999,"lowTime":998}}}
         result=self.queue(latest_prices=prices)
-        self.assertEqual(result["awards"],{11:150,12:150})
+        self.assertEqual(result["awards"],{11:100,12:100})
         record=self.ledger.drop_valuation(result["event_key"])
         self.assertEqual(record["team_size"],2)
         self.assertEqual(record["encounter_team_size"],3)

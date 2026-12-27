@@ -41,6 +41,8 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     if (rules.get("cap_scope")!="per_eligible_person_after_split"
             or rules.get("rounding")!="half_up_per_person_after_split"
             or rules.get("minimum_award_scope")!="individual_after_split"
+            or rules.get("party_split_scope")!="total_party_size"
+            or rules.get("minimum_clan_members_in_team")!=2
             or not positive_int(rules.get("minimum_effective_gp"))):
         raise ValueError("Unsupported drop allocation policy")
     if not all(positive_int(v) for v in (unit,minimum,cap,quantity)) or minimum>cap:
@@ -75,10 +77,10 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     owner=names[recipient]
     if owner.confirmed_guest:
         return {"status":"ineligible_recipient","awards":{}}
-    # A duo must consist of two eligible clan members. Larger teams may
-    # contain at most one confirmed guest, who never receives CP.
-    guests=len(party)-len(ids)
-    if (len(party)<=2 and guests) or guests>1:
+    # Solo requires the eligible recipient; duo requires two clan members.
+    # Teams of three or more require at least two clan members. Confirmed
+    # guests count in the split but never receive points.
+    if len(party)>1 and len(ids)<rules["minimum_clan_members_in_team"]:
         return {"status":"ineligible_party","awards":{}}
     if entry.fixed_points is not None:
         if quantity!=1:
@@ -88,13 +90,13 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     if gp is None:
         return {"status":"missing_valuation","awards":{}}
     # Each item's unit valuation must clear the threshold independently.
-    # Split the exact eligible GP value among clan members (guests excluded),
+    # Split the exact eligible GP value across the whole verified party,
     # round each share half up with integer arithmetic, then cap per person.
     # The diagnostic point_pool is the rounded unsplit value, not the sum of
     # awarded CP: independently rounded shares may not sum to that value.
     eligible_gp=gp*quantity if gp>=rules["minimum_effective_gp"] else 0
     pool=(2*eligible_gp+unit)//(2*unit)
-    denominator=unit*len(ids)
+    denominator=unit*len(party)
     points=min(cap,(2*eligible_gp+denominator)//(2*denominator))
     awards={did:points for did in sorted(ids) if points>=minimum}
     return {"status":"preview","effective_gp":gp*quantity,"team_size":len(ids),

@@ -59,7 +59,7 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(detail.items,((ITEM,1),))
         result=self.attest()
         self.assertEqual(result["status"],"pending")
-        self.assertEqual(result["awards"],{11:150,12:150})
+        self.assertEqual(result["awards"],{11:100,12:100})
         self.assertEqual(self.ledger.totals(11)["points"],0)
         record,proof=self.service.retained(result["event_key"])
         self.assertEqual(proof,images)
@@ -149,7 +149,7 @@ class VerificationTests(unittest.TestCase):
         changed={"data":{str(ITEM):{"high":900_000_000,"low":900_000_000,
                                    "highTime":NOW,"lowTime":NOW}}}
         recovered=self.attest(latest_prices=changed)
-        self.assertEqual(recovered["awards"],{11:150,12:150})
+        self.assertEqual(recovered["awards"],{11:100,12:100})
         self.assertEqual(self.ledger.drop_valuation(key),record["prepared_valuation"])
         self.assertEqual(self.ledger.totals(11)["points"],0)
         self.assertEqual(self.attest(latest_prices=None)["status"],"already_recorded")
