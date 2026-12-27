@@ -112,7 +112,7 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(card.title,"Loot Drop")
         self.assertIn("Twisted bow",card.description)
         self.assertIn("300,000,000 gp (300 NP)",card.description)
-        self.assertIn("150 NP each",card.description)
+        self.assertIn("100 NP each",card.description)
         self.assertIn("<@11> <@12>",card.description)
         self.assertNotIn("guest",card.description.lower())
         self.assertEqual(card.colour.value,0x00A8E1)
@@ -242,7 +242,7 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
         with patch("contributions_review_controller.time.time",return_value=NOW):
             _,state=await self.controller._commit(interaction,"approve","")
         self.assertEqual(state,"approved")
-        self.assertEqual(self.ledger.totals(11)["points"],150)
+        self.assertEqual(self.ledger.totals(11)["points"],100)
 
     async def test_dink_and_manual_use_identical_visible_card(self):
         from contributions_dink_archive import DinkImportArchive
@@ -308,8 +308,8 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
             msg.embeds=[original]
             _,state=await self.controller._commit(interaction,"approve","")
         self.assertEqual(state,"approved")
-        self.assertEqual(self.ledger.totals(11)["points"],150)
-        self.assertEqual(self.ledger.totals(12)["points"],150)
+        self.assertEqual(self.ledger.totals(11)["points"],100)
+        self.assertEqual(self.ledger.totals(12)["points"],100)
 
     async def test_verified_published_drop_denial_never_awards(self):
         self.approve_policy_fixture()

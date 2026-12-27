@@ -57,7 +57,7 @@ class SharedIntakeTests(unittest.TestCase):
         self.assertEqual(dink.reported_team_size,3)
         first=self.submit(dink)
         self.assertEqual(first["status"],"pending")
-        self.assertEqual(first["awards"],{11:150,12:150})
+        self.assertEqual(first["awards"],{11:100,12:100})
         self.assertEqual(self.submit(manual),first)
         self.assertEqual(self.submit(manual,evidence=replace(self.evidence,evidence_ref="fixture:other"))["status"],
                          "needs_review")
