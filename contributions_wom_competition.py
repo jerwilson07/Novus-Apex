@@ -57,22 +57,32 @@ def queue_competition(ledger, evidence, snapshot, *, now, launch_at):
         raise ValueError("Invalid historical membership coverage")
     if evidence.attestor_id is not None and not positive_int(evidence.attestor_id):
         raise ValueError("Invalid competition attestor")
+    config=load_draft()
+    qualifying={}
+    for wid,kc in scores.items():
+        result=preview_community_reward(evidence.activity,verified_active=True,verified_evidence=True,
+            won=wid in evidence.winner_wom_ids,kc_gained=kc,content_type=evidence.content_type,config=config)
+        if result["status"]=="preview" and result["points"]:
+            qualifying[wid]=result["points"]
     by_owner={}
     held=[]
     for wid,kc in sorted(scores.items()):
         identity=snapshot.identity(wid,now=now)
         if identity is None:
-            if wid in snapshot.roster and wid not in snapshot.ineligible:
+            # Below-minimum ordinary participants cannot earn CP, so they do
+            # not require staff to reconcile an otherwise unresolved account.
+            if wid in qualifying and wid in snapshot.roster and wid not in snapshot.ineligible:
                 held.append({"wom_id":wid,"reason":"unresolved roster identity"})
             continue
         if identity.eligible_for_cp():
             by_owner.setdefault(identity.discord_id,[]).append((wid,kc))
-    config=load_draft()
     queued=[]
     for did,rows in sorted(by_owner.items()):
         # Multiple positive accounts need an explicit non-stacking resolution.
         # Never silently select, sum or award both main and alt results.
         positive=[r for r in rows if r[1]>0]
+        if not any(wid in qualifying for wid,_ in positive):
+            continue
         if len(positive)>1:
             held.append({"discord_id":did,"reason":"multiple participating accounts"})
             continue
@@ -82,12 +92,8 @@ def queue_competition(ledger, evidence, snapshot, *, now, launch_at):
         if (evidence.historical_wom_ids is not None and wid not in evidence.historical_wom_ids) or did==evidence.attestor_id:
             held.append({"discord_id":did,"reason":"independent historical eligibility required"})
             continue
-        result=preview_community_reward(evidence.activity,verified_active=True,verified_evidence=True,
-            won=wid in evidence.winner_wom_ids,kc_gained=kc,content_type=evidence.content_type,config=config)
-        if result["status"]!="preview" or not result["points"]:
-            continue
         key=f"competition:{evidence.competition_id}:{did}"
-        points=result["points"]
+        points=qualifying[wid]
         state=ledger.submit(key,did,"competitions",ended,{did:points},config["version"],proof,attestor_id=evidence.attestor_id)
         queued.append({"event_key":key,"discord_id":did,"points":points,"state":state})
     return {"status":"preview","queued":queued,"held":held}

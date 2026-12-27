@@ -51,9 +51,17 @@ async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,ra
             or event.end_time is None or utc(event.end_time)>now or utc(event.start_time)>=utc(event.end_time)):
         raise ValueError("Completed Novus scheduled event required")
     description=(event.description or "").splitlines()
-    geotw=bool(description and re.fullmatch(r"GEOTW week \d{4}-\d{2}-\d{2}",description[0]))
-    if geotw and (event.creator_id!=raider_bot_id or not event.name.startswith("Novus | ")
-                  or event.location!="OSRS | W346"):
+    legacy_geotw=bool(description and re.fullmatch(r"GEOTW week \d{4}-\d{2}-\d{2}",description[0]))
+    titled_geotw=event.name=="Group Event of the Week"
+    geotw=legacy_geotw or titled_geotw
+    # Raider's new display removes the machine-readable week line; its exact
+    # title, activity heading, host and trusted creator still distinguish it.
+    # A malformed reserved title must not fall through to ordinary event credit.
+    valid_new=(titled_geotw and bool(description)
+               and bool(re.fullmatch(r"(?:<a?:[A-Za-z0-9_]+:\d+> )?\*\*[^*\n]{1,100}\*\*",description[0]))
+               and any(re.fullmatch(r"\*\*Host:\*\* <@!?\d{1,20}>",line) for line in description[1:]))
+    if geotw and (event.creator_id!=raider_bot_id or event.location not in ("W346","OSRS | W346")
+                  or not (valid_new or (legacy_geotw and event.name.startswith("Novus | ")))):
         raise ValueError("GEOTW marker does not match existing Raider workflow")
     if not geotw:
         # A standard event needs an authorized staff or trusted bot creator.
@@ -101,3 +109,77 @@ async def queue_scheduled_event(guild,ledger,snapshot,attestation,*,launch_at,ra
             proof_ref,True,True,attestor_id=reviewer.id),snapshot,now=epoch,launch_at=launch_at)
         queued.append(result)
     return {"status":"preview","queued":queued,"held":held}
+
+
+
+async def queue_retained_geotw(guild,ledger,snapshot,receipts,*,historical_primaries,
+                               launch_at,raider_bot_id,archive_receipt,now=None):
+    """Bridge one complete, authenticated Raider receipt set to review proposals.
+
+    The trusted caller must obtain all retained attestations for the event and
+    independently establish the Discord-to-primary WOM links at event time.
+    A current roster alone is not historical evidence. This is not an endpoint
+    or authentication mechanism: never call with member-supplied documents.
+    """
+    import hashlib
+    import json
+
+    if not isinstance(receipts,(list,tuple)) or len(receipts)!=1:
+        raise ValueError("Missing or conflicting Raider attendance records")
+    receipt=receipts[0]
+    if not isinstance(receipt,dict) or set(receipt)!={"record_json","digest","media_type","proof"}:
+        raise ValueError("Invalid Raider receipt")
+    raw,digest,media,proof=(receipt[k] for k in ("record_json","digest","media_type","proof"))
+    if (not isinstance(raw,str) or len(raw)>16000 or not isinstance(digest,str)
+            or hashlib.sha256(raw.encode()).hexdigest()!=digest
+            or not isinstance(proof,bytes) or not 1<=len(proof)<=8*1024*1024):
+        raise ValueError("Raider receipt integrity mismatch")
+    record=json.loads(raw)
+    keys={"guild_id","event_id","event_start","event_end","activity","reviewer_id",
+          "attendee_discord_ids","actual_host_discord_id","proof_sha256"}
+    if (not isinstance(record,dict) or set(record)!=keys
+            or json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)!=raw
+            or record["guild_id"]!=GUILD_ID
+            or not positive_int(record["event_id"]) or not positive_int(record["reviewer_id"])
+            or hashlib.sha256(proof).hexdigest()!=record["proof_sha256"]):
+        raise ValueError("Invalid canonical Raider record")
+    signatures={"image/png":proof.startswith(b"\x89PNG\r\n\x1a\n"),
+                "image/jpeg":proof.startswith(b"\xff\xd8\xff"),
+                "image/webp":proof[:4]==b"RIFF" and proof[8:12]==b"WEBP"}
+    if not isinstance(media,str) or not signatures.get(media,False):
+        raise ValueError("Invalid retained screenshot")
+    ids,host,reviewer=(record[k] for k in ("attendee_discord_ids","actual_host_discord_id","reviewer_id"))
+    if (not isinstance(ids,list) or not 1<=len(ids)<=50 or any(not positive_int(d) for d in ids)
+            or ids!=sorted(set(ids)) or reviewer in ids
+            or (host is not None and (not positive_int(host) or host not in ids))):
+        raise ValueError("Invalid or non-independent Raider roster")
+    if (not isinstance(snapshot,MembershipSnapshot) or not isinstance(historical_primaries,dict)
+            or set(historical_primaries)!=set(ids)
+            or any(not positive_int(d) or not positive_int(w) or snapshot.primary_wom_ids.get(d)!=w
+                   for d,w in historical_primaries.items())
+            or len(set(historical_primaries.values()))!=len(ids)):
+        raise ValueError("Current and historical primary evidence must agree")
+    activity=record["activity"]
+    if not isinstance(activity,str) or not 1<=len(activity)<=100 or not callable(archive_receipt):
+        raise ValueError("Invalid retained event context")
+    attestation=StaffEventAttestation(record["event_id"],reviewer,
+        tuple(historical_primaries[d] for d in ids),
+        historical_primaries[host] if host is not None else None,
+        f"raider-attendance:{digest}",True)
+
+    async def retain(event,_attestation):
+        lines=(event.description or "").splitlines()
+        # The release layout must match the immutable Raider binding. Hold
+        # legacy or edited events for staff reconciliation rather than guessing.
+        heading=re.fullmatch(r"(?:<a?:[A-Za-z0-9_]+:\d+> )?\*\*([^*\n]+)\*\*",lines[0]) if lines else None
+        if (event.name!="Group Event of the Week" or event.creator_id!=raider_bot_id
+                or not heading or heading[1]!=activity
+                or event.start_time.isoformat()!=record["event_start"]
+                or event.end_time.isoformat()!=record["event_end"]):
+            raise ValueError("Raider event binding changed")
+        ref=await archive_receipt(event,receipt)
+        if not isinstance(ref,str) or not ref.strip():
+            raise ValueError("Durable receipt archive required")
+        return ref
+    return await queue_scheduled_event(guild,ledger,snapshot,attestation,launch_at=launch_at,
+        raider_bot_id=raider_bot_id,now=now,retain_attestation=retain)

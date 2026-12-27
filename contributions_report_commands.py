@@ -66,7 +66,7 @@ def rank_embed(profile,*,avatar_url=None):
         description=f"**{discord.utils.escape_markdown(profile['username'])}**")
     if avatar_url:
         embed.set_thumbnail(url=avatar_url)
-    embed.add_field(name="Current Rank",value=rank_name(profile.get("current_rank")),inline=True)
+    embed.add_field(name="Current Rank",value=rank_name("squire" if profile["membership"]=="trial" else profile.get("current_rank")),inline=True)
     months=profile.get("completed_months")
     days=profile.get("trial_days")
     tenure=(f"{days} day"+("s" if days!=1 else "")+" in current trial" if days is not None else
@@ -87,7 +87,7 @@ def rank_embed(profile,*,avatar_url=None):
         if trial:
             n,d=trial["trial_points"],trial["required_trial_points"]
             lines.append(f"**{n:,}/{d:,} trial NP**\n{bar(n,d)}")
-            lines.append(f"{max(0,d-n):,} NP remaining")
+            lines.append("NP requirement met" if n>=d else f"{d-n:,} NP remaining")
         else:
             lines.append("Trial NP awaiting verification")
         pathway=profile.get("trial_pathway")
@@ -95,12 +95,18 @@ def rank_embed(profile,*,avatar_url=None):
             lines.append(pathway.replace("_"," ").title()+(" • Complete" if profile["trial_pathway_completed"] else " • Completion pending"))
         else:
             lines.append("Pathway awaiting verification")
-        lines.append("-# Retroactive credit is lifetime NP only.")
+        deadline=profile.get("trial_deadline")
+        if deadline is not None:
+            from contributions_tenure_dates import local_date
+            day=local_date(deadline)
+            deadline_label="Deadline passed" if profile.get("trial_deadline_expired") else "Deadline"
+            lines.append(f"{deadline_label}: {day:%b} {day.day}, {day.year}")
+        lines.append("-# Cosmetic and retroactive NP count toward lifetime NP only, not trial graduation.")
         embed.add_field(name="Next Rank • Full Membership",value=rank_label("duellist")+"\n"+"\n".join(lines)+"\n\u200b",inline=False)
         outstanding=[]
         if not profile.get("trial_pathway_completed"):
             outstanding.append("• Assigned trial pathway completion" if pathway else "• Trial pathway verification")
-        outstanding.append("• Staff approval")
+        outstanding.append("• Staff deadline review" if profile.get("trial_deadline_expired") else "• Staff approval")
         embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding)+"\n\u200b",inline=False)
     else:
         progress=profile.get("rank_progress") or {}
@@ -108,7 +114,7 @@ def rank_embed(profile,*,avatar_url=None):
             req=progress["next_requirements"]
             cp=req["points"];tenure_req=req["tenure"]
             lines=[f"**{cp['current']:,}/{cp['required']:,} NP**\n{bar(cp['current'],cp['required'])}",
-                   f"{cp['remaining']:,} NP remaining",
+                   ("NP requirement met" if cp["remaining"]==0 else f"{cp['remaining']:,} NP remaining"),
                    f"Tenure: {tenure_req['current']}/{tenure_req['required']} months"]
             if profile.get("tenure_eligible_on") and tenure_req["remaining"]:
                 from datetime import date
@@ -118,10 +124,26 @@ def rank_embed(profile,*,avatar_url=None):
             outstanding=outstanding_rank_requirements(req)
             if outstanding:
                 embed.add_field(name="Outstanding Requirements",value="\n".join(outstanding)+"\n\u200b",inline=False)
-    embed.add_field(name="Estimated Promotion",value=profile["promotion_estimate"],inline=False)
-    pace=profile.get("weekly_pace")
-    if pace is not None:
-        embed.add_field(name="Recent NP Pace",value=f"~{pace:,.0f} NP/week",inline=False)
+    estimate=profile.get("promotion_estimate") or "Awaiting verification"
+    projected=profile.get("estimated_eligibility_on")
+    if projected:
+        from datetime import date
+        day=date.fromisoformat(projected)
+        eligibility=f"**{day:%B} {day.day}, {day.year}**"
+        note="Estimated eligibility"
+        if profile.get("estimate_uses_cp_pace") and profile.get("weekly_pace") is not None:
+            note+=f" • ~{profile['weekly_pace']:,.0f} NP/week"
+        if "may need an extension" in estimate:
+            note+=" • May need an extension"
+        eligibility+="\n-# "+note
+    elif estimate.startswith(("Eligible for staff review","Requirements met","Highest membership rank reached")):
+        eligibility=estimate
+    elif estimate.startswith("About "):
+        # Old internal fixtures may carry an estimate without an exact date.
+        eligibility="Pending\n-# "+estimate
+    else:
+        eligibility="Pending\n-# "+estimate
+    embed.add_field(name="Estimated Rank Up",value=eligibility,inline=False)
     return embed
 
 def standings_embed(report):
@@ -307,6 +329,7 @@ def configured_report_commands(guild_id,environ=None,*,council_callback=None):
     reports=ContributionReports(ReadOnlyLedger(root/"clan_points"/"review.sqlite3"))
     achievements=configured_achievement_service(guild_id,env,source=source)
     return ReportCommands(reports,load,achievement_service=achievements,council_callback=council_callback)
+
 
 
 

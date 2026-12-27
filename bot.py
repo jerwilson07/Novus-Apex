@@ -992,6 +992,12 @@ class PB(commands.Bot):
     await self._cp_trial_projection.start()
    except Exception:
     logging.warning("CP trial projection disabled: configuration unavailable")
+  if os.environ.get("CP_DINK_RETAINED_IMPORT_ENABLED")=="true":
+   try:
+    from dink_retained_import import run_retained_import
+    self._dink_retained_import_task=start_logged_task(run_retained_import(),name="dink-retained-proof-import")
+   except Exception as exc:
+    logging.warning("Dink retained proof import startup withheld reason=%s",type(exc).__name__)
   if os.environ.get("CP_CONNECTIVITY_PILOT_ENABLED")=="true":
    from cp_connectivity_probe import run_probe
    self._cp_connectivity_task=start_logged_task(run_probe(self),name="cp-connectivity-probe")
@@ -1037,9 +1043,25 @@ class PB(commands.Bot):
    for name in retired_commands:
     self.tree.remove_command(name,guild=guild)
    self.tree.copy_global_to(guild=guild)
+   if os.environ.get("CP_DROP_PILOT_ENABLED")=="true":
+    try:
+     from contributions_policy import GUILD_ID as DROP_GUILD_ID
+     runtime=getattr(self,"_cp_review_runtime",None)
+     if runtime is None or GUILD_ID!=DROP_GUILD_ID:
+      raise ValueError("Exact guild and configured CP recovery runtime required")
+     await runtime.install_drop_pilot(self.tree)
+     logging.info("Scoped private drop pilot commands installed; no approved CP policy")
+    except Exception:
+     logging.warning("CP drop pilot disabled: configuration unavailable")
    from contributions_rank_router import install_rank_commands
    rank_mode=install_rank_commands(self,vecs_board_preview)
    logging.info("CP private rank command mode=%s",rank_mode)
+   if os.environ.get("CP_VARIABLE_EVENT_AWARDS_ENABLED")=="true":
+    try:
+     from contributions_variable_events import install as install_variable_events
+     install_variable_events(self,os.environ)
+    except Exception:
+     logging.warning("Variable event CP commands withheld")
    await self.tree.sync(guild=guild)
   else:await self.tree.sync()
 
@@ -6180,4 +6202,5 @@ if __name__=="__main__":
  if not TOKEN:raise RuntimeError("DISCORD_TOKEN environment variable is required")
  if not REVIEW_ID:raise RuntimeError("REVIEW_CHANNEL_ID environment variable is required")
  bot.run(TOKEN,log_handler=None)
+
 

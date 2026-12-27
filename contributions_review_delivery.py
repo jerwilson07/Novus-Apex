@@ -5,6 +5,7 @@ Adapters must validate the bound bot-owned message, verify the durable archive,
 and return success only after the requested Discord operation is confirmed.
 """
 import asyncio
+from contributions_volume_lease import finish_thread
 from contributions_review_ledger import ReviewLedger
 from contributions_evidence_archive import EvidenceArchive
 
@@ -28,7 +29,7 @@ class ReviewDeliveryWorker:
         return await asyncio.to_thread(self.ledger.delivery, action_id)
 
     async def _record(self, action_id, step, old, new):
-        return await asyncio.to_thread(self.ledger.record_delivery, action_id, step, old, new)
+        return await finish_thread(self.ledger.record_delivery, action_id, step, old, new)
 
     async def _proof_retained(self, job):
         return await asyncio.to_thread(self.archive.verify, job["event_key"], job["revision"], job["archive_ref"])

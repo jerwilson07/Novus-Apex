@@ -38,7 +38,7 @@ class TrialGateTests(unittest.TestCase):
         self.assertFalse(rule["activation"])
         self.assertEqual(rule["entry_icon"],"bronze_scimitar")
         self.assertTrue(rule["trial_points_eligible"])
-        self.assertEqual(rule["deadline_policy"],"pending_council_alignment")
+        self.assertEqual(rule["deadline_policy"],"staff_approved_extension_if_pathway_complete_cp_shortfall")
 
     def test_injected_config_cannot_bypass_offline_flags(self):
         for flag in ("observe","award","promote","discord_post"):

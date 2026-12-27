@@ -41,6 +41,7 @@ class CatalogueEntry:
     completed_item_id: int | None=None
     component_share: Fraction=Fraction(1)
     component_deduction_gp: int=0
+    component_deduction_item_id: int | None=None
     def __post_init__(self):
         if not positive_int(self.item_id) or not isinstance(self.source,str) or not self.source.strip():
             raise ValueError("Invalid item/source")
@@ -54,10 +55,14 @@ class CatalogueEntry:
             raise ValueError("Invalid completed item")
         if type(self.component_deduction_gp) is not int or self.component_deduction_gp<0:
             raise ValueError("Invalid component deduction")
+        if self.component_deduction_item_id is not None and (not positive_int(self.component_deduction_item_id)
+                or self.completed_item_id is None or self.component_deduction_item_id in (self.item_id,self.completed_item_id)
+                or self.component_deduction_gp or self.component_share!=1):
+            raise ValueError("Invalid independently quoted component deduction")
         if self.completed_item_id is None and (self.component_share!=1 or self.component_deduction_gp):
             raise ValueError("Component must have completed item")
 
-def value_entry(entry,quote):
+def value_entry(entry,quote,*,deduction_quote=None):
     """Return one unit's proposed effective GP value or None; fixed points separate.
     Missing quote stays unresolved even when a floor exists; no silent underaward.
     """
@@ -66,8 +71,16 @@ def value_entry(entry,quote):
     expected=entry.completed_item_id or entry.item_id
     if not isinstance(quote,Quote) or quote.item_id!=expected or not positive_int(quote.gp):
         return None
+    deduction=entry.component_deduction_gp
+    if entry.component_deduction_item_id is not None:
+        if (not isinstance(deduction_quote,Quote) or deduction_quote.item_id!=entry.component_deduction_item_id
+                or not positive_int(deduction_quote.gp)):
+            return None
+        deduction=deduction_quote.gp
+    elif deduction_quote is not None:
+        return None
     share=quote.gp*entry.component_share
-    return max(entry.minimum_gp,(share.numerator*2+share.denominator)//(2*share.denominator)-entry.component_deduction_gp)
+    return max(entry.minimum_gp,(share.numerator*2+share.denominator)//(2*share.denominator)-deduction)
 
 async def fetch_latest(session,user_agent,*,base=WIKI_BASE):
     """Fetch a bulk quote snapshot using an existing aiohttp session.

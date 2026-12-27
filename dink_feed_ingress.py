@@ -7,6 +7,7 @@ import logging
 import re
 import sqlite3
 import time
+import uuid
 from contextlib import closing
 from collections import deque
 from email import policy
@@ -176,6 +177,29 @@ def clean_extra(extra):
                 result["loot_evidence_invalid"] = True
     return result
 
+def log_loot_diagnostics(event, extra, result, *, private_values=()):
+    """Bounded, allowlisted diagnostic fields for the private loot pilot.
+
+    Prices and threshold flags are client-reported, not Wiki valuations or
+    CP eligibility decisions. Never log credentials, account hashes, raw
+    content, URLs, Discord user metadata, or screenshot bytes.
+    """
+    if event.get("type") != "LOOT":
+        return
+    items = clean_extra(extra).get("items", [])
+    secrets = [value for value in private_values if isinstance(value, str) and value]
+    for row in items:
+        name = row.get("name") or ""
+        if (not re.fullmatch(r"[A-Za-z0-9 .()'’+&/-]{1,80}", name)
+                or any(value.casefold() in name.casefold() for value in secrets)):
+            name = None
+        price = row.get("reported_price")
+        diagnostic = {"rsn": event["rsn"], "item_id": row["id"], "item": name,
+                      "quantity": row["quantity"], "reported_unit_gp": price,
+                      "reported_1m_threshold": None if price is None else price >= 1_000_000,
+                      "outcome": result, "cp_status": "observation_only"}
+        log.info("Dink loot diagnostic %s", json.dumps(diagnostic, ensure_ascii=True, separators=(",", ":")))
+
 
 class ObservationQueue:
     def __init__(self, path):
@@ -188,6 +212,16 @@ class ObservationQueue:
                 metadata TEXT NOT NULL, screenshot BLOB, status TEXT NOT NULL
                 CHECK(status='observation_only'))""")
             db.execute("CREATE INDEX IF NOT EXISTS observations_replay ON observations(fingerprint,received)")
+            # SQLite INTEGER PRIMARY KEY may reuse a deleted highest value.
+            # Persist a stream identity and monotonic high-water mark before
+            # enabling any cross-volume cursor. Existing observations remain.
+            db.execute("""CREATE TABLE IF NOT EXISTS observation_stream (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), stream_id TEXT NOT NULL,
+                last_id INTEGER NOT NULL CHECK(last_id>=0))""")
+            db.execute("""INSERT OR IGNORE INTO observation_stream(singleton,stream_id,last_id)
+                SELECT 1,?,COALESCE(MAX(id),0) FROM observations""",(uuid.uuid4().hex,))
+            db.execute("""UPDATE observation_stream SET last_id=MAX(last_id,
+                (SELECT COALESCE(MAX(id),0) FROM observations)) WHERE singleton=1""")
 
     def record(self, event, extra, screenshot, *, now=None):
         now = int(time.time()) if now is None else now
@@ -216,8 +250,13 @@ class ObservationQueue:
             count, size = db.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(metadata)+COALESCE(LENGTH(screenshot),0)),0) FROM observations").fetchone()
             if count >= MAX_QUEUE_ROWS or size+len(identity.encode())+len(screenshot or b"") > MAX_QUEUE_BYTES:
                 raise OverflowError("Observation queue full")
-            db.execute("INSERT INTO observations(fingerprint,received,metadata,screenshot,status) VALUES (?,?,?,?,'observation_only')",
-                       (fingerprint, now, identity, screenshot))
+            last_id=db.execute("SELECT last_id FROM observation_stream WHERE singleton=1").fetchone()[0]
+            if type(last_id) is not int or not 0<=last_id<2**63-1:
+                raise OverflowError("Observation sequence unavailable")
+            next_id=last_id+1
+            db.execute("INSERT INTO observations(id,fingerprint,received,metadata,screenshot,status) VALUES (?,?,?,?,?,'observation_only')",
+                       (next_id,fingerprint, now, identity, screenshot))
+            db.execute("UPDATE observation_stream SET last_id=? WHERE singleton=1",(next_id,))
             return "observed"
 
 def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
@@ -255,11 +294,13 @@ def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
         try:
             payload, screenshot = await asyncio.to_thread(unpack, request.headers.get("Content-Type",""), await request.read())
         except (ValueError, TypeError, UnicodeError, RecursionError):
+            log.info("Dink pilot rejected reason=invalid_notification")
             return web.Response(status=400)
         try:
             snapshot = await asyncio.to_thread(snapshot_loader)
         except Exception:
             # Never admit on missing registry evidence. Dink can retry 503.
+            log.info("Dink pilot deferred reason=membership_registry_unavailable")
             return web.Response(status=503)
         try:
             from dink_feed_gate import membership_index
@@ -269,20 +310,25 @@ def make_app(*, token_resolver, hash_key, snapshot_loader, queue):
         try:
             event = admit(payload, snapshot, hash_key=hash_key)
             if event is None:
+                log.info("Dink pilot ignored reason=unsupported_or_ineligible")
                 return web.Response(status=204)
             if event["wom_id"] != bound_wom_id:
+                log.info("Dink pilot ignored reason=account_mismatch")
                 return web.Response(status=204)
             image = await asyncio.to_thread(checked_image, screenshot) if screenshot is not None else None
             result = await asyncio.to_thread(queue.record, event, payload["extra"], image)
-            # Deliberately omit identities, tokens, URLs, payload text and screenshots.
             if result == "observed":
                 log.info("Dink pilot observation stored screenshot=%s", image is not None)
+                log_loot_diagnostics(event, payload["extra"], result,
+                                     private_values=(token, payload.get("dinkAccountHash")))
             elif result == "duplicate":
                 log.info("Dink pilot duplicate suppressed")
             return web.Response(status=204)
         except (ValueError, TypeError, KeyError, UnicodeError, RecursionError):
+            log.info("Dink pilot rejected reason=invalid_evidence")
             return web.Response(status=400)
         except (sqlite3.Error, OverflowError):
+            log.info("Dink pilot deferred reason=observation_storage_unavailable")
             return web.Response(status=503)
 
     app.router.add_post("/dink", receive)

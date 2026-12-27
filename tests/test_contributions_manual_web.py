@@ -89,3 +89,4 @@ class ManualWebTests(unittest.TestCase):
             self.assertEqual(packet["ledger_audit"]["integrity_issues"],0)
             self.assertEqual(before,(p/"review.sqlite3").read_bytes())
 
+

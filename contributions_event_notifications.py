@@ -4,6 +4,7 @@ Requires exclusive runtime ownership of the ledger. Ambiguous attempts are
 never automatically resent. No public fallback or disclosure of staff notes.
 """
 import asyncio
+from contributions_volume_lease import finish_thread
 import discord
 from contributions_policy import positive_int
 from contributions_review_ledger import ReviewLedger
@@ -23,7 +24,7 @@ class EventNotificationWorker:
                 raise ValueError("Unknown event notification")
             state=job["state"]
             if state=="sending":
-                await asyncio.to_thread(self.ledger.record_event_notification,action_id,"sending","unknown")
+                await finish_thread(self.ledger.record_event_notification,action_id,"sending","unknown")
                 return "unknown"
             if state!="pending":
                 return state
@@ -33,9 +34,9 @@ class EventNotificationWorker:
             # Hold it for private staff reconciliation, not an outdated DM.
             expected={"approve":"approved","deny":"denied","correction":"correction"}
             if (job["submission_state"]!=expected[job["action"]] or job["current_revision"]!=job["revision"]):
-                await asyncio.to_thread(self.ledger.record_event_notification,action_id,"pending","unknown")
+                await finish_thread(self.ledger.record_event_notification,action_id,"pending","unknown")
                 return "unknown"
-            if not await asyncio.to_thread(self.ledger.record_event_notification,action_id,"pending","sending"):
+            if not await finish_thread(self.ledger.record_event_notification,action_id,"pending","sending"):
                 return "hold"
             try:
                 if not positive_int(job["submitter"]):
@@ -57,7 +58,7 @@ class EventNotificationWorker:
                 state="failed"
             except Exception:
                 state="unknown"
-            await asyncio.to_thread(self.ledger.record_event_notification,action_id,"sending",state)
+            await finish_thread(self.ledger.record_event_notification,action_id,"sending",state)
             return state
 
     async def recover_page(self,*,after="",limit=100):

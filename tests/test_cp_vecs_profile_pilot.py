@@ -85,7 +85,7 @@ class VecsRankPilotTests(unittest.TestCase):
         finally:
             ledger.close()
 
-    def test_recent_pace_includes_only_new_verified_unlocks(self):
+    def test_recent_pace_excludes_unlocks_but_retains_lifetime_credit(self):
         from datetime import timedelta
         from contributions_reports import ContributionReports
         now=datetime.now(timezone.utc)
@@ -108,9 +108,11 @@ class VecsRankPilotTests(unittest.TestCase):
         award("undated","progression",1000,2)
         report=ContributionReports(ledger).rank_profile(did,snapshot,now=now)
         self.assertEqual(report["lifetime"],2100)
-        self.assertEqual(report["weekly_pace"],225)
+        self.assertEqual(report["weekly_pace"],50)
         ledger.decide("new-unlock","new-unlock:reverse",456,"reverse",1,staff_ids={456},
             active_recipient_ids={did},reason="fixture reversal")
-        self.assertEqual(ContributionReports(ledger).rank_profile(did,snapshot,now=now)["weekly_pace"],175)
+        reversed_report=ContributionReports(ledger).rank_profile(did,snapshot,now=now)
+        self.assertEqual(reversed_report["lifetime"],1900)
+        self.assertEqual(reversed_report["weekly_pace"],50)
         with self.assertRaises(ValueError):
             award("conflict","cosmetics",200,1,attestor_id=777,verified_unlock_acquisition=True,retroactive_unlock=True)

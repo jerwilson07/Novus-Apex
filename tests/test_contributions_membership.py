@@ -257,3 +257,17 @@ class TrialWindowSnapshotTests(unittest.TestCase):
             trial_deadline="1970-01-01T00:30:00+00:00",trial_pathway="raid_trial")
         with self.assertRaises(ValueError):
             MembershipSnapshot(doc,now=1000)
+
+    def test_expired_review_is_separate_from_current_window(self):
+        doc=self.document()
+        row=doc["rank_evidence"][1]
+        for key in ("trial_episode_id","trial_started_at","trial_deadline","trial_pathway_completed"):
+            row.pop(key)
+        row.update(trial_review_episode_id=7,trial_review_started_at="1970-01-01T00:10:00+00:00",
+                   trial_review_deadline="1970-01-01T00:16:40+00:00")
+        parsed=MembershipSnapshot(doc,now=1000).rank_evidence[12]
+        self.assertEqual(parsed["trial_review_episode_id"],7)
+        self.assertNotIn("trial_episode_id",parsed)
+        row["trial_review_deadline"]="1970-01-01T00:30:00+00:00"
+        with self.assertRaises(ValueError):
+            MembershipSnapshot(doc,now=1000)

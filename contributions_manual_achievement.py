@@ -160,11 +160,13 @@ class AchievementClaims(EvidenceArchive):
         return result
 
 
-def read_manual_migration(path,snapshot,*,now):
+def read_manual_migration(path,snapshot,*,now,verified_refs=None):
     """Query-only readback of the latest claim revision and retained proof.
 
     Returns only current eligible owners' claim states. No proof bytes, archive
-    pointers, reviewer IDs, or names leave the function. Missing files and
+    pointers, reviewer IDs, or names leave the default return. An explicit
+    private collector may retain verified immutable archive references for execution.
+    Missing files and
     schema failures are errors rather than an empty/complete inventory.
     """
     import json
@@ -173,6 +175,8 @@ def read_manual_migration(path,snapshot,*,now):
     if (not isinstance(snapshot,MembershipSnapshot) or type(now) is not int
             or not 0<=now-snapshot.generated_at<=MAX_AGE_SECONDS):
         raise ValueError("Fresh membership required")
+    if verified_refs is not None and (type(verified_refs) is not dict or verified_refs):
+        raise ValueError("Empty private proof reference collector required")
     path=Path(path)
     if path.is_symlink() or not path.is_file():
         raise ValueError("Existing private achievement archive required")
@@ -223,10 +227,13 @@ def read_manual_migration(path,snapshot,*,now):
                         if blob is None or image_digest(Screenshot(blob["media_type"],blob["data"]))!=digest:
                             raise ValueError("Missing or corrupt proof")
                     status="verified"
+                    if verified_refs is not None:
+                        verified_refs[row["event_key"]]=row["archive_ref"]
             except (ValueError,TypeError):
                 status="held"
             states[item]=status
         return result
     finally:
         db.close()
+
 

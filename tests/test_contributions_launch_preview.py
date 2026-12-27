@@ -27,7 +27,87 @@ class LaunchPreviewTests(unittest.TestCase):
         self.ledger.decide("fixture:1","approve:1",99,"approve",1,staff_ids={99},
                            active_recipient_ids={10,20},approved_policy_versions={"test-policy"})
 
-    def test_launch_cap_is_preview_not_role_change_and_trials_separate(self):
+    def test_manual_claim_readback_changes_only_provisional_placement(self):
+        from contributions_manual_achievement import AchievementClaims
+        from contributions_evidence_archive import Screenshot
+        import sqlite3
+        path=Path(self.ledger.path).with_name("manual.sqlite")
+        archive=AchievementClaims(path)
+        stamp=int(self.now.timestamp())
+        proof=[Screenshot("image/png",b"\x89PNG\r\n\x1a\nfixture")]
+        for did,item in ((10,"ancient fabric"),(10,"radiant oathplate"),(20,"radiant oathplate")):
+            claim,_=archive.submit(self.snapshot,did,item,proof,now=stamp)
+            archive.decide(claim["event_key"],claim["revision"],reviewer=99,staff_ids={99},
+                           decision="verified",reason="",snapshot=self.snapshot,now=stamp)
+        self.ledger.submit("achievement:infernal_cape:10",10,"progression",self.now,
+                           {10:100},"test-policy","fixture")
+        self.ledger.decide("achievement:infernal_cape:10","approve:cape",99,"approve",1,
+                           staff_ids={99},active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        evidence=[MemberRankEvidence(10,"paladin",18),
+            MemberRankEvidence(20,"squire",0,trial_pathway="raid_trial",trial_pathway_completed=True,
+                trial_started_at=datetime(2026,12,10,tzinfo=timezone.utc),
+                trial_deadline=datetime(2026,12,24,tzinfo=timezone.utc))]
+        before=path.read_bytes()
+        results=simulate_launch(self.reports,self.snapshot,evidence,now=self.now,manual_archive=path)["members"]
+        self.assertEqual(path.read_bytes(),before)
+        a,b=results[:2]
+        self.assertEqual(a["launch_transition"]["starting_rank"],"duellist")
+        self.assertEqual(a["launch_transition"]["retroactive_evidence"]["projected_unawarded_cp"],250)
+        self.assertEqual(a["launch_transition"]["retroactive_evidence"]["approved_cp"],100)
+        self.assertFalse(a["launch_transition"]["final_placement_ready"])
+        self.assertEqual(a["authorized_role_changes"],[])
+        self.assertEqual(b["trial"]["trial_points"],300)
+        self.assertEqual(b["lifetime_cp_after_graduation"],300)
+        self.assertEqual(b["manual_achievement_states"],{"radiant oathplate":"verified"})
+        self.assertEqual(self.ledger.totals(10)["points"],8100)
+        # Canonical ledger approval takes precedence over the same manual proof.
+        self.ledger.submit("achievement:ancient_fabric:10",10,"cosmetics",self.now,
+                           {10:50},"test-policy","fixture")
+        self.ledger.decide("achievement:ancient_fabric:10","approve:fabric",99,"approve",1,
+                           staff_ids={99},active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        retro=simulate_launch(self.reports,self.snapshot,evidence,now=self.now,manual_archive=path)["members"][0]["launch_transition"]["retroactive_evidence"]
+        self.assertEqual(retro["approved_cp"],150)
+        self.assertEqual(retro["projected_unawarded_cp"],200)
+        # Tampered archives cannot supply candidate CP.
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE evidence_blobs SET data=?",(b"bad",))
+        a=simulate_launch(self.reports,self.snapshot,evidence,now=self.now,manual_archive=path)["members"][0]
+        self.assertEqual(a["manual_achievement_states"],{"ancient fabric":"held","radiant oathplate":"held"})
+        self.assertEqual(a["launch_transition"]["retroactive_evidence"]["projected_unawarded_cp"],0)
+        missing=path.with_name("missing.sqlite")
+        with self.assertRaises(ValueError):
+            simulate_launch(self.reports,self.snapshot,evidence,now=self.now,manual_archive=missing)
+        self.assertFalse(missing.exists())
+
+    def test_pete_kayer_permanent_cosmetic_pending_and_reviewed(self):
+        from contributions_community import VerifiedCommunityEvent, queue_community
+        from contributions_ranking_preview import preview_fixed_reward
+        from contributions_catalogue_review import load_review
+        load_review()
+        self.assertEqual(preview_fixed_reward("ancient fabric",historical=True,
+            verified_active=True,verified_evidence=True)["points"],50)
+        self.assertEqual(preview_fixed_reward("ancient fabric",historical=True,
+            verified_active=True,verified_evidence=False)["points"],0)
+        self.assertEqual(preview_fixed_reward("ancient fabric",historical=True,
+            verified_active=True,verified_evidence=True,prior_item_award=True)["points"],0)
+        event=VerifiedCommunityEvent("pete-proof","fixed_achievement",1,self.now,"fixture",
+            True,True,fixed_item="ancient fabric")
+        result=queue_community(self.ledger,event,self.snapshot,now=int(self.now.timestamp()),launch_at=self.now)
+        self.assertEqual(result["event_key"],"achievement:ancient_fabric:10")
+        self.assertEqual(result["points"],50)
+        with self.ledger.transaction() as db:
+            self.assertEqual(db.execute("SELECT category FROM reviewed_submissions WHERE event_key=?",
+                (result["event_key"],)).fetchone()[0],"cosmetics")
+        self.assertEqual(self.ledger.totals(10)["points"],8000)
+        with self.assertRaisesRegex(ValueError,"Policy is not approved"):
+            self.ledger.decide(result["event_key"],"approve:pete",99,"approve",1,
+                staff_ids={99},active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        row=MemberRankEvidence(10,"paladin",18)
+        preview=simulate_launch(self.reports,self.snapshot,[row],now=self.now)["members"][0]
+        self.assertIn("ancient fabric",preview["launch_transition"]["retroactive_evidence"]["held_achievements"])
+        self.assertNotIn("ancient fabric",preview["launch_transition"]["retroactive_evidence"]["approved_achievements"])
+
+    def test_squire_migration_is_preview_not_role_change_and_trials_separate(self):
         result=simulate_launch(self.reports,self.snapshot,[
             MemberRankEvidence(10,"paladin",18,("challenger","master"),frozenset({"master_ca"})),
             MemberRankEvidence(20,"squire",0,trial_pathway="raid_trial",trial_pathway_completed=True,
@@ -37,16 +117,53 @@ class LaunchPreviewTests(unittest.TestCase):
         a,b,c=result["members"]
         self.assertFalse(result["approved"])
         self.assertEqual(a["actual_rank"],"paladin")
-        self.assertEqual(a["launch_transition"],{"status":"launch_cap","starting_rank":"inquisitor"})
+        self.assertEqual(a["launch_transition"]["starting_rank"],"squire")
+        self.assertEqual(a["launch_transition"]["retroactive_evidence"]["approved_cp"],0)
+        self.assertFalse(a["launch_transition"]["final_placement_ready"])
         self.assertEqual(a["authorized_role_changes"],[])
         self.assertEqual(a["skills"]["challenger"]["status"],"grandfathered")
-        self.assertEqual(a["skills"]["master"]["status"],"review_required")
+        self.assertEqual(a["skills"]["master"]["status"],"grandfathered")
         self.assertEqual(b["trial"]["status"],"review_required")
         self.assertEqual(b["trial"]["trial_points"],300)
         self.assertEqual(b["lifetime_cp_after_graduation"],300)
         self.assertEqual(c["status"],"missing_evidence")
-        self.assertEqual(result["summary"]["proposed_launch_caps"],1)
+        self.assertEqual(result["summary"]["migration_candidate_distribution"]["squire"],1)
+        self.assertEqual(result["summary"]["migration_evidence_incomplete"],2)
         self.assertEqual(result["summary"]["missing_evidence"],1)
+
+    def test_migration_uses_same_primary_ca_and_deduplicates_permanent_credits(self):
+        self.ledger.submit("achievement:master_ca:10",10,"progression",self.now,{10:500},"test-policy","fixture")
+        self.ledger.decide("achievement:master_ca:10","approve:ca",99,"approve",1,staff_ids={99},
+                           active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        row=MemberRankEvidence(10,"paladin",18,ca_tier="grandmaster",prestige_wom_id=1)
+        result=simulate_launch(self.reports,self.snapshot,[row],now=self.now)["members"][0]["launch_transition"]
+        self.assertEqual(result["starting_rank"],"inquisitor")
+        self.assertEqual(result["retroactive_evidence"]["approved_cp"],500)
+        self.assertEqual(result["retroactive_evidence"]["projected_unawarded_cp"],1000)
+        self.assertFalse(result["final_placement_ready"])
+        short=simulate_launch(self.reports,self.snapshot,[replace(row,completed_months=1)],now=self.now)["members"][0]["launch_transition"]
+        self.assertEqual(short["starting_rank"],"duellist")
+        mismatch=simulate_launch(self.reports,self.snapshot,[replace(row,prestige_wom_id=3)],now=self.now)["members"][0]["launch_transition"]
+        self.assertEqual(mismatch["retroactive_evidence"]["projected_unawarded_cp"],0)
+        self.assertEqual(mismatch["starting_rank"],"duellist")
+        self.assertEqual(self.ledger.totals(10)["points"],8500)
+
+    def test_denied_ca_not_reintroduced_by_migration(self):
+        self.ledger.submit("achievement:master_ca:10",10,"progression",self.now,{10:500},"test-policy","fixture")
+        self.ledger.decide("achievement:master_ca:10","deny:ca",99,"deny",1,reason="disputed proof",staff_ids={99},
+                           active_recipient_ids={10},approved_policy_versions={"test-policy"})
+        row=MemberRankEvidence(10,"paladin",18,ca_tier="master",prestige_wom_id=1)
+        result=simulate_launch(self.reports,self.snapshot,[row],now=self.now)["members"][0]["launch_transition"]
+        self.assertEqual(result["starting_rank"],"squire")
+        self.assertIn("master ca",result["retroactive_evidence"]["held_achievements"])
+
+    def test_migration_does_not_auto_assign_prestige(self):
+        from contributions_ranking_preview import preview_migration_placement
+        result=preview_migration_placement(24,20000,verified_active=True,ca_tier="grandmaster",
+                raid_kc={"cox_cm":100,"tob_hm":100,"toa_expert":100,"tfa":100})
+        self.assertEqual(result["starting_rank"],"paladin")
+        self.assertEqual(result["next_gate"]["rank"],"templar")
+        self.assertEqual(result["next_gate"]["status"],"review_required")
 
     def test_lifetime_cp_cannot_substitute_for_current_trial_window(self):
         row=MemberRankEvidence(20,"squire",0,trial_pathway="raid_trial",trial_pathway_completed=True)
@@ -192,6 +309,49 @@ class CohortDiaryPreviewTests(unittest.IsolatedAsyncioTestCase):
 
 
 class TrialWindowTransportTests(unittest.TestCase):
+    def test_expired_trial_review_does_not_break_or_qualify_entire_cohort(self):
+        from contributions_launch_preview import simulate_sync_snapshot
+        from datetime import timedelta
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger=ReviewLedger(Path(tmp)/"trial.sqlite3")
+            reports=ContributionReports(ledger)
+            now=datetime(2026,12,19,14,tzinfo=timezone.utc)
+            start=now-timedelta(days=15)
+            deadline=now-timedelta(days=1)
+            for key,at,points in (("before",deadline-timedelta(seconds=1),299),
+                                  ("after",deadline,100)):
+                ledger.submit(key,20,"drops",at,{20:points},"test-policy","fixture")
+                ledger.decide(key,"approve:"+key,99,"approve",1,staff_ids={99},
+                    active_recipient_ids={20},approved_policy_versions={"test-policy"})
+            doc={"schema_version":2,"guild_id":GUILD_ID,"group_id":25802,
+                 "generated_at":int(now.timestamp()),"complete":True,
+                 "roster":[{"wom_id":1,"rsn":"Main"},{"wom_id":2,"rsn":"Trial"}],
+                 "links":[{"wom_id":1,"discord_id":10,"primary":True},{"wom_id":2,"discord_id":20,"primary":True}],
+                 "active_discord_ids":[10],"trial_discord_ids":[20],"ineligible_wom_ids":[],
+                 "rank_evidence":[{"discord_id":10,"current_rank":"duellist","completed_months":3,"held_skill_ranks":[]},
+                    {"discord_id":20,"current_rank":None,"completed_months":None,"held_skill_ranks":[],
+                     "trial_pathway":"raid_trial","trial_review_episode_id":7,
+                     "trial_review_started_at":start.isoformat(),"trial_review_deadline":deadline.isoformat()}]}
+            snap=MembershipSnapshot(doc,now=int(now.timestamp()))
+            result=simulate_sync_snapshot(reports,snap,now=now)
+            member,trial=result["members"]
+            self.assertEqual(member["status"],"member_preview")
+            self.assertEqual(trial["status"],"trial_deadline_review")
+            self.assertEqual(trial["trial"]["status"],"deadline_review_required")
+            self.assertEqual(trial["trial"]["trial_points"],299)
+            self.assertEqual(trial["reviewed_cp"],399)
+            self.assertIsNone(trial["pathway_completed"])
+            self.assertEqual(result["summary"]["expired_trial_reviews"],1)
+            self.assertEqual(result["summary"]["trial_review_ready"],0)
+            self.assertEqual(trial["authorized_role_changes"],[])
+            profile=reports.rank_profile(20,snap,now=now)
+            self.assertEqual(profile["trial_progress"]["trial_points"],299)
+            self.assertEqual(profile["trial_deadline"],deadline)
+            self.assertTrue(profile["trial_deadline_expired"])
+            self.assertIsNone(profile["estimated_eligibility_on"])
+            self.assertIn("staff review required",profile["promotion_estimate"])
+            self.assertEqual(ledger.totals(20)["points"],399)
+
     def test_authenticated_window_supplies_current_episode_to_preview(self):
         from contributions_launch_preview import simulate_sync_snapshot
         tmp=tempfile.TemporaryDirectory()
@@ -258,3 +418,4 @@ class GrandfatheringComparisonTests(LaunchPreviewTests):
         preview["members"][0]["authorized_role_changes"]=["inquisitor"]
         with self.assertRaises(ValueError):
             compare_grandfathering(preview)
+
