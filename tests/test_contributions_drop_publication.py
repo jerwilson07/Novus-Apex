@@ -111,7 +111,7 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
         card=cards(plan)
         self.assertEqual(card.title,"Loot Drop")
         self.assertIn("Twisted bow",card.description)
-        self.assertIn("300,000,000 gp (300 NP)",card.description)
+        self.assertIn("300,000,000 gp (200 NP)",card.description)
         self.assertIn("100 NP each",card.description)
         self.assertIn("<@11> <@12>",card.description)
         self.assertNotIn("guest",card.description.lower())

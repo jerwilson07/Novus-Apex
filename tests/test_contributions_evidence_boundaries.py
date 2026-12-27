@@ -28,21 +28,22 @@ class EvidenceBoundaryTests(unittest.TestCase):
         invalid=[Participant("p0",VerifiedIdentity(100,200,True),0)]
         self.assertEqual(self.drop(invalid)["status"],"needs_review")
         self.assertEqual(self.drop(self.members(1)+[Participant("guest",None,True)])["status"],"ineligible_party")
-        self.assertEqual(self.drop(self.members(2)+[Participant("guest",None,True),Participant("guest2",None,True)])["status"],"ineligible_party")
+        self.assertEqual(self.drop(self.members(1)+[Participant("guest",None,True),Participant("guest2",None,True)])["status"],"ineligible_party")
 
     def test_exact_gp_split_cap_quantity_and_guest_boundary_matrix(self):
         for members in range(1,11):
-            for guests in range(2):
+            for guests in range(4):
                 if guests and members<2:
                     continue
-                party=self.members(members)+([Participant("guest",None,True)] if guests else [])
+                party=self.members(members)+[Participant("guest"+str(i),None,True) for i in range(guests)]
+                team=members+guests
                 for gp in (499_999,999_999,1_000_000,1_500_000,
-                           members*500_000-1,members*500_000,
-                           members*249_500_000-1,members*249_500_000,
-                           members*250_500_000,1_000_000_000):
+                           team*500_000-1,team*500_000,
+                           team*249_500_000-1,team*249_500_000,
+                           team*250_500_000,1_000_000_000):
                     for quantity in (1,2,3):
                         with self.subTest(members=members,guests=guests,gp=gp,qty=quantity):
-                            expected=(min(250,int(Fraction(gp*quantity,members*1_000_000)+Fraction(1,2)))
+                            expected=(min(250,int(Fraction(gp*quantity,team*1_000_000)+Fraction(1,2)))
                                       if gp>=1_000_000 else 0)
                             result=self.drop(party,gp=gp,quantity=quantity)
                             self.assertEqual(result["status"],"preview")
