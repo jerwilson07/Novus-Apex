@@ -12,6 +12,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta
 from contributions_policy import CATEGORIES, DROPS_CHANNEL_ID, positive_int, stamp, utc, ET
+from contributions_ranking_preview import validate_retained_gp_split
 
 def text(value, limit, name):
     if not isinstance(value,str) or not value.strip() or len(value)>limit:
@@ -511,6 +512,7 @@ class ReviewLedger:
                     or drop_valuation.get("awards")!=json.loads(proposal[0])
                     or not positive_int(drop_valuation.get("effective_gp"))):
                 raise ValueError("Drop valuation does not match proposal")
+            validate_retained_gp_split(drop_valuation)
             raw=json.dumps(drop_valuation,sort_keys=True,separators=(",",":"),allow_nan=False)
             if len(raw)>32000:
                 raise ValueError("Drop valuation too large")
@@ -647,6 +649,8 @@ class ReviewLedger:
                     or record["evidence_ref"]!=proposal["evidence_ref"]
                     or record["awards"]!=json.loads(proposal["allocation"])):
                 raise ValueError("Retained drop valuation differs from proposal")
+            if decision=="approve":
+                validate_retained_gp_split(record)
             if any(p[1]==actor for p in record["party"]):
                 raise PermissionError("Reviewer cannot be a participant in this drop")
         attestor=db.execute("SELECT attestor_id FROM reviewed_source_attestors WHERE event_key=?",(event_key,)).fetchone()
