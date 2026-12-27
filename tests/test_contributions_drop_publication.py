@@ -121,6 +121,27 @@ class PublicationTests(unittest.IsolatedAsyncioTestCase):
         self.channel.send.assert_not_awaited()
         self.assertIsNone(self.publisher.journal.get(self.key))
 
+    async def test_stale_guest_excluded_receipt_is_held_not_rewritten(self):
+        self.approve_policy_fixture()
+        # Simulate retained pre-policy arithmetic even with a matching checksum
+        # and approved policy version. The immutable original remains intact.
+        record=self.ledger.drop_valuation(self.key)
+        record["awards"]=[[11,150],[12,150]]
+        raw=json.dumps(record,sort_keys=True,separators=(",",":"),allow_nan=False)
+        with self.ledger.transaction() as db:
+            db.execute("UPDATE reviewed_proposals SET allocation=? WHERE event_key=?",
+                       (json.dumps(record["awards"],separators=(",",":")),self.key))
+            db.execute("UPDATE reviewed_drop_valuations SET digest=?,record_json=? WHERE event_key=?",
+                       (hashlib.sha256(raw.encode()).hexdigest(),raw,self.key))
+        with self.assertRaisesRegex(ValueError,"requires reconciliation"):
+            drop_card_plan(self.verification,self.key,bot_id=BOT,include_proof=False)
+        with self.assertRaisesRegex(ValueError,"requires reconciliation"):
+            self.ledger.decide(self.key,"test:stale:approval",101,"approve",1,
+                staff_ids={101},active_recipient_ids={11,12},approved_policy_versions={APPROVED})
+        self.assertEqual(self.ledger.totals(11)["points"],0)
+        self.assertEqual(self.ledger.drop_valuation(self.key),record)
+        self.channel.send.assert_not_awaited()
+
     async def test_approved_policy_fixture_binds_then_enables_and_no_points(self):
         self.approve_policy_fixture()
         result=await self.publish()

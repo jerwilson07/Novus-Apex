@@ -21,6 +21,7 @@ from contributions_membership import MembershipSnapshot, MAX_AGE_SECONDS
 from contributions_policy import GUILD_ID, DROPS_CHANNEL_ID, positive_int, normalize_rsn
 from contributions_review_controller import ReviewController
 from contributions_review_ledger import identifier, allocation
+from contributions_ranking_preview import validate_retained_gp_split
 from contributions_review_ui import DropReviewView, review_card, embed_signature
 from novus_brand_palette import BLUE
 
@@ -79,6 +80,7 @@ def drop_card_plan(verification,event_key,*,bot_id,include_proof):
             or any(record.get(flag) is not True for flag in ("human_attested","claimed_reward",
                     "historical_membership_verified","verified_encounter"))):
         raise ValueError("Attestation and retained draft valuation mismatch")
+    validate_retained_gp_split(valuation)
     party=valuation["party"]
     if (not isinstance(party,list) or not party or any(not isinstance(p,list) or len(p)!=3 for p in party)
             or sorted([[p[0],p[2]] for p in party])!=sorted(record["party"])

@@ -22,6 +22,75 @@ def validate_offline_config(config):
         raise ValueError("Offline draft cannot activate live behavior")
     return config
 
+
+def _drop_rules(rules):
+    unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_person_per_drop"))
+    if (rules.get("cap_scope")!="per_eligible_person_after_split"
+            or rules.get("rounding")!="half_up_per_person_after_split"
+            or rules.get("minimum_award_scope")!="individual_after_split"
+            or rules.get("party_split_scope")!="total_party_size"
+            or rules.get("minimum_clan_members_in_team")!=2
+            or not positive_int(rules.get("minimum_effective_gp"))):
+        raise ValueError("Unsupported drop allocation policy")
+    if not all(positive_int(v) for v in (unit,minimum,cap)) or minimum>cap:
+        raise ValueError("Invalid scoring settings")
+    return unit,minimum,cap
+
+def _gp_split(effective_gp,quantity,party_size,ids,rules):
+    """One exact arithmetic path for preview and retained-receipt validation."""
+    unit,minimum,cap=_drop_rules(rules)
+    if (type(effective_gp) is not int or effective_gp<0 or not positive_int(quantity)
+            or effective_gp%quantity or not 1<=party_size<=100 or not 1<=len(ids)<=party_size):
+        raise ValueError("Invalid verified split")
+    # Unit valuation clears the threshold independently. Guest shares and
+    # capped excess are never redistributed. Half-up rounding is per person.
+    eligible_gp=effective_gp if effective_gp//quantity>=rules["minimum_effective_gp"] else 0
+    pool=(2*eligible_gp+unit)//(2*unit)
+    denominator=unit*party_size
+    points=min(cap,(2*eligible_gp+denominator)//(2*denominator))
+    return pool,{did:points for did in sorted(ids) if points>=minimum}
+
+def validate_retained_gp_split(record):
+    """Hold stale or malformed GP allocations; never repair an immutable receipt.
+
+    This checks current draft scoring arithmetic, not evidence authenticity or
+    policy approval. Historical denials/reversals use the separate ledger path.
+    """
+    rules=load_draft()["drop"]
+    if not isinstance(record,dict):
+        raise ValueError("Missing retained drop valuation")
+    party=record.get("party")
+    if not isinstance(party,list) or not 1<=len(party)<=100:
+        raise ValueError("Missing verified party")
+    names=set()
+    ids=set()
+    wom_ids=set()
+    clan=[]
+    for row in party:
+        if not isinstance(row,list) or len(row)!=3:
+            raise ValueError("Invalid verified party")
+        name,did,wid=row
+        if not isinstance(name,str) or not name or normalize_rsn(name)!=name or name in names:
+            raise ValueError("Invalid verified party name")
+        names.add(name)
+        if did is None and wid is None:
+            continue
+        if not positive_int(did) or not positive_int(wid) or did in ids or wid in wom_ids:
+            raise ValueError("Invalid verified clan party")
+        ids.add(did)
+        wom_ids.add(wid)
+        clan.append(row)
+    if (not ids or (len(party)>1 and len(ids)<rules["minimum_clan_members_in_team"])
+            or record.get("encounter_team_size")!=len(party)
+            or record.get("team_size")!=len(ids) or record.get("clan_party")!=clan):
+        raise ValueError("Retained party requires reconciliation")
+    pool,awards=_gp_split(record.get("effective_gp"),record.get("quantity"),len(party),ids,rules)
+    if (not awards or record.get("awards")!=[list(row) for row in sorted(awards.items())]
+            or record.get("point_pool")!=pool
+            or record.get("per_person_cap")!=rules["maximum_points_per_person_per_drop"]):
+        raise ValueError("Retained drop allocation requires reconciliation under current total-party policy")
+    return True
+
 @dataclass(frozen=True)
 class Participant:
     rsn: str
@@ -37,16 +106,9 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     """
     config=load_draft() if config is None else validate_offline_config(config)
     rules=config["drop"]
-    unit,minimum,cap=(rules[k] for k in ("gp_per_point","minimum_points","maximum_points_per_person_per_drop"))
-    if (rules.get("cap_scope")!="per_eligible_person_after_split"
-            or rules.get("rounding")!="half_up_per_person_after_split"
-            or rules.get("minimum_award_scope")!="individual_after_split"
-            or rules.get("party_split_scope")!="total_party_size"
-            or rules.get("minimum_clan_members_in_team")!=2
-            or not positive_int(rules.get("minimum_effective_gp"))):
-        raise ValueError("Unsupported drop allocation policy")
-    if not all(positive_int(v) for v in (unit,minimum,cap,quantity)) or minimum>cap:
-        raise ValueError("Invalid scoring settings")
+    unit,minimum,cap=_drop_rules(rules)
+    if not positive_int(quantity):
+        raise ValueError("Invalid quantity")
     if not isinstance(entry,CatalogueEntry):
         raise TypeError("Verified catalogue entry required")
     recipient=normalize_rsn(recipient)
@@ -89,16 +151,7 @@ def preview_drop(entry,quote,quantity,recipient,party,*,verified_party=False,con
     gp=value_entry(entry,quote,deduction_quote=deduction_quote)
     if gp is None:
         return {"status":"missing_valuation","awards":{}}
-    # Each item's unit valuation must clear the threshold independently.
-    # Split the exact eligible GP value across the whole verified party,
-    # round each share half up with integer arithmetic, then cap per person.
-    # The diagnostic point_pool is the rounded unsplit value, not the sum of
-    # awarded CP: independently rounded shares may not sum to that value.
-    eligible_gp=gp*quantity if gp>=rules["minimum_effective_gp"] else 0
-    pool=(2*eligible_gp+unit)//(2*unit)
-    denominator=unit*len(party)
-    points=min(cap,(2*eligible_gp+denominator)//(2*denominator))
-    awards={did:points for did in sorted(ids) if points>=minimum}
+    pool,awards=_gp_split(gp*quantity,quantity,len(party),ids,rules)
     return {"status":"preview","effective_gp":gp*quantity,"team_size":len(ids),
             "point_pool":pool,"per_person_cap":cap,"awards":awards}
 
